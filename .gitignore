@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+*firebase-adminsdk*.json
+service-account*.json
+google-services.json
+*.pem
+*.p12
+wrangler.local.toml

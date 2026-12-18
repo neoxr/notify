@@ -1,1 +1,75 @@
-# notify
+<p align="center"><a href="docs/notify-logo-hd.png"><img src="docs/logo.svg" width="96" height="96" alt="Notify"></a></p>
+
+<h1 align="center">Notify</h1>
+
+<p align="center"><a href="#english">English</a> · <a href="#bahasa-indonesia">Bahasa Indonesia</a></p>
+
+## English
+
+Turn webhooks into Android notifications. Start with a phone and a computer on the same Wi-Fi, or use Firebase Cloud Messaging (FCM) to reach your phone over the internet.
+
+**[Set up Notify](SETUP.md#english)** · [FCM Worker source](https://github.com/neoxr/notify/tree/worker/fcm)
+
+| Choose in Home | Best for | What you need |
+| --- | --- | --- |
+| **Network** | Local scripts and trusted Wi-Fi | The Android app and a local token |
+| **FCM** | Internet alerts with the phone server off | Google Play services, your Firebase project and a Cloudflare Worker with D1 |
+
+The `master` branch builds without Firebase configuration. For FCM, add your own `app/google-services.json` locally and rebuild. Keep the Admin SDK key exclusively on the server.
+
+### Quick start
+
+With JDK 17, Android SDK 35 and a USB debugging device ready, run these commands from the repository root.
+
+```sh
+./gradlew :app:installDebug
+```
+
+Allow notifications, tap **Home → Send test notification**, then open **History**. For a real webhook, open **Network**, set a token, start the server and use **Copy cURL**. The sample may contain your token. Only share it with trusted senders.
+
+### Customize alerts
+
+- Use **Settings → Notification** to change templates, local audio, vibration, icon and LED color. For a payload with `{"order":{"id":123}}`, the template `Order #{{order.id}}` displays **Order #123**.
+- **Settings → Appearance** offers eight accents, custom HEX/RGB and English or Indonesian.
+- **History** holds up to 200 entries with their payloads. Deletion requires confirmation. Avoid sending passwords and confidential data.
+
+### Development
+
+Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions checks installation on Android 8 and 13. Publishing requires your own signing configuration. See [setup and release instructions](SETUP.md#english).
+
+## Bahasa Indonesia
+
+Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama atau gunakan Firebase Cloud Messaging (FCM) agar ponsel bisa menerima pesan lewat internet.
+
+**[Panduan dari awal](SETUP.md#bahasa-indonesia)** · [Kode Worker FCM](https://github.com/neoxr/notify/tree/worker/fcm)
+
+| Pilihan di Beranda | Cocok untuk | Kebutuhan |
+| --- | --- | --- |
+| **Jaringan** | Skrip lokal di Wi-Fi tepercaya | Aplikasi Android dan token lokal |
+| **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
+
+Branch `master` bisa dibangun tanpa konfigurasi Firebase. Untuk FCM, tambahkan `app/google-services.json` milik Anda secara lokal lalu build ulang. Simpan kunci Admin SDK hanya di server.
+
+### Coba langsung
+
+Siapkan JDK 17, Android SDK 35 dan ponsel dengan USB debugging. Jalankan perintah ini di direktori utama proyek.
+
+```sh
+./gradlew :app:installDebug
+```
+
+Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwayat**. Untuk menerima webhook, buka **Jaringan**, isi token, nyalakan server dan salin contoh cURL. Contoh ini bisa memuat token Anda. Bagikan hanya kepada pengirim tepercaya.
+
+### Sesuaikan notifikasi
+
+- **Pengaturan → Notifikasi** mengatur templat, audio lokal, getaran, ikon dan warna LED. Dengan data `{"order":{"id":123}}`, templat `Pesanan #{{order.id}}` menampilkan **Pesanan #123**.
+- **Pengaturan → Tampilan** menyediakan delapan warna aksen, HEX/RGB kustom dan pilihan bahasa Inggris atau Indonesia.
+- **Riwayat** menyimpan hingga 200 entri beserta isi pesan. Penghapusan perlu konfirmasi. Hindari mengirim kata sandi atau data rahasia.
+
+### Pengembangan
+
+Jalankan `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions menguji instalasi di Android 8 dan 13. Untuk menerbitkan APK, siapkan kunci penandatanganan sendiri sesuai [panduan rilis](SETUP.md#bahasa-indonesia).
+
+---
+
+[PNG 4096 × 4096](docs/notify-logo-hd.png) · [SVG](docs/logo.svg) · [WA Bot Engine design and navigation](https://github.com/zlyvo/wa-bot-engine) ([MIT](docs/WA-Bot-Engine-LICENSE)) · [Plus Jakarta Sans](app/src/main/assets/plusjakartasans-OFL.txt)

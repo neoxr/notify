@@ -1,0 +1,225 @@
+package com.zlyvo.notify.notify
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.zlyvo.notify.R
+import com.zlyvo.notify.data.AppSettings
+import com.zlyvo.notify.server.WebhookService
+import com.zlyvo.notify.ui.MainActivity
+import com.zlyvo.notify.util.Template
+
+object NotificationHelper {
+    const val SERVICE_CHANNEL_ID = "notify_service"
+    const val SERVICE_NOTIFICATION_ID = 1001
+    private const val WEBHOOK_CHANNEL_PREFIX = "wh_"
+
+    data class Outcome(
+        val title: String,
+        val message: String,
+        val delivered: Boolean
+    )
+
+    private val icons = mapOf(
+        "bell" to R.drawable.ic_notify_bell,
+        "chat" to R.drawable.ic_notify_chat,
+        "check" to R.drawable.ic_notify_check,
+        "alert" to R.drawable.ic_notify_alert,
+        "star" to R.drawable.ic_notify_star,
+        "download" to R.drawable.ic_notify_download
+    )
+
+    val iconKeys: List<String> = icons.keys.toList()
+
+    fun iconRes(key: String): Int = icons[key] ?: R.drawable.ic_notify_bell
+
+    fun parseColor(hex: String, fallback: Int = 0xFF3B82F6.toInt()): Int =
+        runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
+
+    fun ensureServiceChannel(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(SERVICE_CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                SERVICE_CHANNEL_ID,
+                "Server status",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps the webhook receiver running"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    fun serviceNotification(
+        context: Context,
+        running: Boolean,
+        port: Int,
+        address: String?
+    ): Notification {
+        ensureServiceChannel(context)
+        val text = if (running) {
+            "Listening on ${address ?: "this device"}:$port"
+        } else {
+            "Starting webhook receiver…"
+        }
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(context, WebhookService::class.java).apply {
+            action = WebhookService.ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            context, 1, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, SERVICE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notify_bell)
+            .setContentTitle(if (running) "Notify server active" else "Notify server starting")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openPending)
+            .addAction(0, "Stop", stopPending)
+            .build()
+    }
+
+    fun channelId(settings: AppSettings): String {
+        val fingerprint = listOf(
+            settings.importance,
+            settings.sound,
+            settings.vibrate,
+            settings.ledColor
+        ).joinToString("|")
+        val custom = if (settings.sound && settings.soundUri.isNotBlank()) "|" + settings.soundUri else ""
+        return WEBHOOK_CHANNEL_PREFIX + Integer.toHexString((fingerprint + custom).hashCode())
+    }
+
+    fun syncChannel(context: Context, settings: AppSettings): String {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val audio = settings.soundUri.takeIf { settings.sound && it.startsWith("content://") }
+            ?.let(Uri::parse)?.takeIf { uri ->
+                runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } == true }
+                    .getOrDefault(false)
+            }
+        val id = channelId(if (audio == null) settings.copy(soundUri = "") else settings)
+        if (nm == null) return id
+
+        nm.notificationChannels
+            .filter { it.id.startsWith(WEBHOOK_CHANNEL_PREFIX) && it.id != id }
+            .forEach { nm.deleteNotificationChannel(it.id) }
+
+        if (nm.getNotificationChannel(id) == null) {
+            val importance = when (settings.importance.coerceIn(2, 5)) {
+                2 -> NotificationManager.IMPORTANCE_LOW
+                3 -> NotificationManager.IMPORTANCE_DEFAULT
+                else -> NotificationManager.IMPORTANCE_HIGH
+            }
+            val channel = NotificationChannel(id, "Webhook alerts", importance).apply {
+                description = "Notifications for incoming webhook payloads"
+                enableVibration(settings.vibrate)
+                if (settings.vibrate) {
+                    vibrationPattern = longArrayOf(0, 200, 120, 200)
+                }
+                enableLights(true)
+                lightColor = parseColor(settings.ledColor)
+                if (settings.sound) {
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    setSound(audio ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), attrs)
+                } else {
+                    setSound(null, null)
+                }
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
+        }
+        return id
+    }
+
+    fun show(
+        context: Context,
+        settings: AppSettings,
+        payload: String,
+        source: String
+    ): Outcome {
+        val title = Template.renderTitle(settings.titleTemplate, payload, source)
+        val message = Template.renderBody(settings.bodyTemplate, payload, source)
+        val channelId = syncChannel(context, settings)
+
+        val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        if (!canNotify) return Outcome(title, message, false)
+
+        val id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context, id, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val bigText = buildString {
+            append(message)
+            if (settings.showRaw && payload.isNotBlank()) {
+                append("\n\n")
+                append(Template.pretty(payload))
+            }
+        }
+        val priority = when (settings.importance.coerceIn(2, 5)) {
+            2 -> NotificationCompat.PRIORITY_LOW
+            3 -> NotificationCompat.PRIORITY_DEFAULT
+            4 -> NotificationCompat.PRIORITY_HIGH
+            else -> NotificationCompat.PRIORITY_MAX
+        }
+
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(iconRes(settings.icon))
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setColor(parseColor(settings.ledColor))
+            .setPriority(priority)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        return try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+            Outcome(title, message, true)
+        } catch (_: SecurityException) {
+            Outcome(title, message, false)
+        }
+    }
+}

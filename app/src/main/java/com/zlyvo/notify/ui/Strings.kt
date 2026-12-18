@@ -1,0 +1,198 @@
+package com.zlyvo.notify.ui
+
+import androidx.compose.runtime.compositionLocalOf
+
+class AppStrings(val language: String) {
+    private val id = language == "id"
+    private fun s(en: String, indo: String) = if (id) indo else en
+
+    val appTitle = "Notify"
+    val tabHome = s("Home", "Beranda")
+    val tabHistory = s("History", "Riwayat")
+    val tabSettings = s("Settings", "Pengaturan")
+    val serverActive = s("Server active", "Server aktif")
+    val serverStopped = s("Server stopped", "Server berhenti")
+    val copied = s("Copied", "Tersalin")
+    val share = s("Share", "Bagikan")
+
+    // Home
+    val server = "Server"
+    val running = s("Running", "Berjalan")
+    val stopped = s("Stopped", "Berhenti")
+    val enableServerHint = s(
+        "Enable the server so this device can receive webhooks from the network.",
+        "Aktifkan server agar perangkat ini bisa menerima webhook dari jaringan."
+    )
+    val endpoint = "Endpoint"
+    val noLanHint = s(
+        "No LAN address. Connect the device to the same Wi-Fi as the webhook sender, or fill in public URL below.",
+        "Tidak ada alamat LAN. Hubungkan perangkat ke Wi-Fi yang sama dengan pengirim webhook, atau isi URL publik di bawah."
+    )
+    val customPublicUrl = s("Custom / public URL", "URL custom / publik")
+    val localUrl = s("Local URL", "URL lokal")
+    val tokenActiveHint = s(
+        "Token active. Send via X-Webhook-Token header, Authorization: Bearer, or ?token=...",
+        "Token aktif. Kirim lewat header X-Webhook-Token, Authorization: Bearer, atau ?token=..."
+    )
+    val shareEndpoint = s("Share endpoint", "Bagikan endpoint")
+    val sendTestNotification = s("Send test notification", "Kirim notifikasi tes")
+    val notificationPermissionRequired = s("Notification permission is required", "Izin notifikasi diperlukan")
+    val testNotificationTitle = s("Test notification", "Notifikasi tes")
+    val testNotificationMessage = s("If you can read this, Notify is working.", "Jika kamu bisa membaca ini, Notify berfungsi.")
+    val testNotificationSource = s("manual test", "tes manual")
+    val testNotificationSent = s("Test notification sent", "Notifikasi tes terkirim")
+    val enableNotificationsToSee = s("Enable notifications to see it", "Aktifkan notifikasi untuk melihatnya")
+    val sampleRequest = s("Sample request", "Contoh request")
+    val copyCurl = s("Copy curl", "Salin curl")
+    val webRequestHint = s(
+        "From the web, fetch/POST to the endpoint above. CORS is allowed.",
+        "Dari web, lakukan fetch/POST ke endpoint di atas. CORS sudah diizinkan."
+    )
+    val activity = s("Activity", "Aktivitas")
+    val received = s("Received", "Diterima")
+    val last = s("Last", "Terakhir")
+    val copy = s("Copy", "Salin")
+
+    // Settings
+    val port = "Port"
+    val portRange = "1024 - 65535"
+    val invalidPort = s("Use a port 1024-65535", "Gunakan port 1024-65535")
+    val customPath = s("Custom path", "Custom path")
+    val customPathHint = s(
+        "Free-form, e.g. /webhook or /api/v1/hooks/abc",
+        "Bebas, contoh: /webhook atau /api/v1/hooks/abc"
+    )
+    val customPublicUrlLabel = s("Public custom URL (optional)", "Custom URL publik (opsional)")
+    val customPublicUrlHint = s(
+        "For tunnel/reverse proxy, e.g. https://notify.domain.com/webhook. Used for share & curl sample.",
+        "Untuk tunnel/reverse proxy, mis. https://notify.domain.com/webhook. Dipakai untuk share & contoh curl."
+    )
+    val tokenOptional = s("Token (optional)", "Token (opsional)")
+    val tokenHint = s(
+        "Send via X-Webhook-Token, Authorization: Bearer, or ?token=",
+        "Kirim lewat X-Webhook-Token, Authorization: Bearer, atau ?token="
+    )
+    val autoStartOnBoot = s("Start automatically on boot", "Start otomatis saat boot")
+    val autoStartOnBootHint = s(
+        "Server restarts after device reboot",
+        "Server dijalankan lagi setelah perangkat restart"
+    )
+    val batteryAlreadyDisabled = s("Battery optimization is already disabled", "Optimasi baterai sudah dinonaktifkan")
+    val disableBatteryOptimization = s("Disable battery optimization", "Nonaktifkan optimasi baterai")
+    val pushHint = s("Receive push notifications without running the local server. Requires Google Play services.", "Terima notifikasi tanpa server lokal. Memerlukan Google Play services.")
+    val pushUnavailable = s("Firebase is not configured in this build.", "Firebase belum dikonfigurasi di versi ini.")
+    val pushRegistration = s("Registration token", "Token pendaftaran")
+    val pushRegistered = s("Push registered · FCM", "Push terdaftar · FCM")
+    val pushConnect = s("Register device", "Daftarkan perangkat")
+    val pushDisconnect = s("Disconnect device", "Putuskan perangkat")
+    val pushUnauthorized = s("Check the registration token.", "Periksa token pendaftaran.")
+    val pushUrlError = s("Enter the HTTPS Worker origin without a path.", "Masukkan URL HTTPS Worker tanpa path.")
+    val pushError = s("Check the Worker URL, network and Google Play services.", "Periksa URL Worker, jaringan dan Google Play services.")
+    val network = s("Network", "Jaringan")
+    val receiveTitle = s("Receive notifications", "Terima notifikasi")
+    val networkHint = s("Send directly over the same Wi-Fi.", "Kirim langsung lewat Wi-Fi yang sama.")
+    val fcmHint = s("Receive push messages over the internet.", "Terima pesan langsung lewat internet.")
+    val notConnected = s("Not connected", "Belum terhubung")
+    val connected = s("Connected", "Terhubung")
+    val notificationPanel = s("Notification", "Notifikasi")
+    val preset = "Preset"
+    val titleTemplate = "Title template"
+    val titleTemplateHint = "Placeholders: {{title}}, {{field}}, {{source}}, {{time}}"
+    val bodyTemplate = "Body template"
+    val bodyTemplateHint = "Placeholders: {{message}}, {{field.nested}}, {{json}}, {{raw}}"
+    val importance = s("Importance", "Prioritas")
+    val sound = s("Sound", "Suara")
+    val vibration = s("Vibration", "Getaran")
+    val showRawInNotification = s("Show raw JSON in notification", "Tampilkan raw JSON di notifikasi")
+    val showRawHint = s(
+        "Full payload shown when the notification is expanded",
+        "Payload lengkap tampil saat notifikasi diperluas"
+    )
+    val notificationColorLed = s("Notification color & LED", "Warna notifikasi & LED")
+    val icon = s("Icon", "Ikon")
+    val openSystemNotificationSettings = s(
+        "Open system notification settings",
+        "Buka pengaturan notifikasi sistem"
+    )
+    val appearance = s("Appearance", "Tampilan")
+    val theme = s("Theme", "Tema")
+    val themeSystem = s("System", "Sistem")
+    val themeLight = s("Light", "Terang")
+    val themeDark = s("Dark", "Gelap")
+    val languageLabel = s("Language", "Bahasa")
+    val languageEnglish = "English"
+    val languageIndonesian = "Bahasa Indonesia"
+    val accentColor = s("Accent color", "Warna aksen")
+    val about = s("About", "Tentang")
+    val version = s("Version", "Versi")
+    val credits = s("Created by Neoxr Creative with help from Codex.",
+        "Dibuat oleh Neoxr Creative dengan bantuan Codex.")
+    val visit = s("Visit", "Kunjungi")
+    val visitFallback = s("Open https://neoxr.eu in a browser.", "Buka https://neoxr.eu di browser.")
+    val customColor = s("Custom color", "Warna kustom")
+    val invalidHex = s("Enter six hex digits.", "Masukkan enam digit heksadesimal.")
+    val channels = listOf(s("Red", "Merah"), s("Green", "Hijau"), s("Blue", "Biru"))
+    val cancelColor = s("Cancel", "Batal")
+    val applyColor = s("Apply", "Terapkan")
+
+    // History
+    val noWebhooksTitle = s("No webhooks yet", "Belum ada webhook masuk")
+    val noWebhooksSubtitle = s(
+        "Enable the server and send a request to the endpoint in Home → Network.",
+        "Aktifkan server lalu kirim request ke endpoint di Beranda → Jaringan."
+    )
+    val confirmClear = s("Clear all history?", "Hapus semua riwayat?")
+    val confirmDelete = s("Delete this entry?", "Hapus entri ini?")
+    val irreversible = s("This cannot be undone.", "Tindakan ini tidak dapat dibatalkan.")
+    val connecting = s("Registering device…", "Mendaftarkan perangkat…")
+    val disconnecting = s("Disconnecting device…", "Memutuskan perangkat…")
+    val chooseSound = s("Choose local audio", "Pilih audio lokal")
+    val defaultSound = s("System default", "Bawaan sistem")
+    val resetSound = s("Use system default", "Gunakan bawaan sistem")
+    val audioError = s("Cannot open this audio file. Choose another file.", "Audio tidak dapat dibuka. Pilih file lain.")
+    val clearAll = s("Clear all", "Hapus semua")
+    val notNotifiedSuffix = s(" · not notified", " · tidak dinotifikasi")
+    val webhookPayloadLabel = s("Webhook payload", "Payload webhook")
+    val delete = s("Delete", "Hapus")
+
+    fun notificationCount(count: Int): String = when {
+        id -> "$count notifikasi"
+        count == 1 -> "1 notification"
+        else -> "$count notifications"
+    }
+
+    fun fromLabel(source: String): String = s("from $source", "dari $source")
+
+    fun presetLabel(presetId: String): String = when (presetId) {
+        "urgent" -> s("Urgent", "Penting")
+        "silent" -> s("Silent", "Senyap")
+        "minimal" -> s("Minimal", "Minimal")
+        "chat" -> "Chat"
+        else -> "Default"
+    }
+
+    fun iconLabel(key: String): String = when (key) {
+        "bell" -> s("Bell", "Lonceng")
+        "chat" -> "Chat"
+        "check" -> s("Check", "Centang")
+        "alert" -> s("Alert", "Peringatan")
+        "star" -> s("Star", "Bintang")
+        "download" -> s("Download", "Unduh")
+        else -> key
+    }
+
+    fun importanceLabel(value: Int): String = when (value.coerceIn(2, 5)) {
+        2 -> s("Low", "Rendah")
+        3 -> "Default"
+        4 -> s("High", "Tinggi")
+        else -> s("Max", "Maks")
+    }
+}
+
+private val EnglishStrings = AppStrings("en")
+private val IndonesianStrings = AppStrings("id")
+
+fun stringsFor(language: String): AppStrings =
+    if (language == "id") IndonesianStrings else EnglishStrings
+
+val LocalStrings = compositionLocalOf { EnglishStrings }

@@ -125,13 +125,25 @@ tap second-home "Send test notification"
 sleep 8
 adb shell input keyevent KEYCODE_HOME
 sleep 3
-adb shell am kill "$package"
-sleep 2
-if adb shell pidof "$package" >/dev/null; then
-  echo "Process still running"
-  exit 1
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 26 ]]; then
+  # Oreo can keep the process after am kill. Force-stop also removes its
+  # notifications, so replay the newest notification's intent after stopping.
+  entry=$(adb shell dumpsys notification | python3 -c '
+import re, sys
+ids = re.findall(r"\|com\.neoxr\.notify\|0\|(\d{15,})\|", sys.stdin.read())
+print(max(ids, key=int))')
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$package/.ui.MainActivity" -a com.neoxr.notify.OPEN_HISTORY \
+    -d "notify://history/$entry" -f 0x34000000
+else
+  for attempt in {1..4}; do
+    adb shell am kill "$package"
+    sleep 2
+    if ! adb shell pidof "$package" | grep -q '[0-9]'; then break; fi
+  done
+  if adb shell pidof "$package" | grep -q '[0-9]'; then exit 1; fi
+  tap_notification
 fi
-tap_notification
 screen cold-highlight "Selected notification"
 screen history "Clear all"
 tap history "Clear all"

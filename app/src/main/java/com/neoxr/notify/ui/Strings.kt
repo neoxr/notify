@@ -67,7 +67,6 @@ class AppStrings(val language: String) {
     val testNotificationTitle = s("Test notification", "Notifikasi tes")
     val testNotificationMessage = s("If you can read this, Notify is working.", "Jika kamu bisa membaca ini, Notify berfungsi.")
     val testNotificationSource = s("manual test", "tes manual")
-    val testNotificationSent = s("Test notification sent", "Notifikasi tes terkirim")
     val enableNotificationsToSee = s("Enable notifications to see it", "Aktifkan notifikasi untuk melihatnya")
     val sampleRequest = s("Sample request", "Contoh request")
     val copyCurl = s("Copy curl", "Salin curl")

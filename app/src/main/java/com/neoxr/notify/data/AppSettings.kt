@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
 data class AppSettings(
-    val recordingBanner: Boolean = false,
     val workerUrl: String = "",
     val serverEnabled: Boolean = false,
     val port: Int = 8080,
@@ -34,7 +33,6 @@ data class AppSettings(
         get() = if (path.startsWith("/")) path else "/$path"
 
     fun toJson(): String = JSONObject().apply {
-        put("recordingBanner", recordingBanner)
         put("workerUrl", workerUrl)
         put("serverEnabled", serverEnabled)
         put("port", port)
@@ -71,7 +69,6 @@ data class AppSettings(
                 val storedLed = o.optString("ledColor", d.ledColor)
                 val ledColor = if (designVersion < 2 && storedLed.equals("#3B82F6", ignoreCase = true)) "#FFFFFF" else storedLed
                 AppSettings(
-                    recordingBanner = o.optBoolean("recordingBanner", false),
                     workerUrl = o.optString("workerUrl", ""),
                     serverEnabled = o.optBoolean("serverEnabled", d.serverEnabled) && !o.optBoolean("inboxEnabled", false),
                     port = o.optInt("port", d.port),

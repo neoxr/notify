@@ -162,8 +162,7 @@ object NotificationHelper {
         context: Context,
         settings: AppSettings,
         payload: String,
-        source: String,
-        manual: Boolean = false
+        source: String
     ): Outcome {
         val title = Template.renderTitle(settings.titleTemplate, payload, source)
         val message = Template.renderBody(settings.bodyTemplate, payload, source)
@@ -218,7 +217,6 @@ object NotificationHelper {
 
         return try {
             NotificationManagerCompat.from(context).notify(id, notification)
-            RecordingBanner.show(context, title, message, settings.recordingBanner, manual)
             Outcome(title, message, true)
         } catch (_: SecurityException) {
             Outcome(title, message, false)

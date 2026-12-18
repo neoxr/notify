@@ -10,7 +10,7 @@
 
 On Android 8 or later, open [Releases](https://github.com/neoxr/notify/releases/latest) and install the stable APK. Allow installation from your browser if prompted. No Android build, GitHub account or personal signing key is required. For FCM, use a phone with Google Play services.
 
-**Updates** — Open **Settings → About → Check for updates**. The app checks GitHub only when asked. Download the offered APK and confirm installation in Android without uninstalling. Keep using the same signing key and package. A debug build, temporary preview or another developer’s APK can have a different certificate. Installing over those builds may fail. If you need to uninstall, disconnect FCM first and save important data. Uninstalling deletes the app’s local data.
+**Updates** — Open **Settings → About → Check for updates**. The app checks GitHub only when asked. Notify downloads a newer stable APK automatically, checks the package, version and signing certificate, then opens the Android installer. If prompted, allow installs from Notify and confirm the update. You can retry with **Install update**. Keep using the same signing key and package. A debug build, temporary preview or another developer’s APK can have a different certificate. Installing over those builds may fail. If you need to uninstall, disconnect FCM first and save important data. Uninstalling deletes the app’s local data.
 
 Launch Notify, allow notifications and tap **Home → Send test notification**. Check the notification shade and **History**. The app uses package `com.neoxr.notify`. Android installs it separately from builds with another package name. Settings and history stay with the previous app. An existing install signed with a different key can cause `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Use a separate test device or the original signing key to preserve existing data.
 
@@ -167,7 +167,7 @@ Push to the default branch or start a new workflow run. Each run adds its number
 
 Di Android 8 atau lebih baru, unduh APK stabil dari [Releases](https://github.com/neoxr/notify/releases/latest). Izinkan instalasi dari browser jika diminta. Pengguna tidak perlu build Android, membuat akun GitHub atau menyiapkan signing. Untuk FCM, gunakan ponsel dengan Google Play services.
 
-**Pembaruan** — Buka **Pengaturan → Tentang → Cek pembaruan**. Aplikasi hanya memeriksa GitHub saat diminta. Unduh APK yang ditawarkan dan setujui pemasangan di Android tanpa mencopot aplikasi. Gunakan nama paket dan kunci signing yang sama. APK debug, prerelease sementara atau APK dari pengembang lain bisa memiliki sertifikat berbeda. Jika harus mencopot aplikasi, putuskan FCM dan simpan data penting dahulu karena data lokal akan terhapus.
+**Pembaruan** — Buka **Pengaturan → Tentang → Cek pembaruan**. Aplikasi hanya memeriksa GitHub saat diminta. Notify otomatis mengunduh APK stabil yang lebih baru, memeriksa paket, versi dan sertifikat, lalu membuka pemasang Android. Jika diminta, izinkan pemasangan dari Notify dan konfirmasi pembaruan. Untuk mencoba lagi, ketuk **Pasang pembaruan**. Gunakan nama paket dan kunci signing yang sama. APK debug, prerelease sementara atau APK dari pengembang lain bisa memiliki sertifikat berbeda. Jika harus mencopot aplikasi, putuskan FCM dan simpan data penting dahulu karena data lokal akan terhapus.
 
 Buka Notify, izinkan notifikasi dan ketuk **Home → Send test notification**. Cek panel notifikasi dan **History**. Untuk bahasa Indonesia, buka **Settings → Appearance → Language** dan pilih **Bahasa Indonesia**.
 

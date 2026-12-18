@@ -7,11 +7,14 @@ class AppStrings(val language: String) {
     private fun s(en: String, indo: String) = if (id) indo else en
 
     val appTitle = "Notify"
-    val recording = s("Recording banner", "Banner rekaman")
-    val recordingHint = s("Show test, network and FCM text for 8 seconds. With overlay access, messages also appear over other apps, even when not recording. Turn off after recording.",
-        "Tampilkan teks tes, jaringan, dan FCM selama 8 detik. Dengan izin overlay, pesan juga muncul di atas aplikasi lain, bahkan saat tidak merekam. Matikan setelah merekam.")
-    val overlayPermission = s("Manage display over other apps", "Atur izin tampil di atas aplikasi lain")
-    val overlayUnavailable = s("Overlay settings unavailable", "Pengaturan overlay tidak tersedia")
+    val tabBackup = s("Backup", "Cadangan")
+    val downloading = s("Downloading and verifying APK", "Mengunduh dan memeriksa APK")
+    val installUpdate = s("Install update", "Pasang pembaruan")
+    val installPermission = s("Allow installs from Notify, then return here.", "Izinkan pemasangan dari Notify, lalu kembali ke sini.")
+    val installFailed = s("Cannot open the Android installer.", "Pemasang Android tidak dapat dibuka.")
+    val invalidApk = s("Download or APK verification failed. Try again.", "Unduhan atau verifikasi APK gagal. Coba lagi.")
+    val updateHint = s("Checking for updates automatically downloads a newer stable APK. Android asks before installing.",
+        "Saat dicek, APK stabil yang lebih baru akan otomatis diunduh. Android meminta konfirmasi sebelum memasang.")
     val backup = s("Encrypted backup", "Cadangan terenkripsi")
     val backupHint = s("Includes settings, LAN token, Firebase client and Worker URL. Excludes history, audio files and device credentials. Keep your password safe.",
         "Termasuk pengaturan, token LAN, klien Firebase dan URL Worker. Riwayat, file audio dan kredensial perangkat tidak disalin. Simpan sandi dengan aman.")
@@ -25,7 +28,7 @@ class AppStrings(val language: String) {
     val backupFailed = s("Cannot save backup", "Cadangan gagal disimpan")
     val decryptFailed = s("Wrong password or invalid backup", "Sandi salah atau cadangan tidak valid")
     val replaceConfig = s("Replace settings?", "Timpa pengaturan?")
-    val restoreHint = s("Check the Worker URL. Re-select local audio and enable the recording banner again if needed.", "Periksa URL Worker. Pilih kembali audio lokal dan aktifkan ulang banner rekaman jika perlu.")
+    val restoreHint = s("Check the Worker URL. Re-select local audio if needed.", "Periksa URL Worker. Pilih kembali audio lokal jika perlu.")
     val restoreBusy = s("Stop the LAN server and disconnect FCM before switching projects or Workers.", "Hentikan server LAN dan putuskan FCM sebelum mengganti proyek atau Worker.")
     val restoreFailed = s("Could not restore settings", "Gagal memulihkan pengaturan")
     val restored = s("Configuration restored", "Konfigurasi dipulihkan")
@@ -115,7 +118,6 @@ class AppStrings(val language: String) {
     val updateCurrent = s("You have the latest version.", "Versi Anda sudah terbaru.")
     val updateMissing = s("No stable release found.", "Belum ada rilis stabil.")
     val updateFailed = s("Could not check GitHub. Try again later.", "Gagal memeriksa GitHub. Coba lagi nanti.")
-    val downloadUpdate = s("Download APK", "Unduh APK")
     val updateMismatch = s("This release uses a different signing key. It cannot update this installation.",
         "Kunci rilis berbeda. APK ini tidak bisa memperbarui instalasi Anda.")
     val pushRegistration = s("Registration token", "Token pendaftaran")

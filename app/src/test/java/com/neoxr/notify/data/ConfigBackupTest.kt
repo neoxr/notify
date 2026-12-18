@@ -9,7 +9,7 @@ class ConfigBackupTest {
     private val password = "coba-🔒-sandi".toCharArray()
     private val client = FirebaseClient("demo-notify", "12345", "1:12345:android:abc123", "A" + "0".repeat(38))
     private val settings = AppSettings(token = "secret-lan-token", workerUrl = "https://example.com",
-        recordingBanner = true, serverEnabled = true, soundUri = "content://local/song", language = "id")
+        serverEnabled = true, soundUri = "content://local/song", language = "id")
     private val backup = ConfigBackup(settings, client)
 
     @Test fun roundTrip() {
@@ -19,7 +19,7 @@ class ConfigBackupTest {
             assertFalse(data.decodeToString().contains(secret))
         }
         val restored = ConfigBackup.decrypt(data.inputStream(), password)
-        assertEquals(settings.copy(serverEnabled = false, recordingBanner = false, soundUri = ""), restored.settings)
+        assertEquals(settings.copy(serverEnabled = false, soundUri = ""), restored.settings)
         assertArrayEquals(client.encode(), restored.client!!.encode())
     }
 

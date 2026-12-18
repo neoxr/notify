@@ -25,4 +25,23 @@ class UpdateTest {
         assertNull(parseRelease(JSONObject(json).put("draft", true), repo))
         assertNull(parseRelease(JSONObject(json.replace("github.com", "example.org")), repo))
     }
+
+    @Test fun acceptsOnlySecureGithubDownloads() {
+        for (host in listOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")) {
+            assertTrue(allowedDownload(java.net.URL("https://$host/file.apk")))
+        }
+        for (url in listOf("http://github.com", "https://github.com.evil.org", "https://user@github.com",
+            "https://github.com:8443", "https://example.org")) {
+            assertFalse(allowedDownload(java.net.URL(url)))
+        }
+    }
+
+    @Test fun readsOnlyTheMatchingAssetDigest() {
+        val data = JSONObject(json)
+        val asset = data.getJSONArray("assets").getJSONObject(0)
+        asset.put("digest", "sha256:$cert")
+        assertEquals(cert, parseRelease(data, repo)?.digest)
+        asset.put("digest", "sha256:truncated")
+        assertNull(parseRelease(data, repo))
+    }
 }

@@ -14,7 +14,7 @@ import javax.crypto.spec.SecretKeySpec
 internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClient?) {
     fun encrypt(password: CharArray): ByteArray {
         require(password.size >= 8)
-        val portable = settings.copy(serverEnabled = false, soundUri = "", soundName = "", recordingBanner = false)
+        val portable = settings.copy(serverEnabled = false, soundUri = "", soundName = "")
         val payload = JSONObject().put("settings", JSONObject(portable.toJson()))
         client?.let { payload.put("firebase", JSONObject(it.encode().decodeToString())) }
         val plain = payload.toString().toByteArray()
@@ -72,7 +72,7 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
             val client = if (root.has("firebase")) {
                 FirebaseClient.decode(root.getJSONObject("firebase").toString().toByteArray())
             } else null
-            return ConfigBackup(settings.copy(serverEnabled = false, recordingBanner = false,
+            return ConfigBackup(settings.copy(serverEnabled = false,
                 soundUri = "", soundName = ""), client)
         }
     }

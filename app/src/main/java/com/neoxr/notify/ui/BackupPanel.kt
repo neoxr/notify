@@ -18,7 +18,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.neoxr.notify.data.AppSettings
 import com.neoxr.notify.data.ConfigBackup
 import com.neoxr.notify.data.SettingsRepository
-import com.neoxr.notify.notify.RecordingBanner
 import com.neoxr.notify.push.FirebaseConfig
 import com.neoxr.notify.push.Push
 import com.neoxr.notify.server.ServerState
@@ -133,7 +132,6 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
                                     true
                                 }
                             }
-                            if (ok) RecordingBanner.clear()
                             feedback(when {
                                 !ok -> t.restoreBusy
                                 backup.client != null && Push.device.value == null -> t.reconnect

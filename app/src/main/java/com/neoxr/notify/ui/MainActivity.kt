@@ -1,11 +1,11 @@
 package com.neoxr.notify.ui
 
-import com.neoxr.notify.notify.RecordingBanner
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -17,6 +17,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -49,45 +51,18 @@ import com.neoxr.notify.R
 import com.neoxr.notify.data.SettingsRepository
 
 class MainActivity : ComponentActivity() {
-    override fun onStart() {
-        super.onStart()
-        RecordingBanner.foreground = true
-    }
-
-    override fun onStop() {
-        RecordingBanner.foreground = false
-        super.onStop()
-    }
-
+    private val updates by viewModels<UpdateModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val repo = SettingsRepository.get(this)
         setContent {
             val settings by repo.settings.collectAsStateWithLifecycle()
-            CompositionLocalProvider(LocalStrings provides stringsFor(settings.language)) {
+            CompositionLocalProvider(LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
                 NotifyTheme(settings.themeMode, settings.accent) {
                     var launching by rememberSaveable { mutableStateOf(savedInstanceState == null) }
                     if (launching) LaunchScreen { launching = false }
-                    else Box(Modifier.fillMaxSize()) {
-                        NotifyApp(repo)
-                        val preview by RecordingBanner.preview.collectAsStateWithLifecycle()
-                        preview?.let { item ->
-                            Surface(
-                                onClick = { RecordingBanner.clear() },
-                                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 92.dp).widthIn(max = 420.dp),
-                                color = MaterialTheme.colorScheme.inverseSurface,
-                                shape = MaterialTheme.shapes.large, shadowElevation = 6.dp
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("Notify · ${item.title}", fontWeight = FontWeight.Bold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
+                    else NotifyApp(repo)
                 }
             }
         }
@@ -121,11 +96,13 @@ private fun LaunchScreen(finish: () -> Unit) {
 private enum class Tab {
     Home,
     History,
+    Backup,
     Settings
 }
 
 @Composable
 fun NotifyApp(repo: SettingsRepository) {
+    InstallerHost()
     val context = LocalContext.current
     val settings by repo.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Home.name) }
@@ -157,7 +134,7 @@ fun NotifyApp(repo: SettingsRepository) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!keyboard) {
-                TabBar(listOf(t.tabHome, t.tabHistory, t.tabSettings), current.ordinal) {
+                TabBar(listOf(t.tabHome, t.tabHistory, t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     tab = Tab.entries[it].name
                 }
@@ -178,6 +155,14 @@ fun NotifyApp(repo: SettingsRepository) {
                 when (page) {
                     Tab.Home -> HomeScreen(settings, repo, channel) { channel = it }
                     Tab.History -> HistoryScreen()
+                    Tab.Backup -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(t.tabBackup, style = MaterialTheme.typography.headlineMedium)
+                        BackupPanel(settings, repo)
+                    }
                     Tab.Settings -> SettingsScreen(settings, repo)
                 }
             }
@@ -195,7 +180,7 @@ internal fun Glyph(id: Int, size: Int = 20, color: Color = LocalContentColor.cur
 @Composable
 private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.line_settings)
+    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.line_backup, R.drawable.line_settings)
     Column {
         HorizontalDivider(color = palette.outlineVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {

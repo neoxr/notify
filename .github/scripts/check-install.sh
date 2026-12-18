@@ -75,6 +75,7 @@ if [[ -n "${2:-}" ]]; then
   screen previous-ready "Send test notification"
   tap previous-ready History
   screen before-upgrade "Test notification"
+  adb shell am force-stop "$package"
 fi
 adb install -r -g "$1" | grep -F Success
 adb shell pm path "$package" | grep -F 'base.apk'
@@ -99,34 +100,38 @@ tap test-home "Send test notification"
 # Wait for the heads-up notification to leave the history controls unobstructed.
 sleep 9
 screen ready-history "Send test notification"
-# Read the unique tag Android assigned to the posted test notification.
-entry=$(adb shell dumpsys notification | python3 -c '
-import re, sys
-ids = re.findall(r"\|com\.neoxr\.notify\|0\|(\d{15,})\|", sys.stdin.read())
-print(max(ids, key=int) if ids else "")')
-test -n "$entry"
-open_entry() {
-  adb shell am start -W -n "$package/.ui.MainActivity" -a com.neoxr.notify.OPEN_HISTORY \
-    -d "notify://history/$entry" -f 0x34000000
+# Test the actual PendingIntent. Android 13+ rejects external shell intents
+# for private actions on a launcher activity.
+tap_notification() {
+  for attempt in {1..4}; do
+    adb shell cmd statusbar expand-notifications
+    sleep 2
+    adb shell uiautomator dump /sdcard/notify.xml >/dev/null || continue
+    adb exec-out cat /sdcard/notify.xml > preview/shade.xml
+    if grep -Fq 'Test notification' preview/shade.xml; then
+      tap shade 'Test notification'
+      echo "Tapped Android notification"
+      return
+    fi
+  done
+  grep -o 'text="[^"]*"' preview/shade.xml | tail -25 || true
+  return 1
 }
-if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 && -z "${2:-}" ]]; then
-  adb shell cmd statusbar expand-notifications
-  sleep 2
-  adb shell uiautomator dump /sdcard/notify.xml
-  adb exec-out cat /sdcard/notify.xml > preview/shade.xml
-  if grep -Fq 'Test notification' preview/shade.xml; then
-    tap shade 'Test notification'
-    echo "Tapped Android notification"
-  else
-    adb shell cmd statusbar collapse
-    open_entry
-  fi
-else
-  open_entry
-fi
+tap_notification
 screen warm-highlight "Selected notification"
-adb shell am force-stop "$package"
-open_entry
+tap warm-highlight Home
+screen second-home "Send test notification"
+tap second-home "Send test notification"
+sleep 8
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+adb shell am kill "$package"
+sleep 2
+if adb shell pidof "$package" >/dev/null; then
+  echo "Process still running"
+  exit 1
+fi
+tap_notification
 screen cold-highlight "Selected notification"
 screen history "Clear all"
 tap history "Clear all"

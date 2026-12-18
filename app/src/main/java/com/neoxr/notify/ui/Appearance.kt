@@ -152,6 +152,7 @@ internal fun AboutPanel() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        UpdateCheck()
         Text(t.credits, style = MaterialTheme.typography.bodyMedium)
         Button({
             failed = try {

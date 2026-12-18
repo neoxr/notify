@@ -15,9 +15,13 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 | **Network** | Local scripts and trusted Wi-Fi | The Android app and a local token |
 | **FCM** | Internet alerts with the phone server off | Google Play services, your Firebase project and a Cloudflare Worker with D1 |
 
-The `master` branch builds without Firebase configuration. For FCM, register `com.neoxr.notify` in Firebase, add your own `app/google-services.json` locally and rebuild. Keep the Admin SDK key exclusively on the server.
+### Install and update
 
-### First stable APK
+[Download the latest stable APK](https://github.com/neoxr/notify/releases/latest). Each user can use a separate Firebase project and Cloudflare Worker with this one APK. Register `com.neoxr.notify` in Firebase, download the **Android client** file, then open **Home → FCM → Import google-services.json**. Enter your Worker URL and registration token. Keep the Admin SDK private key on Cloudflare only.
+
+Open **Settings → About → Check for updates** to check GitHub on demand. Download and install the new stable APK over the previous one. Android keeps your settings, history and registration when the package and signing key match.
+
+### Optional build for fork maintainers
 
 Fork this project, enable GitHub Actions and clone **your fork**. Add `app/google-services.json` for `com.neoxr.notify`. With GitHub CLI signed in, run this once from the project root.
 
@@ -58,9 +62,13 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 | **Jaringan** | Skrip lokal di Wi-Fi tepercaya | Aplikasi Android dan token lokal |
 | **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
 
-Branch `master` bisa dibangun tanpa konfigurasi Firebase. Untuk FCM, daftarkan `com.neoxr.notify` di Firebase, tambahkan `app/google-services.json` milik Anda secara lokal lalu build ulang. Simpan kunci Admin SDK hanya di server.
+### Instalasi dan pembaruan
 
-### APK stabil pertama
+[Unduh APK stabil terbaru](https://github.com/neoxr/notify/releases/latest). Satu APK bisa dipakai dengan proyek Firebase dan Worker Cloudflare milik masing-masing pengguna. Daftarkan `com.neoxr.notify` di Firebase, unduh file **klien Android**, lalu buka **Beranda → FCM → Impor google-services.json**. Masukkan URL Worker dan token pendaftaran. Kunci privat Admin SDK hanya untuk Cloudflare.
+
+Buka **Pengaturan → Tentang → Cek pembaruan** untuk memeriksa GitHub saat diperlukan. Unduh dan pasang APK stabil baru di atas versi lama. Android mempertahankan pengaturan, riwayat dan pendaftaran jika nama paket dan kunci signing cocok.
+
+### Build opsional untuk pengelola fork
 
 Fork proyek ini, aktifkan GitHub Actions dan clone **fork sendiri**. Tambahkan `app/google-services.json` untuk `com.neoxr.notify`. Setelah login di GitHub CLI, jalankan satu kali dari folder utama.
 

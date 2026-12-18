@@ -1,6 +1,9 @@
 package com.neoxr.notify.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import com.neoxr.notify.push.FirebaseConfig
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -22,17 +25,43 @@ internal fun PushPanel() {
     var registration by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf<Boolean?>(null) }
-    val busy = connecting != null
+    val project by FirebaseConfig.project.collectAsStateWithLifecycle()
+    var importing by remember { mutableStateOf(false) }
+    val busy = connecting != null || importing
     connecting?.let { FeedbackSheet(if (it) t.connecting else t.disconnecting) }
     val scope = rememberCoroutineScope()
-    Panel("Firebase Cloud Messaging") {
-        if (!Push.available(context)) {
-            Text(t.pushUnavailable)
-            return@Panel
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = true
+            error = ""
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { FirebaseConfig.importClient(context, uri) }
+                } catch (_: Exception) {
+                    error = t.importFailed
+                } finally {
+                    importing = false
+                }
+            }
         }
+    }
+    Panel("Firebase Cloud Messaging") {
         Text(t.pushHint, style = MaterialTheme.typography.bodyMedium)
         val device = current
+        project?.let { Text("Firebase · $it", style = MaterialTheme.typography.titleSmall) }
         if (device == null) {
+            Text(t.firebaseHint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = {
+                runCatching { picker.launch(arrayOf("*/*")) }.onFailure { error = t.importFailed }
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(if (project == null) t.importClient else t.replaceClient)
+            }
+            if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (project == null) {
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                return@Panel
+            }
             OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Worker URL") }, enabled = !busy, colors = notifyFieldColors(),
                 shape = MaterialTheme.shapes.small)

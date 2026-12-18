@@ -80,7 +80,20 @@ class AppStrings(val language: String) {
     val batteryAlreadyDisabled = s("Battery optimization is already disabled", "Optimasi baterai sudah dinonaktifkan")
     val disableBatteryOptimization = s("Disable battery optimization", "Nonaktifkan optimasi baterai")
     val pushHint = s("Receive push notifications without running the local server. Requires Google Play services.", "Terima notifikasi tanpa server lokal. Memerlukan Google Play services.")
-    val pushUnavailable = s("Firebase is not configured in this build.", "Firebase belum dikonfigurasi di versi ini.")
+    val firebaseHint = s(
+        "Use the Android client file for com.neoxr.notify. Keep the Admin SDK key on your Worker.",
+        "Gunakan file klien Android untuk com.neoxr.notify. Simpan kunci Admin SDK hanya di Worker.")
+    val importClient = s("Import google-services.json", "Impor google-services.json")
+    val replaceClient = s("Change Firebase project", "Ganti proyek Firebase")
+    val importFailed = s("Cannot import this file. Download google-services.json for com.neoxr.notify from Firebase.",
+        "File tidak dapat diimpor. Unduh google-services.json untuk com.neoxr.notify dari Firebase.")
+    val checkUpdate = s("Check for updates", "Cek pembaruan")
+    val updateCurrent = s("You have the latest version.", "Versi Anda sudah terbaru.")
+    val updateMissing = s("No stable release found.", "Belum ada rilis stabil.")
+    val updateFailed = s("Could not check GitHub. Try again later.", "Gagal memeriksa GitHub. Coba lagi nanti.")
+    val downloadUpdate = s("Download APK", "Unduh APK")
+    val updateMismatch = s("This release uses a different signing key. It cannot update this installation.",
+        "Kunci rilis berbeda. APK ini tidak bisa memperbarui instalasi Anda.")
     val pushRegistration = s("Registration token", "Token pendaftaran")
     val pushRegistered = s("Push registered · FCM", "Push terdaftar · FCM")
     val pushConnect = s("Register device", "Daftarkan perangkat")

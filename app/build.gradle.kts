@@ -12,11 +12,14 @@ android {
 
     defaultConfig {
         applicationId = "com.neoxr.notify"
+        val repository = providers.environmentVariable("GITHUB_REPOSITORY").orElse("neoxr/notify").get()
+        require(repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
+        buildConfigField("String", "UPDATE_REPO", "\"$repository\"")
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()
-        versionCode = 12 + (buildNumber ?: 0)
-        versionName = "1.1.2" + (buildNumber?.let { ".$it" } ?: "")
+        versionCode = 1000 + (buildNumber ?: 0)
+        versionName = "1.2.0" + (buildNumber?.let { ".$it" } ?: "")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")

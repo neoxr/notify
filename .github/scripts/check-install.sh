@@ -6,8 +6,6 @@ trap 'adb logcat -b crash -d > preview/crash.log || true' EXIT
 adb shell wm size 810x1800
 adb shell wm density 320
 adb shell input keyevent 82
-adb install -r -g "$1" | grep -F Success
-adb shell pm path "$package" | grep -F 'base.apk'
 
 launch() {
   adb shell am start -S -W -n "$package/.ui.MainActivity" | grep -F 'Status: ok'
@@ -47,8 +45,6 @@ PYTHON
   return 1
 }
 
-launch
-screen home Stopped
 # Locate Compose controls by label across screen densities and API levels.
 tap() {
   python3 - "$1" "$2" <<'PY'
@@ -63,6 +59,26 @@ subprocess.run(['adb', 'shell', 'input', 'tap', str((x+right)//2), str((y+bottom
 PY
 }
 
+# Optional signed upgrade check. Seed history before installing the new APK.
+if [[ -n "${2:-}" ]]; then
+  adb install -r -g "$2" | grep -F Success
+  launch
+  screen previous "Send test notification"
+  tap previous "Send test notification"
+  sleep 6
+  tap previous History
+  screen before-upgrade "Test notification"
+fi
+adb install -r -g "$1" | grep -F Success
+adb shell pm path "$package" | grep -F 'base.apk'
+launch
+screen home Stopped
+if [[ -n "${2:-}" ]]; then
+  tap home History
+  screen after-upgrade "Test notification"
+  tap after-upgrade Home
+  screen home Stopped
+fi
 tap home Network
 screen network "Custom path"
 adb shell input keyevent 4
@@ -88,6 +104,18 @@ screen empty "No webhooks yet"
 tap empty Settings
 screen settings "Preset"
 screen audio "Choose local audio" scroll
+screen updates "Check for updates" scroll
+# A clean debug install can exercise runtime Firebase initialization offline.
+if [[ "$1" == *debug.apk ]] && grep -Fq "Import google-services.json" preview/fcm.xml; then
+  adb shell am force-stop "$package"
+  adb shell run-as "$package" mkdir -p no_backup
+  printf '{"project":"demo-notify","sender":"12345","appId":"1:12345:android:abc123","apiKey":"A%038d"}' 0 |
+    adb shell -T "run-as $package sh -c 'cat > no_backup/firebase-client.json'"
+  launch
+  screen restored-home "Receive notifications"
+  tap restored-home FCM
+  screen restored-fcm "demo-notify"
+fi
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 29 ]]; then
   adb shell cmd uimode night yes
   launch

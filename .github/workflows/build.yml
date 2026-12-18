@@ -109,12 +109,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
           CHANNEL: ${{ needs.build.outputs.channel }}
+          SIGNING_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
           APK: ${{ needs.build.outputs.artifact }}.apk
         run: |
           tag="v$VERSION"
           title="Notify $VERSION"
           flags=()
-          note="Signed with the configured release key."
+          note="Signing certificate: ${SIGNING_CERT_SHA256//:/}."
           if [[ "$CHANNEL" == preview ]]; then
             tag="$tag-preview"
             title="$title (test build)"

@@ -3,7 +3,6 @@ package com.neoxr.notify.push
 import android.content.Context
 import androidx.work.*
 import com.google.android.gms.tasks.Tasks
-import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -40,7 +39,6 @@ internal class PushHttpError(val status: Int) : IOException()
 internal object Push {
     val device = MutableStateFlow<Device?>(null)
     private fun file(context: Context) = File(context.noBackupFilesDir, "push.json")
-    fun available(context: Context) = FirebaseApp.getApps(context).isNotEmpty()
 
     fun load(context: Context) {
         device.value = runCatching {
@@ -73,6 +71,7 @@ internal object Push {
     @Synchronized
     fun connect(context: Context, url: String, registration: String) {
         check(device.value == null)
+        check(FirebaseConfig.project.value != null)
         val d = Device(workerOrigin(url), UUID.randomUUID().toString(), UUID.randomUUID().toString())
         val json = JSONObject().put("id", d.id).put("key", d.key)
         send(d.url + "/api/register", "POST", registration.trim(),
@@ -90,8 +89,11 @@ internal object Push {
         send(d.url + "/api/device/" + d.id, "DELETE", d.key)
         Files.deleteIfExists(file(context).toPath())
         device.value = null
-        FirebaseMessaging.getInstance().isAutoInitEnabled = false
-        FirebaseMessaging.getInstance().deleteToken()
+        if (FirebaseConfig.project.value != null) {
+            val messaging = FirebaseMessaging.getInstance()
+            messaging.isAutoInitEnabled = false
+            runCatching { Tasks.await(messaging.deleteToken(), 15, TimeUnit.SECONDS) }
+        }
     }
 
     fun refresh() {

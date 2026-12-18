@@ -41,10 +41,11 @@ test('registration and device management require their own credentials', async (
 
 test('OAuth signature, refreshed token, nested payload, caching and FCM failures', async t => {
   const { call, env, device } = fixture()
+  const project = 'demo-' + crypto.randomUUID().slice(0, 8)
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({
     private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }),
-    private_key_id: crypto.randomUUID(), client_email: 'test@example.org', project_id: 'demo-notify'
+    private_key_id: crypto.randomUUID(), client_email: 'test@example.org', project_id: project
   })
   const payload = { title: 'Test', message: 'Order', order: { id: 42 } }
   let grants = 0, sent = 0
@@ -55,7 +56,7 @@ test('OAuth signature, refreshed token, nested payload, caching and FCM failures
       assert.ok(verify('RSA-SHA256', Buffer.from(header + '.' + data), publicKey, Buffer.from(signature, 'base64url')))
       return Response.json({ access_token: 'access', expires_in: 3600 })
     }
-    assert.equal(url, 'https://fcm.googleapis.com/v1/projects/demo-notify/messages:send')
+    assert.equal(url, 'https://fcm.googleapis.com/v1/projects/' + project + '/messages:send')
     assert.equal(options.headers.Authorization, 'Bearer access')
     const { message } = JSON.parse(options.body)
     assert.equal(message.token, 'updated-token')
@@ -122,4 +123,10 @@ test('invalid Firebase project paths never reach Google', async t => {
     assert.deepEqual(await result.json(), { error: 'Invalid Firebase project ID' })
   }
   assert.equal(network.mock.callCount(), 0)
+})
+
+test('the shared D1 template contains no deployment ID', () => {
+  const template = readFileSync(new URL('wrangler.toml', import.meta.url), 'utf8')
+  assert.match(template, /^database_id\s*=\s*""\s*$/m)
+  assert.match(template, /^binding\s*=\s*"DB"\s*$/m)
 })

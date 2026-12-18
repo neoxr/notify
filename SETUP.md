@@ -19,7 +19,7 @@ cd notify-android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Launch Notify, allow notifications and tap **Home → Send test notification**. Check the notification shade and **History**. The app uses package `com.zlyvo.notify`. An existing install signed with a different key can cause `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Use a separate test device or the original signing key to preserve existing data.
+Launch Notify, allow notifications and tap **Home → Send test notification**. Check the notification shade and **History**. The app uses package `com.neoxr.notify`. Android installs it separately from builds with another package name. Settings and history stay with the previous app. An existing install signed with a different key can cause `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Use a separate test device or the original signing key to preserve existing data.
 
 ### 2. Receive a local webhook
 
@@ -39,7 +39,7 @@ Expect HTTP 200 and a new History entry. Check the phone IP and Wi-Fi client iso
 
 ### 3. Configure Firebase for push
 
-1. Create a project in the [Firebase console](https://console.firebase.google.com/). Under **Project settings → General**, add an Android app with package `com.zlyvo.notify`. Download the client file to `notify-android/app/google-services.json`.
+1. Create a project in the [Firebase console](https://console.firebase.google.com/). Under **Project settings → General**, add an Android app with package `com.neoxr.notify`. If the project already has an Android app with another package name, add a new Android app in the same Firebase project. Download the new client file to `notify-android/app/google-services.json`.
 2. Under **Project settings → Cloud Messaging**, enable **Firebase Cloud Messaging API (V1)** for this project. In **Service accounts → Firebase Admin SDK**, choose **Generate new private key**. The sample SDK language does not matter. Save the downloaded JSON outside both repositories. Use an account permitted to send FCM messages, for example with the Firebase Cloud Messaging API Admin role.
 3. Rebuild and reinstall on a device with Google Play services. Keep the same Firebase project for the Android client and Worker. Never put the Admin SDK key in the APK.
 
@@ -174,7 +174,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Buka Notify, izinkan notifikasi dan ketuk **Home → Send test notification**. Cek panel notifikasi dan **History**. Untuk bahasa Indonesia, buka **Settings → Appearance → Language** dan pilih **Bahasa Indonesia**.
 
-Nama paket aplikasi adalah `com.zlyvo.notify`. Jika muncul `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, aplikasi yang terpasang mungkin memakai kunci berbeda. Gunakan perangkat uji terpisah atau kunci asli agar data lama tetap aman.
+Nama paket aplikasi adalah `com.neoxr.notify`. Android memasangnya sebagai aplikasi terpisah dari versi dengan nama paket berbeda. Pengaturan dan riwayat tetap di aplikasi sebelumnya. Jika muncul `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, aplikasi yang terpasang mungkin memakai kunci berbeda. Gunakan perangkat uji terpisah atau kunci asli agar data lama tetap aman.
 
 ### 2. Terima webhook lewat Wi-Fi
 
@@ -194,7 +194,7 @@ Jika berhasil, responsnya HTTP 200 dan pesan masuk ke **Riwayat**. Jika koneksi 
 
 ### 3. Siapkan Firebase untuk FCM
 
-1. Buat proyek di [Firebase Console](https://console.firebase.google.com/). Di **Project settings → General**, tambahkan aplikasi Android dengan nama paket `com.zlyvo.notify`. Unduh berkas klien dan letakkan di `notify-android/app/google-services.json`.
+1. Buat proyek di [Firebase Console](https://console.firebase.google.com/). Di **Project settings → General**, tambahkan aplikasi Android dengan nama paket `com.neoxr.notify`. Jika nama paket sebelumnya berbeda, tambahkan aplikasi Android baru di proyek Firebase yang sama. Unduh berkas klien baru dan letakkan di `notify-android/app/google-services.json`.
 2. Di **Project settings → Cloud Messaging**, aktifkan **Firebase Cloud Messaging API (V1)**. Buka **Service accounts → Firebase Admin SDK → Generate new private key**. Pilihan bahasa contoh SDK bebas. Simpan JSON kunci privat di luar kedua repositori. Akun layanan harus boleh mengirim pesan FCM, misalnya melalui peran Firebase Cloud Messaging API Admin.
 3. Gunakan proyek Firebase yang sama untuk Android dan Worker. Jangan masukkan kunci Admin SDK ke APK. Jalankan perintah berikut dari direktori `notify-android` dengan ponsel yang memiliki Google Play services.
 

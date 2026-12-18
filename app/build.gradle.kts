@@ -7,11 +7,11 @@ plugins {
 if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
 
 android {
-    namespace = "com.zlyvo.notify"
+    namespace = "com.neoxr.notify"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.zlyvo.notify"
+        applicationId = "com.neoxr.notify"
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()

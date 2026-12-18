@@ -22,11 +22,11 @@ if ! jq -es '
     (has("private_key") or .type == "service_account" | not) and
     (.project_info.project_id | type == "string" and length > 0) and
     (.project_info.project_number | tostring | test("^[0-9]+$")) and
-    any(.client[]; .client_info.android_client_info.package_name == "com.zlyvo.notify"
+    any(.client[]; .client_info.android_client_info.package_name == "com.neoxr.notify"
       and (.client_info.mobilesdk_app_id | type == "string" and length > 0)
       and any(.api_key[]; .current_key | type == "string" and length > 0))
   )' "$file" >/dev/null 2>&1; then
-  echo "::error::Expected Firebase Android client JSON for com.zlyvo.notify. Never commit an Admin SDK private key."
+  echo "::error::Expected Firebase Android client JSON for com.neoxr.notify. Never commit an Admin SDK private key."
   exit 1
 fi
 echo 'configured=true' >> "$GITHUB_OUTPUT"

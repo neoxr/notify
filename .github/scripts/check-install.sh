@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-package=com.zlyvo.notify
+package=com.neoxr.notify
 mkdir -p preview
 trap 'adb logcat -b crash -d > preview/crash.log || true' EXIT
 adb shell wm size 810x1800

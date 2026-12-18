@@ -35,7 +35,7 @@ Allow notifications, tap **Home → Send test notification**, then open **Histor
 
 ### Development
 
-Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions checks installation on Android 8 and 13. Publishing requires your own signing configuration. See [setup and release instructions](SETUP.md#english).
+Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions checks installation on Android 8 and 13. Enable Actions in your fork and push your Android client file to the default branch. CI publishes a **prerelease** with a temporary key or a **stable release** with verified permanent signing. See [setup and release instructions](SETUP.md#english).
 
 ## Bahasa Indonesia
 
@@ -68,7 +68,7 @@ Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwa
 
 ### Pengembangan
 
-Jalankan `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions menguji instalasi di Android 8 dan 13. Untuk menerbitkan APK, siapkan kunci penandatanganan sendiri sesuai [panduan rilis](SETUP.md#bahasa-indonesia).
+Jalankan `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions menguji instalasi di Android 8 dan 13. Aktifkan Actions di fork Anda lalu push file klien Android ke branch default. CI menerbitkan **prerelease** dengan kunci sementara atau **rilis stabil** dengan kunci permanen terverifikasi. Lihat [panduan rilis](SETUP.md#bahasa-indonesia).
 
 ---
 

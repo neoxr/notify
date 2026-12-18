@@ -14,8 +14,9 @@ android {
         applicationId = "com.zlyvo.notify"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.1.2"
+        val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()
+        versionCode = 12 + (buildNumber ?: 0)
+        versionName = "1.1.2" + (buildNumber?.let { ".$it" } ?: "")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")

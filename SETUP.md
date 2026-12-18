@@ -45,7 +45,7 @@ Expect HTTP 200 and a new History entry. Check the phone IP and Wi-Fi client iso
 
 ```bash
 # From notify-android
-git check-ignore app/google-services.json
+test -s app/google-services.json
 ./gradlew :app:installDebug
 ```
 
@@ -115,9 +115,28 @@ Expect HTTP 202 and `"accepted":true`. Confirm **FCM test** appears in History a
 
 Use **Disconnect device** before uninstalling to remove the D1 registration. To replace a leaked sending token, update `WEBHOOK_TOKEN` on the Worker and sender. Existing devices stay registered.
 
-### Optional GitHub Actions release
+### Automatic GitHub releases
 
-The default workflow tests the app without Firebase. For FCM builds set the Actions secret `GOOGLE_SERVICES_JSON` to the full **Android client** JSON. Client settings are packaged in the APK. Keep the Admin SDK JSON on Cloudflare only.
+Fork the Android project and enable workflows under **Actions**. Use a checkout of your own fork on its default branch. Confirm the destination with `git remote -v`. Put the Firebase **Android client** file from step 3 in `app/`. This file will be public in a public repository. Review your Firebase security rules and API restrictions before publishing. Never commit an Admin SDK key.
+
+```bash
+git add app/google-services.json
+git commit -m "Configure Firebase Android client"
+git push origin HEAD
+```
+
+The workflow also accepts a single `google-services.json` at the repository root. A committed file takes priority. To keep it out of Git, remove the file from the checkout, set **Settings → Secrets and variables → Actions → GOOGLE_SERVICES_JSON** to the full client JSON and run **Actions → Android APK → Run workflow** on the default branch. Changing a secret alone does not trigger a run. The APK still includes client configuration.
+
+| Default branch configuration | Result after Android 8 and 13 checks |
+| --- | --- |
+| Firebase client only | Installable APK marked **Pre-release** under Releases |
+| Verified permanent signing, with or without Firebase | Stable release. Without Firebase only Network works. |
+| Neither | Build artifacts only |
+| Invalid client or partial/invalid signing | Workflow fails before publication |
+
+Each preview uses a different temporary key. Switching builds or moving to stable may require uninstalling the previous app, which erases local settings and history. Disconnect FCM first. To allow in-place updates, configure permanent signing **before the first push**.
+
+#### Permanent signing
 
 For signed releases use your own PKCS12 keystore, alias `notify`, with the same password for the store and key. Keep a private backup. For a new distribution you can generate one outside the repository.
 
@@ -134,7 +153,7 @@ read -rs -p 'Keystore password: ' PASS; echo
 unset PASS
 ```
 
-Increase `versionCode` and `versionName` in `app/build.gradle.kts` for updates. Push to `master`. A verified signed APK is published once per version after emulator tests pass. With no valid signing setup the workflow skips publication. Use the debug artifact for testing.
+Push to the default branch or start a new workflow run. Each run adds its number to the base version name and code. For example, run 42 produces version `1.1.2.42`, code 54. Re-running the same run does not replace an existing release. Pull requests only test builds. Check **Actions → Android APK** for progress and **Releases** for the APK.
 
 ## Bahasa Indonesia
 
@@ -181,7 +200,7 @@ Jika berhasil, responsnya HTTP 200 dan pesan masuk ke **Riwayat**. Jika koneksi 
 
 ```bash
 # Dari notify-android
-git check-ignore app/google-services.json
+test -s app/google-services.json
 ./gradlew :app:installDebug
 ```
 
@@ -251,9 +270,28 @@ Jika Worker mengembalikan HTTP 202 dan `"accepted":true`, FCM sudah menerima per
 
 Ketuk **Putuskan perangkat** sebelum menghapus aplikasi agar data pendaftaran di D1 dihapus. Jika token pengirim bocor, ganti `WEBHOOK_TOKEN` di Worker dan server pengirim. Perangkat tetap terdaftar.
 
-### Opsional untuk rilis lewat GitHub Actions
+### Rilis otomatis lewat GitHub Actions
 
-Secara default aplikasi diuji tanpa Firebase. Untuk build FCM, isi secret Actions `GOOGLE_SERVICES_JSON` dengan seluruh JSON **klien Android**. Konfigurasi klien akan disertakan di APK. Kunci Admin SDK tetap di Cloudflare.
+Fork proyek Android dan aktifkan workflow di tab **Actions**. Gunakan branch default di salinan fork sendiri. Periksa tujuan push dengan `git remote -v`. Letakkan file **klien Android** dari langkah 3 di folder `app/`. File yang di-push ke repo publik dapat dibaca siapa pun. Periksa aturan keamanan Firebase dan pembatasan API. Jangan pernah mengunggah kunci Admin SDK ke Git.
+
+```bash
+git add app/google-services.json
+git commit -m "Configure Firebase Android client"
+git push origin HEAD
+```
+
+CI juga menerima satu `google-services.json` di direktori utama repo. File yang di-commit diprioritaskan. Jika ingin menyimpannya di luar Git, jangan sertakan file di repo. Isi **Settings → Secrets and variables → Actions → GOOGLE_SERVICES_JSON** dengan seluruh JSON klien lalu pilih **Actions → Android APK → Run workflow** pada branch default. Perubahan secret saja tidak memicu build. Konfigurasi klien tetap disertakan di APK.
+
+| Konfigurasi branch default | Hasil setelah tes Android 8 dan 13 |
+| --- | --- |
+| Hanya klien Firebase | APK siap dipasang di Releases dengan label **Pre-release** |
+| Kunci permanen terverifikasi, dengan atau tanpa Firebase | Rilis stabil. Tanpa Firebase hanya Jaringan yang berfungsi. |
+| Keduanya belum tersedia | Hanya artefak build |
+| Klien salah atau konfigurasi kunci tidak lengkap atau tidak valid | Workflow gagal sebelum publikasi |
+
+Setiap prerelease memakai kunci sementara berbeda. Saat berganti versi atau pindah ke rilis stabil, aplikasi lama mungkin perlu dicopot sehingga pengaturan dan riwayat lokal terhapus. Putuskan FCM dahulu. Agar bisa memperbarui aplikasi langsung, siapkan kunci permanen **sebelum push pertama**.
+
+#### Kunci permanen
 
 Untuk rilis bertanda tangan, gunakan keystore PKCS12 Anda sendiri dengan alias `notify` dan kata sandi yang sama untuk keystore dan kunci. Simpan cadangan privat. Jika ini distribusi baru, buat kunci di luar repositori.
 
@@ -270,4 +308,4 @@ read -rs -p 'Kata sandi keystore: ' PASS; echo
 unset PASS
 ```
 
-Untuk pembaruan, naikkan `versionCode` dan `versionName` di `app/build.gradle.kts`, lalu push ke `master`. APK bertanda tangan yang terverifikasi akan diterbitkan sekali per versi setelah tes emulator lulus. Jika konfigurasi kunci belum valid, publikasi dilewati. Gunakan artefak debug untuk pengujian.
+Push ke branch default atau mulai workflow baru. CI menambahkan nomor proses ke versi dasar dan menaikkan kode versi secara otomatis. Contohnya, proses ke-42 menghasilkan versi `1.1.2.42` dengan kode 54. Menjalankan ulang proses yang sama tidak menimpa rilis yang sudah ada. Pull request hanya menjalankan pengujian. Pantau **Actions → Android APK** dan unduh APK lewat **Releases**.

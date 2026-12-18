@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [master]
+    branches-ignore: [worker/fcm]
   pull_request:
   workflow_dispatch:
 
@@ -11,10 +11,12 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       version: ${{ steps.package.outputs.version }}
+      channel: ${{ steps.package.outputs.channel }}
       artifact: ${{ steps.package.outputs.name }}
     steps:
       - uses: actions/checkout@v5
@@ -25,19 +27,16 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Configure optional Firebase Android client
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+      - name: Validate optional Firebase Android client
+        id: firebase
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            jq -e '.project_info.project_id and
-              (.client | any(.client_info.android_client_info.package_name == "com.zlyvo.notify"))' app/google-services.json >/dev/null
-          fi
+          GOOGLE_SERVICES_JSON: ${{ github.event_name != 'pull_request' && secrets.GOOGLE_SERVICES_JSON || '' }}
+        run: bash .github/scripts/firebase-client.sh
       - name: Install Android SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"'
       - name: Test, lint and build APKs
+        env:
+          NOTIFY_BUILD_NUMBER: ${{ github.run_number }}
         run: bash gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
       - uses: actions/upload-artifact@v6
         with:
@@ -48,22 +47,11 @@ jobs:
       - name: Package and verify release
         id: package
         env:
+          PUBLISH: ${{ github.event_name != 'pull_request' }}
+          FIREBASE_CONFIGURED: ${{ steps.firebase.outputs.configured }}
           SIGNING_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
-          NOTIFY_SIGNING: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && secrets.NOTIFY_SIGNING || '' }}
-        run: |
-          dir=app/build/outputs/apk/release
-          version=$(jq -er '.elements[0].versionName' "$dir/output-metadata.json")
-          code=$(jq -er '.elements[0].versionCode' "$dir/output-metadata.json")
-          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]
-          input="$dir/app-release-unsigned.apk"
-          name="Notify-v$version"
-          if [[ -z "$NOTIFY_SIGNING" || -z "$SIGNING_CERT_SHA256" ]] || ! bash .github/sign-apk.sh "$input" "$name.apk" "$version" "$code"; then
-            echo "::warning::No verified signing configuration. Publishing skipped. The release artifact needs signing."
-            name="$name-unsigned"
-            cp "$input" "$name.apk"
-          fi
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          NOTIFY_SIGNING: ${{ github.event_name != 'pull_request' && secrets.NOTIFY_SIGNING || '' }}
+        run: bash .github/scripts/package-apk.sh
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.package.outputs.name }}
@@ -84,7 +72,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v6
         with:
           name: ${{ endsWith(needs.build.outputs.artifact, '-unsigned') && 'notify-debug-apk' || needs.build.outputs.artifact }}
           path: candidate
@@ -106,27 +94,37 @@ jobs:
 
   release:
     needs: [build, device]
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && !endsWith(needs.build.outputs.artifact, '-unsigned')
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.build.outputs.channel != 'none'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency: notify-release-${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v6
         with:
           name: ${{ needs.build.outputs.artifact }}
-      - name: Publish once per version
+      - name: Publish the tested APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          APK: ${{ needs.build.outputs.artifact }}.apk
         run: |
           tag="v$VERSION"
+          title="Notify $VERSION"
+          flags=()
+          note="Signed with the configured release key."
+          if [[ "$CHANNEL" == preview ]]; then
+            tag="$tag-preview"
+            title="$title (test build)"
+            flags+=(--prerelease --latest=false)
+            note="Testing only. This APK uses a temporary key. Updates may require uninstalling the app, which deletes local data."
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
             exit 0
           fi
-          apk="Notify-$tag.apk"
-          sha=$(sha256sum "$apk" | cut -d' ' -f1)
-          gh release create "$tag" "$apk" --target "$GITHUB_SHA" --title "Notify $VERSION" \
-            --notes "Download $apk for Android 8.0 or later. SHA-256 $sha" --generate-notes
+          sha=$(sha256sum "$APK" | cut -d' ' -f1)
+          gh release create "$tag" "$APK" --target "$GITHUB_SHA" --title "$title" "${flags[@]}" \
+            --notes "$note Android 8.0 or later. SHA-256 $sha"

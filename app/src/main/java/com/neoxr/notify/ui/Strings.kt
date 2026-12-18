@@ -7,6 +7,30 @@ class AppStrings(val language: String) {
     private fun s(en: String, indo: String) = if (id) indo else en
 
     val appTitle = "Notify"
+    val recording = s("Recording banner", "Banner rekaman")
+    val recordingHint = s("Show test, network and FCM text for 8 seconds. With overlay access, messages also appear over other apps, even when not recording. Turn off after recording.",
+        "Tampilkan teks tes, jaringan, dan FCM selama 8 detik. Dengan izin overlay, pesan juga muncul di atas aplikasi lain, bahkan saat tidak merekam. Matikan setelah merekam.")
+    val overlayPermission = s("Manage display over other apps", "Atur izin tampil di atas aplikasi lain")
+    val overlayUnavailable = s("Overlay settings unavailable", "Pengaturan overlay tidak tersedia")
+    val backup = s("Encrypted backup", "Cadangan terenkripsi")
+    val backupHint = s("Includes settings, LAN token, Firebase client and Worker URL. Excludes history, audio files and device credentials. Keep your password safe.",
+        "Termasuk pengaturan, token LAN, klien Firebase dan URL Worker. Riwayat, file audio dan kredensial perangkat tidak disalin. Simpan sandi dengan aman.")
+    val exportConfig = s("Export configuration", "Ekspor konfigurasi")
+    val importConfig = s("Import configuration", "Impor konfigurasi")
+    val password = s("Password", "Kata sandi")
+    val repeatPassword = s("Repeat password", "Ulangi kata sandi")
+    val passHint = s("Use at least 8 characters. A lost password cannot be recovered.", "Minimal 8 karakter. Sandi yang hilang tidak bisa dipulihkan.")
+    val passMismatch = s("Passwords do not match", "Kata sandi tidak sama")
+    val savedBackup = s("Encrypted backup saved", "Cadangan terenkripsi disimpan")
+    val backupFailed = s("Cannot save backup", "Cadangan gagal disimpan")
+    val decryptFailed = s("Wrong password or invalid backup", "Sandi salah atau cadangan tidak valid")
+    val replaceConfig = s("Replace settings?", "Timpa pengaturan?")
+    val restoreHint = s("Check the Worker URL. Re-select local audio and enable the recording banner again if needed.", "Periksa URL Worker. Pilih kembali audio lokal dan aktifkan ulang banner rekaman jika perlu.")
+    val restoreBusy = s("Stop the LAN server and disconnect FCM before switching projects or Workers.", "Hentikan server LAN dan putuskan FCM sebelum mengganti proyek atau Worker.")
+    val restoreFailed = s("Could not restore settings", "Gagal memulihkan pengaturan")
+    val restored = s("Configuration restored", "Konfigurasi dipulihkan")
+    val reconnect = s("Restored. Connect FCM using REGISTER_TOKEN.", "Berhasil dipulihkan. Hubungkan FCM dengan REGISTER_TOKEN.")
+    val unchanged = s("Keep current", "Tetap seperti sekarang")
     val tabHome = s("Home", "Beranda")
     val tabHistory = s("History", "Riwayat")
     val tabSettings = s("Settings", "Pengaturan")

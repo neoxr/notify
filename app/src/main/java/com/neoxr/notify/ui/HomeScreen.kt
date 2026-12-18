@@ -126,7 +126,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
         withNotificationPermission {
             val payload =
                 """{"title":"${t.testNotificationTitle}","message":"${t.testNotificationMessage}","source":"${t.testNotificationSource}"}"""
-            val outcome = NotificationHelper.show(context, settings, payload, t.testNotificationSource)
+            val outcome = NotificationHelper.show(context, settings, payload, t.testNotificationSource, manual = true)
             val now = System.currentTimeMillis()
             HistoryStore.get(context).add(
                 HistoryItem(
@@ -139,9 +139,9 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
                     delivered = outcome.delivered
                 )
             )
-            Toast.makeText(
+            if (!outcome.delivered) Toast.makeText(
                 context,
-                if (outcome.delivered) t.testNotificationSent else t.enableNotificationsToSee,
+                t.enableNotificationsToSee,
                 Toast.LENGTH_SHORT
             ).show()
         }

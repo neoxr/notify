@@ -21,7 +21,8 @@ internal fun PushPanel() {
     val context = LocalContext.current.applicationContext
     val t = LocalStrings.current
     val current by Push.device.collectAsStateWithLifecycle()
-    var url by remember { mutableStateOf("") }
+    val repo = com.neoxr.notify.data.SettingsRepository.get(context)
+    var url by remember { mutableStateOf(current?.url ?: repo.settings.value.workerUrl) }
     var registration by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf<Boolean?>(null) }
@@ -85,6 +86,7 @@ internal fun PushPanel() {
                     withContext(Dispatchers.IO) {
                         if (device == null) Push.connect(context, origin, secret) else Push.disconnect(context)
                     }
+                    repo.update { it.copy(workerUrl = Push.device.value?.url ?: device?.url.orEmpty()) }
                     registration = ""
                 } catch (e: PushHttpError) {
                     error = if (e.status == 401) t.pushUnauthorized else "HTTP ${e.status}"

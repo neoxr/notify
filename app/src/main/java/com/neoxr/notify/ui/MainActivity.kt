@@ -1,5 +1,6 @@
 package com.neoxr.notify.ui
 
+import com.neoxr.notify.notify.RecordingBanner
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -48,6 +49,16 @@ import com.neoxr.notify.R
 import com.neoxr.notify.data.SettingsRepository
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        RecordingBanner.foreground = true
+    }
+
+    override fun onStop() {
+        RecordingBanner.foreground = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -58,7 +69,25 @@ class MainActivity : ComponentActivity() {
                 NotifyTheme(settings.themeMode, settings.accent) {
                     var launching by rememberSaveable { mutableStateOf(savedInstanceState == null) }
                     if (launching) LaunchScreen { launching = false }
-                    else NotifyApp(repo)
+                    else Box(Modifier.fillMaxSize()) {
+                        NotifyApp(repo)
+                        val preview by RecordingBanner.preview.collectAsStateWithLifecycle()
+                        preview?.let { item ->
+                            Surface(
+                                onClick = { RecordingBanner.clear() },
+                                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 92.dp).widthIn(max = 420.dp),
+                                color = MaterialTheme.colorScheme.inverseSurface,
+                                shape = MaterialTheme.shapes.large, shadowElevation = 6.dp
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Text("Notify · ${item.title}", fontWeight = FontWeight.Bold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

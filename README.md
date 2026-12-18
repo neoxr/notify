@@ -47,6 +47,16 @@ Allow notifications, tap **Home → Send test notification**, then open **Histor
 - **Settings → Appearance** offers eight accents, custom HEX/RGB and English or Indonesian.
 - **History** holds up to 200 entries with their payloads. Deletion requires confirmation. Avoid sending passwords and confidential data.
 
+### Recording notifications
+
+Android 15 can hide system notification text during screen sharing. **Settings → Recording banner** shows a separate eight-second preview for test, network and FCM messages. The test preview always appears inside Notify. For other apps, grant **Display over other apps** to Notify and record the entire screen. Some recorders and protected apps hide overlays. The banner can expose private messages even outside recordings. Turn it off when done.
+
+### Encrypted backup
+
+In **Settings → Encrypted backup**, export a `.notify` file with a unique password of at least eight characters. Keep it separately. Import with the same password and verify the Worker URL before confirming. Stop the LAN server first and disconnect FCM if changing projects or Workers.
+
+AES-256-GCM protects settings, LAN credentials, Firebase client configuration and the saved Worker URL. Device keys, FCM tokens, REGISTER_TOKEN, history and local audio stay out of the file. On a new phone, reconnect with REGISTER_TOKEN, update senders to the new webhook, and reselect audio. A backup without Firebase leaves the installed client in place.
+
 ### Development
 
 Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions checks installation on Android 8 and 13. Enable Actions in your fork and push your Android client file to the default branch. CI publishes a **prerelease** with a temporary key or a **stable release** with verified permanent signing. See [setup and release instructions](SETUP.md#english).
@@ -93,6 +103,16 @@ Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwa
 - **Pengaturan → Notifikasi** mengatur templat, audio lokal, getaran, ikon dan warna LED. Dengan data `{"order":{"id":123}}`, templat `Pesanan #{{order.id}}` menampilkan **Pesanan #123**.
 - **Pengaturan → Tampilan** menyediakan delapan warna aksen, HEX/RGB kustom dan pilihan bahasa Inggris atau Indonesia.
 - **Riwayat** menyimpan hingga 200 entri beserta isi pesan. Penghapusan perlu konfirmasi. Hindari mengirim kata sandi atau data rahasia.
+
+### Merekam notifikasi
+
+Android 15 bisa menyembunyikan teks notifikasi sistem saat berbagi layar. Aktifkan **Pengaturan → Banner rekaman** untuk menampilkan pratinjau tes, jaringan, dan FCM selama delapan detik. Pratinjau tes selalu tampil di dalam Notify. Untuk aplikasi lain, izinkan **Tampil di atas aplikasi lain** bagi Notify dan rekam seluruh layar. Beberapa perekam atau aplikasi dapat menyembunyikan overlay. Matikan banner setelah selesai karena pesan pribadi bisa terlihat meski perekaman sudah berhenti.
+
+### Cadangan terenkripsi
+
+Buka **Pengaturan → Cadangan terenkripsi**, ekspor file `.notify` dengan kata sandi unik minimal delapan karakter. Simpan sandi terpisah. Saat mengimpor, masukkan sandi yang sama dan periksa URL Worker sebelum menyetujui. Hentikan server LAN terlebih dahulu dan putuskan FCM jika mengganti proyek atau Worker.
+
+AES-256-GCM melindungi pengaturan, token LAN, konfigurasi klien Firebase dan URL Worker tersimpan. Kunci perangkat, token FCM, REGISTER_TOKEN, riwayat dan audio lokal tidak disalin. Di HP baru, hubungkan lagi dengan REGISTER_TOKEN, perbarui alamat webhook di sisi pengirim dan pilih ulang audio. Jika cadangan tidak berisi Firebase, klien yang terpasang tetap digunakan.
 
 ### Pengembangan
 

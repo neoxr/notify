@@ -157,6 +157,19 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 }
             )
             if (settings.sound) SoundPicker(settings, repo)
+            SwitchRow(t.recording, settings.recordingBanner, t.recordingHint) { enabled ->
+                repo.update { it.copy(recordingBanner = enabled) }
+                if (!enabled) com.neoxr.notify.notify.RecordingBanner.clear()
+            }
+            if (settings.recordingBanner) {
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:${context.packageName}"))
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        android.widget.Toast.makeText(context, t.overlayUnavailable, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text(t.overlayPermission) }
+            }
             SwitchRow(
                 title = t.vibration,
                 checked = settings.vibrate,
@@ -255,6 +268,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         }
         }
 
+        item { BackupPanel(settings, repo) }
         item { AboutPanel() }
     }
 }

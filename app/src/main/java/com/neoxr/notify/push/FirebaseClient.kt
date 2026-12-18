@@ -80,6 +80,17 @@ internal object FirebaseConfig {
         val client = requireNotNull(context.contentResolver.openInputStream(uri)).use {
             FirebaseClient.parse(it, context.packageName)
         }
+        applyClient(context, client)
+    }
+
+    fun current(): FirebaseClient? {
+        if (project.value == null) return null
+        val options = FirebaseApp.getInstance().options
+        return FirebaseClient(requireNotNull(options.projectId), requireNotNull(options.gcmSenderId),
+            options.applicationId, requireNotNull(options.apiKey))
+    }
+
+    fun applyClient(context: Context, client: FirebaseClient) {
         synchronized(Push) {
             check(Push.device.value == null)
             val store = file(context)

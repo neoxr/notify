@@ -89,6 +89,7 @@ screen fcm "Firebase Cloud Messaging"
 tap fcm Home
 screen test-home "Send test notification"
 tap test-home "Send test notification"
+screen test-preview "If you can read this"
 # Wait for the heads-up notification to leave the history controls unobstructed.
 sleep 6
 tap test-home History
@@ -104,6 +105,7 @@ screen empty "No webhooks yet"
 tap empty Settings
 screen settings "Preset"
 screen audio "Choose local audio" scroll
+screen backup "Export configuration" scroll
 screen updates "Check for updates" scroll
 # A clean debug install can exercise runtime Firebase initialization offline.
 if [[ "$1" == *debug.apk ]] && grep -Fq "Import google-services.json" preview/fcm.xml; then

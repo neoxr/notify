@@ -18,6 +18,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.neoxr.notify.R
 import com.neoxr.notify.data.AppSettings
+import com.neoxr.notify.data.HistoryItem
+import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.server.WebhookService
 import com.neoxr.notify.ui.MainActivity
 import com.neoxr.notify.util.Template
@@ -27,11 +29,8 @@ object NotificationHelper {
     const val SERVICE_NOTIFICATION_ID = 1001
     private const val WEBHOOK_CHANNEL_PREFIX = "wh_"
 
-    data class Outcome(
-        val title: String,
-        val message: String,
-        val delivered: Boolean
-    )
+    const val OPEN_HISTORY = "com.neoxr.notify.OPEN_HISTORY"
+    private val lastId = java.util.concurrent.atomic.AtomicLong()
 
     private val icons = mapOf(
         "bell" to R.drawable.ic_notify_bell,
@@ -162,8 +161,10 @@ object NotificationHelper {
         context: Context,
         settings: AppSettings,
         payload: String,
-        source: String
-    ): Outcome {
+        source: String,
+        timestamp: Long = System.currentTimeMillis()
+    ): HistoryItem {
+        val id = lastId.updateAndGet { maxOf(it + 1, timestamp * 1000) }
         val title = Template.renderTitle(settings.titleTemplate, payload, source)
         val message = Template.renderBody(settings.bodyTemplate, payload, source)
         val channelId = syncChannel(context, settings)
@@ -176,16 +177,17 @@ object NotificationHelper {
         } else {
             true
         }
-        if (!canNotify) return Outcome(title, message, false)
+        fun record(delivered: Boolean): HistoryItem =
+            HistoryItem(id, timestamp, title, message, payload, source, delivered)
+                .also { HistoryStore.get(context).add(it) }
+        if (!canNotify) return record(false)
 
-        val id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = OPEN_HISTORY
+            data = Uri.parse("notify://history/$id")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val contentIntent = PendingIntent.getActivity(
-            context, id, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val contentIntent = PendingIntent.getActivity(context, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         val bigText = buildString {
             append(message)
             if (settings.showRaw && payload.isNotBlank()) {
@@ -215,11 +217,12 @@ object NotificationHelper {
             .setContentIntent(contentIntent)
             .build()
 
-        return try {
-            NotificationManagerCompat.from(context).notify(id, notification)
-            Outcome(title, message, true)
+        val delivered = try {
+            NotificationManagerCompat.from(context).notify(id.toString(), 0, notification)
+            true
         } catch (_: SecurityException) {
-            Outcome(title, message, false)
+            false
         }
+        return record(delivered)
     }
 }

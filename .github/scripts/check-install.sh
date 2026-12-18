@@ -5,6 +5,10 @@ mkdir -p preview
 trap 'adb logcat -b crash -d > preview/crash.log || true' EXIT
 adb shell wm size 810x1800
 adb shell wm density 320
+# Allow Launcher and the display size override to settle after a cold API 35 boot.
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 35 ]]; then
+  sleep 20
+fi
 adb shell input keyevent 82
 
 launch() {
@@ -41,6 +45,8 @@ PYTHON
     fi
   done
   echo "Missing $label on $name"
+  grep -o 'text="[^"]*"' "preview/$name.xml" | tail -25 || true
+  adb logcat -b crash -d | tail -30
   adb shell dumpsys activity activities | grep -i 'resumed' || true
   return 1
 }
@@ -65,8 +71,9 @@ if [[ -n "${2:-}" ]]; then
   launch
   screen previous "Send test notification"
   tap previous "Send test notification"
-  sleep 6
-  tap previous History
+  sleep 9
+  screen previous-ready "Send test notification"
+  tap previous-ready History
   screen before-upgrade "Test notification"
 fi
 adb install -r -g "$1" | grep -F Success
@@ -90,8 +97,37 @@ tap fcm Home
 screen test-home "Send test notification"
 tap test-home "Send test notification"
 # Wait for the heads-up notification to leave the history controls unobstructed.
-sleep 6
-tap test-home History
+sleep 9
+screen ready-history "Send test notification"
+# Read the unique tag Android assigned to the posted test notification.
+entry=$(adb shell dumpsys notification | python3 -c '
+import re, sys
+ids = re.findall(r"\|com\.neoxr\.notify\|0\|(\d{15,})\|", sys.stdin.read())
+print(max(ids, key=int) if ids else "")')
+test -n "$entry"
+open_entry() {
+  adb shell am start -W -n "$package/.ui.MainActivity" -a com.neoxr.notify.OPEN_HISTORY \
+    -d "notify://history/$entry" -f 0x34000000
+}
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 && -z "${2:-}" ]]; then
+  adb shell cmd statusbar expand-notifications
+  sleep 2
+  adb shell uiautomator dump /sdcard/notify.xml
+  adb exec-out cat /sdcard/notify.xml > preview/shade.xml
+  if grep -Fq 'Test notification' preview/shade.xml; then
+    tap shade 'Test notification'
+    echo "Tapped Android notification"
+  else
+    adb shell cmd statusbar collapse
+    open_entry
+  fi
+else
+  open_entry
+fi
+screen warm-highlight "Selected notification"
+adb shell am force-stop "$package"
+open_entry
+screen cold-highlight "Selected notification"
 screen history "Clear all"
 tap history "Clear all"
 screen confirm "Clear all history?"
@@ -107,6 +143,7 @@ screen restore "Import configuration"
 tap restore Settings
 screen settings "Preset"
 screen audio "Choose local audio" scroll
+screen font "System font" scroll
 screen updates "Check for updates" scroll
 # A clean debug install can exercise runtime Firebase initialization offline.
 if [[ "$1" == *debug.apk ]] && grep -Fq "Import google-services.json" preview/fcm.xml; then

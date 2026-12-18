@@ -1,5 +1,9 @@
 package com.neoxr.notify.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -43,7 +47,7 @@ import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.util.Template
 
 @Composable
-fun HistoryScreen() {
+fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
     val context = LocalContext.current
     val store = remember { HistoryStore.get(context) }
     val items by store.items.collectAsStateWithLifecycle()
@@ -52,16 +56,33 @@ fun HistoryScreen() {
     Column(Modifier.fillMaxSize()) {
         Text(t.tabHistory, Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             style = MaterialTheme.typography.headlineMedium)
-        HistoryList(items, store)
+        HistoryList(items, store, target, clearTarget)
     }
 }
 
 @Composable
-private fun HistoryList(items: List<HistoryItem>, store: HistoryStore) {
+private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: Long?, clearTarget: () -> Unit) {
     val t = LocalStrings.current
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<(() -> Unit)?>(null) }
     var clearAll by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val context = LocalContext.current
+    val index = if (target == null) -1 else items.indexOfFirst { it.id == target }
+    LaunchedEffect(target, index >= 0) {
+        if (target == null) return@LaunchedEffect
+        pendingDelete = null
+        expandedId = null
+        if (index >= 0) {
+            list.scrollToItem(index)
+            kotlinx.coroutines.delay(6500)
+        } else {
+            // The notification may have been tapped just before the history write completed.
+            kotlinx.coroutines.delay(600)
+            android.widget.Toast.makeText(context, t.missingAlert, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        clearTarget()
+    }
     pendingDelete?.let { action ->
         FeedbackSheet(if (clearAll) t.confirmClear else t.confirmDelete,
             dismiss = { pendingDelete = null },
@@ -122,12 +143,14 @@ private fun HistoryList(items: List<HistoryItem>, store: HistoryStore) {
                 }
             }
             LazyColumn(
+                state = list,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(items, key = { it.id }) { item ->
                     HistoryCard(
                         item = item,
+                        highlighted = item.id == target,
                         expanded = expandedId == item.id,
                         onToggle = {
                             expandedId = if (expandedId == item.id) null else item.id
@@ -149,24 +172,36 @@ private fun HistoryList(items: List<HistoryItem>, store: HistoryStore) {
 @Composable
 private fun HistoryCard(
     item: HistoryItem,
+    highlighted: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
     val t = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
+    val background by animateColorAsState(
+        if (highlighted) lerp(colors.surface, colors.tertiary, .18f) else colors.surface,
+        label = "history highlight")
     Card(
+        border = if (highlighted) BorderStroke(2.dp, colors.tertiary) else null,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = background),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (highlighted) {
+                Surface(color = colors.tertiary, contentColor = colors.onTertiary, shape = MaterialTheme.shapes.small) {
+                    Text(t.selectedAlert, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = item.title,

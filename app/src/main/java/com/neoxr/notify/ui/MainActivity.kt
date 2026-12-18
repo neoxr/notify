@@ -1,5 +1,7 @@
 package com.neoxr.notify.ui
 
+import android.content.Intent
+import com.neoxr.notify.notify.NotificationHelper
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -52,17 +54,35 @@ import com.neoxr.notify.data.SettingsRepository
 
 class MainActivity : ComponentActivity() {
     private val updates by viewModels<UpdateModel>()
+    private var pendingEntry by mutableStateOf<Long?>(null)
+
+    private fun route(intent: Intent) {
+        if (intent.action != NotificationHelper.OPEN_HISTORY) return
+        val uri = intent.data ?: return
+        if (uri.scheme == "notify" && uri.host == "history" && uri.pathSegments.size == 1) {
+            pendingEntry = uri.lastPathSegment?.toLongOrNull()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        route(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            route(intent)
+        }
         enableEdgeToEdge()
         val repo = SettingsRepository.get(this)
         setContent {
             val settings by repo.settings.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
-                NotifyTheme(settings.themeMode, settings.accent) {
+                NotifyTheme(settings.themeMode, settings.accent, settings.systemFont) {
                     var launching by rememberSaveable { mutableStateOf(savedInstanceState == null) }
                     if (launching) LaunchScreen { launching = false }
-                    else NotifyApp(repo)
+                    else NotifyApp(repo, pendingEntry) { pendingEntry = null }
                 }
             }
         }
@@ -101,12 +121,24 @@ private enum class Tab {
 }
 
 @Composable
-fun NotifyApp(repo: SettingsRepository) {
+fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Unit) {
     InstallerHost()
     val context = LocalContext.current
     val settings by repo.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Home.name) }
     var channel by rememberSaveable { mutableStateOf<Channel?>(null) }
+    var selectedEntry by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun openHistory(id: Long?) {
+        channel = null
+        selectedEntry = id
+        tab = Tab.History.name
+    }
+    LaunchedEffect(pendingEntry) {
+        if (pendingEntry != null) {
+            openHistory(pendingEntry)
+            consumed()
+        }
+    }
     val current = Tab.entries.firstOrNull { it.name == tab } ?: Tab.Home
     val t = LocalStrings.current
 
@@ -127,6 +159,7 @@ fun NotifyApp(repo: SettingsRepository) {
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(current != Tab.Home || channel != null) {
         channel = null
+        selectedEntry = null
         tab = Tab.Home.name
     }
     Scaffold(
@@ -136,6 +169,7 @@ fun NotifyApp(repo: SettingsRepository) {
             if (!keyboard) {
                 TabBar(listOf(t.tabHome, t.tabHistory, t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
+                    if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name
                 }
             }
@@ -153,8 +187,8 @@ fun NotifyApp(repo: SettingsRepository) {
         ) { page ->
             state.SaveableStateProvider(page.name) {
                 when (page) {
-                    Tab.Home -> HomeScreen(settings, repo, channel) { channel = it }
-                    Tab.History -> HistoryScreen()
+                    Tab.Home -> HomeScreen(settings, repo, channel, ::openHistory) { channel = it }
+                    Tab.History -> HistoryScreen(selectedEntry) { selectedEntry = null }
                     Tab.Backup -> Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 16.dp),

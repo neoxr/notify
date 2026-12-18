@@ -8,7 +8,7 @@ import javax.crypto.AEADBadTagException
 class ConfigBackupTest {
     private val password = "coba-🔒-sandi".toCharArray()
     private val client = FirebaseClient("demo-notify", "12345", "1:12345:android:abc123", "A" + "0".repeat(38))
-    private val settings = AppSettings(token = "secret-lan-token", workerUrl = "https://example.com",
+    private val settings = AppSettings(systemFont = true, token = "secret-lan-token", workerUrl = "https://example.com",
         serverEnabled = true, soundUri = "content://local/song", language = "id")
     private val backup = ConfigBackup(settings, client)
 

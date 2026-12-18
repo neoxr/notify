@@ -75,6 +75,13 @@ class AppStrings(val language: String) {
         "From the web, fetch/POST to the endpoint above. CORS is allowed.",
         "Dari web, lakukan fetch/POST ke endpoint di atas. CORS sudah diizinkan."
     )
+    val fontChoice = s("Font", "Font")
+    val appFont = s("App default", "Bawaan aplikasi")
+    val androidFont = s("System font", "Font sistem")
+    val selectedAlert = s("Selected notification", "Notifikasi terpilih")
+    val missingAlert = s("This notification is no longer in history.", "Notifikasi ini sudah tidak ada di riwayat.")
+    val emptyActivity = s("Your latest notification will appear here.", "Notifikasi terbaru akan muncul di sini.")
+    fun savedCount(count: Int) = s("$count saved", "$count tersimpan")
     val activity = s("Activity", "Aktivitas")
     val received = s("Received", "Diterima")
     val last = s("Last", "Terakhir")

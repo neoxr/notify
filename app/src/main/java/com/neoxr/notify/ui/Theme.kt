@@ -63,24 +63,27 @@ private val jakarta = FontFamily(
     Font(R.font.jakarta_regular), Font(R.font.jakarta_medium, FontWeight.Medium),
     Font(R.font.jakarta_semibold, FontWeight.SemiBold), Font(R.font.jakarta_bold, FontWeight.Bold))
 
-private val type = Typography().let {
+private fun typography(family: FontFamily) = Typography().let {
     it.copy(
-        displayLarge = it.displayLarge.copy(fontFamily = jakarta),
-        displayMedium = it.displayMedium.copy(fontFamily = jakarta),
-        displaySmall = it.displaySmall.copy(fontFamily = jakarta),
-        headlineLarge = it.headlineLarge.copy(fontFamily = jakarta),
-        titleSmall = it.titleSmall.copy(fontFamily = jakarta),
-        headlineMedium = it.headlineMedium.copy(fontFamily = jakarta, fontSize = 31.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
-        headlineSmall = it.headlineSmall.copy(fontFamily = jakarta, fontWeight = FontWeight.Bold),
-        titleLarge = it.titleLarge.copy(fontFamily = jakarta, fontWeight = FontWeight.Bold),
-        titleMedium = it.titleMedium.copy(fontFamily = jakarta, fontWeight = FontWeight.SemiBold),
-        bodyLarge = it.bodyLarge.copy(fontFamily = jakarta), bodyMedium = it.bodyMedium.copy(fontFamily = jakarta),
-        bodySmall = it.bodySmall.copy(fontFamily = jakarta), labelLarge = it.labelLarge.copy(fontFamily = jakarta),
-        labelMedium = it.labelMedium.copy(fontFamily = jakarta), labelSmall = it.labelSmall.copy(fontFamily = jakarta))
+        displayLarge = it.displayLarge.copy(fontFamily = family),
+        displayMedium = it.displayMedium.copy(fontFamily = family),
+        displaySmall = it.displaySmall.copy(fontFamily = family),
+        headlineLarge = it.headlineLarge.copy(fontFamily = family),
+        titleSmall = it.titleSmall.copy(fontFamily = family),
+        headlineMedium = it.headlineMedium.copy(fontFamily = family, fontSize = 31.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
+        headlineSmall = it.headlineSmall.copy(fontFamily = family, fontWeight = FontWeight.Bold),
+        titleLarge = it.titleLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
+        titleMedium = it.titleMedium.copy(fontFamily = family, fontWeight = FontWeight.SemiBold),
+        bodyLarge = it.bodyLarge.copy(fontFamily = family), bodyMedium = it.bodyMedium.copy(fontFamily = family),
+        bodySmall = it.bodySmall.copy(fontFamily = family), labelLarge = it.labelLarge.copy(fontFamily = family),
+        labelMedium = it.labelMedium.copy(fontFamily = family), labelSmall = it.labelSmall.copy(fontFamily = family))
 }
 
+private val appType = typography(jakarta)
+private val systemType = typography(FontFamily.Default)
+
 @Composable
-fun NotifyTheme(mode: String, accentId: String, content: @Composable () -> Unit) {
+fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, content: @Composable () -> Unit) {
     val dark = mode == "dark" || (mode != "light" && isSystemInDarkTheme())
     val accent = resolveAccent(accentId)
     val view = LocalView.current
@@ -111,7 +114,7 @@ fun NotifyTheme(mode: String, accentId: String, content: @Composable () -> Unit)
             RoundedCornerShape(8.dp), RoundedCornerShape(14.dp), RoundedCornerShape(18.dp),
             RoundedCornerShape(24.dp), RoundedCornerShape(32.dp)
         ),
-        typography = type,
+        typography = if (systemFont) systemType else appType,
         content = content
     )
 }

@@ -71,22 +71,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun HomeScreen(settings: AppSettings, repo: SettingsRepository, channel: Channel?, select: (Channel?) -> Unit) {
-    key(channel) { ChannelPage(settings, repo, channel, select) }
+internal fun HomeScreen(settings: AppSettings, repo: SettingsRepository, channel: Channel?, openHistory: (Long?) -> Unit, select: (Channel?) -> Unit) {
+    key(channel) { ChannelPage(settings, repo, channel, openHistory, select) }
 }
 
 @Composable
-private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel: Channel?, select: (Channel?) -> Unit) {
+private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel: Channel?, openHistory: (Long?) -> Unit, select: (Channel?) -> Unit) {
     val context = LocalContext.current
     val t = LocalStrings.current
     val running by ServerState.running.collectAsStateWithLifecycle()
     val activePort by ServerState.port.collectAsStateWithLifecycle()
     val error by ServerState.error.collectAsStateWithLifecycle()
-    val requests by ServerState.requests.collectAsStateWithLifecycle()
-    val lastAt by ServerState.lastAt.collectAsStateWithLifecycle()
-    val lastTitle by ServerState.lastTitle.collectAsStateWithLifecycle()
-    val lastMessage by ServerState.lastMessage.collectAsStateWithLifecycle()
-
     var addresses by remember { mutableStateOf(Network.cachedIpv4Addresses()) }
     LaunchedEffect(running, settings.port) {
         if (channel != Channel.Network) return@LaunchedEffect
@@ -127,18 +122,6 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             val payload =
                 """{"title":"${t.testNotificationTitle}","message":"${t.testNotificationMessage}","source":"${t.testNotificationSource}"}"""
             val outcome = NotificationHelper.show(context, settings, payload, t.testNotificationSource)
-            val now = System.currentTimeMillis()
-            HistoryStore.get(context).add(
-                HistoryItem(
-                    id = now * 1000 + 1,
-                    timestamp = now,
-                    title = outcome.title,
-                    message = outcome.message,
-                    payload = payload,
-                    source = t.testNotificationSource,
-                    delivered = outcome.delivered
-                )
-            )
             Toast.makeText(
                 context,
                 if (outcome.delivered) t.testNotificationSent else t.enableNotificationsToSee,
@@ -167,30 +150,8 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             OutlinedButton(onClick = sendTest, modifier = Modifier.fillMaxWidth()) {
                 Text(t.sendTestNotification)
             }
-            Panel(t.activity) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Stat(t.received, requests.toString(), Modifier.weight(1f))
-                    Stat(t.last, lastAt?.let { formatTimestamp(it) } ?: "-", Modifier.weight(1f))
-                }
-                lastTitle?.let { title ->
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                lastMessage?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            val history by HistoryStore.get(context).items.collectAsStateWithLifecycle()
+            ActivityCard(history, openHistory)
             return@Column
         }
 
@@ -359,24 +320,37 @@ private fun EndpointRow(url: String) {
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+private fun ActivityCard(history: List<HistoryItem>, open: (Long?) -> Unit) {
+    val t = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
+    val latest = history.firstOrNull()
+    val muted = Color(0xFFBFC0C5)
+    Surface(onClick = { open(latest?.id) }, shape = MaterialTheme.shapes.large,
+        color = Coal, contentColor = Color.White) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glyph(R.drawable.line_logs, 20)
+                Text(t.activity, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Surface(shape = CircleShape, color = colors.tertiary, contentColor = colors.onTertiary) {
+                    Text(t.savedCount(history.size), Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+                Glyph(R.drawable.line_next, 16, muted)
+            }
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .14f))
+            if (latest == null) {
+                Text(t.emptyActivity, style = MaterialTheme.typography.bodyMedium, color = muted)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(latest.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(formatTimestamp(latest.timestamp), style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                    Text(latest.message, style = MaterialTheme.typography.bodyMedium, color = muted,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

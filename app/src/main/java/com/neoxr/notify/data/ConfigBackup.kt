@@ -64,6 +64,8 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
                 .doFinal(data, HEADER, size - HEADER)
             val root = try { JSONObject(plain.decodeToString()) } finally { plain.fill(0) }
             val json = root.getJSONObject("settings")
+            // Backups through 1.2.2 used the bundled font.
+            if (!json.has("systemFont")) json.put("systemFont", false)
             val settings = AppSettings.fromJson(json.toString())
             val normalized = JSONObject(settings.toJson())
             require(normalized.keys().asSequence().all { normalized.get(it) == json.get(it) })

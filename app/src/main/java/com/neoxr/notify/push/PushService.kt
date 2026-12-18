@@ -6,11 +6,8 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import com.neoxr.notify.data.HistoryItem
-import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.notify.NotificationHelper
-import com.neoxr.notify.server.ServerState
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.io.File
@@ -21,7 +18,6 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
-import kotlin.random.Random
 
 internal data class Device(val url: String, val id: String, val key: String) {
     val webhook get() = "$url/api/webhook/$id"
@@ -127,13 +123,6 @@ class PushService : FirebaseMessagingService() {
         if (message.data["device"] != device.id) return
         val payload = message.data["payload"] ?: return
         val source = message.data["source"] ?: "FCM"
-        val outcome = NotificationHelper.show(this, SettingsRepository.get(this).settings.value, payload, source)
-        val now = System.currentTimeMillis()
-        HistoryStore.get(this).add(HistoryItem(Random.nextLong(), now, outcome.title, outcome.message,
-            payload, source, outcome.delivered))
-        ServerState.requests.value += 1
-        ServerState.lastAt.value = now
-        ServerState.lastTitle.value = outcome.title
-        ServerState.lastMessage.value = outcome.message
+        NotificationHelper.show(this, SettingsRepository.get(this).settings.value, payload, source)
     }
 }

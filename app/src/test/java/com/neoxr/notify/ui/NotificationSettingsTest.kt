@@ -6,6 +6,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotificationSettingsTest {
+    @Test fun appFontIsDefaultAndSystemFontPersists() {
+        assertFalse(AppSettings.fromJson("""{"language":"id"}""").systemFont)
+        assertTrue(AppSettings.fromJson(AppSettings(systemFont = true).toJson()).systemFont)
+    }
+
     @Test fun notificationPaletteIsSeparateFromAccents() {
         assertEquals(4, ledOptions.size)
         assertEquals(4, ledOptions.map { it.hex }.distinct().size)

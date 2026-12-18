@@ -8,8 +8,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.neoxr.notify.data.AppSettings
-import com.neoxr.notify.data.HistoryItem
-import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.notify.NotificationHelper
 import com.neoxr.notify.util.Network
@@ -103,27 +101,13 @@ class WebhookService : Service() {
 
     private fun handleRequest(request: WebhookRequest): WebhookResult {
         val settings = repo.settings.value
-        val outcome = NotificationHelper.show(this, settings, request.payload, request.source)
-        val item = HistoryItem(
-            id = request.receivedAt * 1000 + (Math.random() * 1000).toLong(),
-            timestamp = request.receivedAt,
-            title = outcome.title,
-            message = outcome.message,
-            payload = request.payload,
-            source = request.source,
-            delivered = outcome.delivered
-        )
-        HistoryStore.get(this).add(item)
-        ServerState.requests.value = ServerState.requests.value + 1
-        ServerState.lastAt.value = request.receivedAt
-        ServerState.lastTitle.value = outcome.title
-        ServerState.lastMessage.value = outcome.message
+        val item = NotificationHelper.show(this, settings, request.payload, request.source, request.receivedAt)
         return WebhookResult.json(200) {
             put("ok", true)
             put("id", item.id)
-            put("title", outcome.title)
-            put("message", outcome.message)
-            put("notified", outcome.delivered)
+            put("title", item.title)
+            put("message", item.message)
+            put("notified", item.delivered)
         }
     }
 

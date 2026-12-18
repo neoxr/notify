@@ -233,6 +233,14 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                     )
                 }
             }
+            Text(t.fontChoice, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to t.appFont, true to t.androidFont).forEach { (system, label) ->
+                    FilterChip(selected = settings.systemFont == system,
+                        onClick = { repo.update { it.copy(systemFont = system) } },
+                        label = { Text(label) })
+                }
+            }
             Text(
                 text = t.languageLabel,
                 style = MaterialTheme.typography.bodyMedium,

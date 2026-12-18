@@ -25,6 +25,7 @@ data class AppSettings(
     val ledColor: String = "#FFFFFF",
     val icon: String = "bell",
     val showRaw: Boolean = false,
+    val systemFont: Boolean = false,
     val themeMode: String = "system",
     val accent: String = "lime",
     val language: String = "en"
@@ -51,6 +52,7 @@ data class AppSettings(
         put("ledColor", ledColor)
         put("icon", icon)
         put("showRaw", showRaw)
+        put("systemFont", systemFont)
         put("themeMode", themeMode)
         put("accent", accent)
         put("language", language)
@@ -87,6 +89,7 @@ data class AppSettings(
                     ledColor = ledColor,
                     icon = o.optString("icon", d.icon),
                     showRaw = o.optBoolean("showRaw", d.showRaw),
+                    systemFont = o.optBoolean("systemFont", false),
                     themeMode = o.optString("themeMode", d.themeMode),
                     accent = accent,
                     language = o.optString("language", d.language)

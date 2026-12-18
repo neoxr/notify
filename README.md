@@ -45,6 +45,8 @@ Allow notifications, tap **Home → Send test notification**, then open **Histor
 
 - Use **Settings → Notification** to change templates, local audio, vibration, icon and LED color. For a payload with `{"order":{"id":123}}`, the template `Order #{{order.id}}` displays **Order #123**.
 - **Settings → Appearance** offers eight accents, custom HEX/RGB and English or Indonesian.
+- **Settings → Appearance → Font** lets you switch between Plus Jakarta Sans and the Android system font.
+- Tap a test, network or FCM notification to open and highlight its entry in **History**. The **Activity** card shows the saved count and opens the latest entry.
 - **History** holds up to 200 entries with their payloads. Deletion requires confirmation. Avoid sending passwords and confidential data.
 
 ### Encrypted backup
@@ -98,6 +100,8 @@ Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwa
 
 - **Pengaturan → Notifikasi** mengatur templat, audio lokal, getaran, ikon dan warna LED. Dengan data `{"order":{"id":123}}`, templat `Pesanan #{{order.id}}` menampilkan **Pesanan #123**.
 - **Pengaturan → Tampilan** menyediakan delapan warna aksen, HEX/RGB kustom dan pilihan bahasa Inggris atau Indonesia.
+- **Pengaturan → Tampilan → Font** menyediakan pilihan Plus Jakarta Sans bawaan aplikasi dan font sistem Android.
+- Ketuk notifikasi tes, jaringan, atau FCM untuk membuka dan menyorot entri terkait di **Riwayat**. Kartu **Aktivitas** menampilkan jumlah yang tersimpan dan membuka entri terbaru.
 - **Riwayat** menyimpan hingga 200 entri beserta isi pesan. Penghapusan perlu konfirmasi. Hindari mengirim kata sandi atau data rahasia.
 
 ### Cadangan terenkripsi

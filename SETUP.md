@@ -6,18 +6,11 @@
 
 **For Wi-Fi only, finish steps 1 and 2.** For internet push, complete step 1 and steps 3–6. The commands use Bash. On Windows use Git Bash or Android Studio and the Gradle wrapper `gradlew.bat`.
 
-### 1. Build Android
+### 1. Install Notify
 
-Install Git, [Android Studio](https://developer.android.com/studio), JDK 17, Android SDK Platform 35, Build Tools 34.0.0 and Platform Tools. Use SDK Manager to install missing packages. Set `ANDROID_HOME` to your SDK directory or open the project in Android Studio to generate `local.properties`.
+On Android 8 or later, open [Releases](https://github.com/neoxr/notify/releases/latest) and install the stable APK. Allow installation from your browser if prompted. No Android build, GitHub account or personal signing key is required. For FCM, use a phone with Google Play services.
 
-Use a phone running Android 8.0 or newer. Enable Developer options and USB debugging. Connect the phone, accept its authorization dialog and check that `adb devices` lists it as `device`.
-
-```bash
-git clone --branch master https://github.com/neoxr/notify.git notify-android
-cd notify-android
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+**Updates** — Open **Settings → About → Check for updates**. The app checks GitHub only when asked. Download the offered APK and confirm installation in Android without uninstalling. Keep using the same signing key and package. A debug build, temporary preview or another developer’s APK can have a different certificate. Installing over those builds may fail. If you need to uninstall, disconnect FCM first and save important data. Uninstalling deletes the app’s local data.
 
 Launch Notify, allow notifications and tap **Home → Send test notification**. Check the notification shade and **History**. The app uses package `com.neoxr.notify`. Android installs it separately from builds with another package name. Settings and history stay with the previous app. An existing install signed with a different key can cause `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Use a separate test device or the original signing key to preserve existing data.
 
@@ -39,22 +32,15 @@ Expect HTTP 200 and a new History entry. Check the phone IP and Wi-Fi client iso
 
 ### 3. Configure Firebase for push
 
-1. Create a project in the [Firebase console](https://console.firebase.google.com/). Under **Project settings → General**, add an Android app with package `com.neoxr.notify`. If the project already has an Android app with another package name, add a new Android app in the same Firebase project. Download the new client file to `notify-android/app/google-services.json`.
-2. Under **Project settings → Cloud Messaging**, enable **Firebase Cloud Messaging API (V1)** for this project. In **Service accounts → Firebase Admin SDK**, choose **Generate new private key**. The sample SDK language does not matter. Save the downloaded JSON outside both repositories. Use an account permitted to send FCM messages, for example with the Firebase Cloud Messaging API Admin role.
-3. Rebuild and reinstall on a device with Google Play services. Keep the same Firebase project for the Android client and Worker. Never put the Admin SDK key in the APK.
-
-```bash
-# From notify-android
-test -s app/google-services.json
-./gradlew :app:installDebug
-```
+1. Create a project in the [Firebase console](https://console.firebase.google.com/). Under **Project settings → General**, add an Android app with package `com.neoxr.notify`. If the project already has an Android app with another package name, add a new Android app in the same Firebase project. Download `google-services.json` to your phone.
+2. Under **Project settings → Cloud Messaging**, enable **Firebase Cloud Messaging API (V1)**. In **Service accounts → Firebase Admin SDK**, choose **Generate new private key**. The SDK language does not matter. Store this separate private JSON on a trusted computer outside Git. The account must have permission to send FCM messages.
+3. Open **Home → FCM → Import google-services.json**. Select the Android client file. Verify the displayed project ID matches your Worker’s Firebase project. The app stores only the four required client fields in its private storage. Never import an Admin SDK key. To switch projects, disconnect the existing device before selecting **Change Firebase project**.
 
 ### 4. Create the Worker and database
 
-Create a [Cloudflare account](https://dash.cloudflare.com/), enable Workers and your workers.dev subdomain, and install [Node.js 24](https://nodejs.org/). Keep the Worker in a separate checkout. Start in `notify-android`.
+Create a [Cloudflare account](https://dash.cloudflare.com/), enable Workers and your workers.dev subdomain, and install [Node.js 24](https://nodejs.org/). Install Git and open a terminal on your computer.
 
 ```bash
-cd ..
 git clone --single-branch --branch worker/fcm https://github.com/neoxr/notify.git notify-worker
 cd notify-worker
 node worker.test.mjs
@@ -107,7 +93,7 @@ Expect HTTP 202 and `"accepted":true`. Confirm **FCM test** appears in History a
 
 | Symptom | What to check |
 | --- | --- |
-| Firebase unavailable | Check the Android file location, package name and Google Play services. Rebuild the app. |
+| Firebase unavailable | Import the Android client again and verify the package and Google Play services. |
 | 401 | Check which of the two tokens is being used. |
 | 404 or 410 on the webhook | Check the deployment and device URL. Reconnect and copy the new URL if the registration expired. |
 | 502 or 503 | Check the DB binding, schema, full service account JSON, key status, API permissions and project match. |
@@ -117,7 +103,7 @@ Use **Disconnect device** before uninstalling to remove the D1 registration. To 
 
 ### Automatic GitHub releases
 
-Fork the Android project and enable workflows under **Actions**. Use a checkout of your own fork on its default branch. Confirm the destination with `git remote -v`. Put the Firebase **Android client** file from step 3 in `app/`. This file will be public in a public repository. Review your Firebase security rules and API restrictions before publishing. Never commit an Admin SDK key.
+These steps are optional for developers distributing their own APK. CI builds check updates in the public repository that built them. Fork the Android project and enable workflows under **Actions**. Use a checkout of your own fork on its default branch. Confirm the destination with `git remote -v`. Put the Firebase **Android client** file from step 3 in `app/`. This file will be public in a public repository. Review your Firebase security rules and API restrictions before publishing. Never commit an Admin SDK key.
 
 #### First stable release with in-place updates
 
@@ -148,7 +134,7 @@ The workflow also accepts a single `google-services.json` at the repository root
 | Default branch configuration | Result after Android 8 and 13 checks |
 | --- | --- |
 | Firebase client only | Installable APK marked **Pre-release** under Releases |
-| Verified permanent signing, with or without Firebase | Stable release. Without Firebase only Network works. |
+| Verified permanent signing, with or without Firebase | Stable release. Users can import Firebase configuration on the phone. |
 | Neither | Build artifacts only |
 | Invalid client or partial/invalid signing | Workflow fails before publication |
 
@@ -171,7 +157,7 @@ read -rs -p 'Keystore password: ' PASS; echo
 unset PASS
 ```
 
-Push to the default branch or start a new workflow run. Each run adds its number to the base version name and code. For example, run 42 produces version `1.1.2.42`, code 54. Re-running the same run does not replace an existing release. Pull requests only test builds. Check **Actions → Android APK** for progress and **Releases** for the APK.
+Push to the default branch or start a new workflow run. Each run adds its number to the base version name and code. For example, run 42 produces version `1.2.0.42`, code 1042. Re-running the same run does not replace an existing release. Pull requests only test builds. Check **Actions → Android APK** for progress and **Releases** for the APK.
 
 ## Bahasa Indonesia
 
@@ -179,16 +165,9 @@ Push to the default branch or start a new workflow run. Each run adds its number
 
 ### 1. Pasang aplikasi Android
 
-Instal Git, [Android Studio](https://developer.android.com/studio), JDK 17, Android SDK Platform 35, Build Tools 34.0.0 dan Platform Tools. Pasang komponen Android melalui SDK Manager. Arahkan `ANDROID_HOME` ke folder SDK atau buka proyek di Android Studio agar `local.properties` dibuat otomatis.
+Di Android 8 atau lebih baru, unduh APK stabil dari [Releases](https://github.com/neoxr/notify/releases/latest). Izinkan instalasi dari browser jika diminta. Pengguna tidak perlu build Android, membuat akun GitHub atau menyiapkan signing. Untuk FCM, gunakan ponsel dengan Google Play services.
 
-Siapkan ponsel Android 8.0 atau lebih baru. Aktifkan opsi pengembang dan USB debugging, sambungkan kabel USB lalu setujui izin di ponsel. Pastikan `adb devices` menampilkan status `device`.
-
-```bash
-git clone --branch master https://github.com/neoxr/notify.git notify-android
-cd notify-android
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+**Pembaruan** — Buka **Pengaturan → Tentang → Cek pembaruan**. Aplikasi hanya memeriksa GitHub saat diminta. Unduh APK yang ditawarkan dan setujui pemasangan di Android tanpa mencopot aplikasi. Gunakan nama paket dan kunci signing yang sama. APK debug, prerelease sementara atau APK dari pengembang lain bisa memiliki sertifikat berbeda. Jika harus mencopot aplikasi, putuskan FCM dan simpan data penting dahulu karena data lokal akan terhapus.
 
 Buka Notify, izinkan notifikasi dan ketuk **Home → Send test notification**. Cek panel notifikasi dan **History**. Untuk bahasa Indonesia, buka **Settings → Appearance → Language** dan pilih **Bahasa Indonesia**.
 
@@ -212,22 +191,15 @@ Jika berhasil, responsnya HTTP 200 dan pesan masuk ke **Riwayat**. Jika koneksi 
 
 ### 3. Siapkan Firebase untuk FCM
 
-1. Buat proyek di [Firebase Console](https://console.firebase.google.com/). Di **Project settings → General**, tambahkan aplikasi Android dengan nama paket `com.neoxr.notify`. Jika nama paket sebelumnya berbeda, tambahkan aplikasi Android baru di proyek Firebase yang sama. Unduh berkas klien baru dan letakkan di `notify-android/app/google-services.json`.
-2. Di **Project settings → Cloud Messaging**, aktifkan **Firebase Cloud Messaging API (V1)**. Buka **Service accounts → Firebase Admin SDK → Generate new private key**. Pilihan bahasa contoh SDK bebas. Simpan JSON kunci privat di luar kedua repositori. Akun layanan harus boleh mengirim pesan FCM, misalnya melalui peran Firebase Cloud Messaging API Admin.
-3. Gunakan proyek Firebase yang sama untuk Android dan Worker. Jangan masukkan kunci Admin SDK ke APK. Jalankan perintah berikut dari direktori `notify-android` dengan ponsel yang memiliki Google Play services.
-
-```bash
-# Dari notify-android
-test -s app/google-services.json
-./gradlew :app:installDebug
-```
+1. Buat proyek di [Firebase Console](https://console.firebase.google.com/). Di **Project settings → General**, tambahkan aplikasi Android dengan nama paket `com.neoxr.notify`. Jika nama paket sebelumnya berbeda, tambahkan aplikasi Android baru di proyek Firebase yang sama. Unduh `google-services.json` ke ponsel.
+2. Di **Project settings → Cloud Messaging**, aktifkan **Firebase Cloud Messaging API (V1)**. Buka **Service accounts → Firebase Admin SDK → Generate new private key**. Pilihan bahasa SDK bebas. Simpan JSON privat terpisah di komputer tepercaya di luar Git. Akun layanan harus memiliki izin mengirim pesan FCM.
+3. Buka **Beranda → FCM → Impor google-services.json**. Pilih file klien Android. Pastikan ID proyek yang muncul sama dengan proyek Firebase untuk Worker Anda. Aplikasi hanya menyimpan empat nilai konfigurasi klien di ruang privat aplikasi. Jangan impor kunci Admin SDK. Untuk berpindah proyek, putuskan pendaftaran perangkat dahulu lalu pilih **Ganti proyek Firebase**.
 
 ### 4. Buat Worker dan database
 
-Daftar di [Cloudflare](https://dash.cloudflare.com/), aktifkan Workers dan subdomain workers.dev, lalu instal [Node.js 24](https://nodejs.org/). Mulai dari folder `notify-android`. Kode Worker akan berada di folder terpisah.
+Daftar di [Cloudflare](https://dash.cloudflare.com/), aktifkan Workers dan subdomain workers.dev, lalu instal [Node.js 24](https://nodejs.org/). Instal Git dan buka terminal di komputer.
 
 ```bash
-cd ..
 git clone --single-branch --branch worker/fcm https://github.com/neoxr/notify.git notify-worker
 cd notify-worker
 node worker.test.mjs
@@ -280,7 +252,7 @@ Jika Worker mengembalikan HTTP 202 dan `"accepted":true`, FCM sudah menerima per
 
 | Kendala | Yang perlu diperiksa |
 | --- | --- |
-| Firebase belum dikonfigurasi | Cek lokasi file Android, nama paket dan Google Play services. Build dan pasang ulang aplikasi. |
+| Firebase belum dikonfigurasi | Impor ulang file klien Android, cek nama paket dan Google Play services. |
 | 401 | Pastikan token pendaftaran dan token pengirim tidak tertukar. |
 | 404 atau 410 saat mengirim | Periksa Worker dan URL perangkat. Jika pendaftaran kedaluwarsa, hubungkan ulang dan salin URL baru. |
 | 502 atau 503 | Periksa binding DB, tabel D1, kelengkapan JSON akun layanan, status kunci, izin API dan kecocokan proyek Firebase. |
@@ -290,7 +262,7 @@ Ketuk **Putuskan perangkat** sebelum menghapus aplikasi agar data pendaftaran di
 
 ### Rilis otomatis lewat GitHub Actions
 
-Fork proyek Android dan aktifkan workflow di tab **Actions**. Gunakan branch default di salinan fork sendiri. Periksa tujuan push dengan `git remote -v`. Letakkan file **klien Android** dari langkah 3 di folder `app/`. File yang di-push ke repo publik dapat dibaca siapa pun. Periksa aturan keamanan Firebase dan pembatasan API. Jangan pernah mengunggah kunci Admin SDK ke Git.
+Langkah ini opsional untuk pengembang yang mendistribusikan APK sendiri. APK hasil CI memeriksa rilis di repo publik tempat APK dibuat. Fork proyek Android dan aktifkan workflow di tab **Actions**. Gunakan branch default di salinan fork sendiri. Periksa tujuan push dengan `git remote -v`. Letakkan file **klien Android** dari langkah 3 di folder `app/`. File yang di-push ke repo publik dapat dibaca siapa pun. Periksa aturan keamanan Firebase dan pembatasan API. Jangan pernah mengunggah kunci Admin SDK ke Git.
 
 #### Rilis stabil pertama yang bisa ditimpa
 
@@ -321,7 +293,7 @@ CI juga menerima satu `google-services.json` di direktori utama repo. File yang 
 | Konfigurasi branch default | Hasil setelah tes Android 8 dan 13 |
 | --- | --- |
 | Hanya klien Firebase | APK siap dipasang di Releases dengan label **Pre-release** |
-| Kunci permanen terverifikasi, dengan atau tanpa Firebase | Rilis stabil. Tanpa Firebase hanya Jaringan yang berfungsi. |
+| Kunci permanen terverifikasi, dengan atau tanpa Firebase | Rilis stabil. Pengguna bisa mengimpor konfigurasi Firebase di ponsel. |
 | Keduanya belum tersedia | Hanya artefak build |
 | Klien salah atau konfigurasi kunci tidak lengkap atau tidak valid | Workflow gagal sebelum publikasi |
 
@@ -344,4 +316,4 @@ read -rs -p 'Kata sandi keystore: ' PASS; echo
 unset PASS
 ```
 
-Push ke branch default atau mulai workflow baru. CI menambahkan nomor proses ke versi dasar dan menaikkan kode versi secara otomatis. Contohnya, proses ke-42 menghasilkan versi `1.1.2.42` dengan kode 54. Menjalankan ulang proses yang sama tidak menimpa rilis yang sudah ada. Pull request hanya menjalankan pengujian. Pantau **Actions → Android APK** dan unduh APK lewat **Releases**.
+Push ke branch default atau mulai workflow baru. CI menambahkan nomor proses ke versi dasar dan menaikkan kode versi secara otomatis. Contohnya, proses ke-42 menghasilkan versi `1.2.0.42` dengan kode 1042. Menjalankan ulang proses yang sama tidak menimpa rilis yang sudah ada. Pull request hanya menjalankan pengujian. Pantau **Actions → Android APK** dan unduh APK lewat **Releases**.

@@ -119,6 +119,24 @@ Use **Disconnect device** before uninstalling to remove the D1 registration. To 
 
 Fork the Android project and enable workflows under **Actions**. Use a checkout of your own fork on its default branch. Confirm the destination with `git remote -v`. Put the Firebase **Android client** file from step 3 in `app/`. This file will be public in a public repository. Review your Firebase security rules and API restrictions before publishing. Never commit an Admin SDK key.
 
+#### First stable release with in-place updates
+
+Install Bash, Git, [GitHub CLI](https://cli.github.com/), JDK 17 (including `keytool`), OpenSSL, jq and base64. Sign in with `gh auth login` as a repository administrator. Use a recent clone with no unpushed commits. Check that `origin` points to your own trusted GitHub repository and that Git has your author name and email. Run this **instead of the first manual push**.
+
+```bash
+bash publish.sh
+```
+
+The script checks the client file and the destination. For a fresh installation it generates a unique PKCS12 key, saves `NOTIFY_SIGNING` as a repository secret and `SIGNING_CERT_SHA256` as a variable, then commits and pushes just the Android client. If it is already committed, the script requests a fresh workflow run. Existing signing settings are preserved.
+
+**Back up both files** from `~/.notify-signing/OWNER/REPO/` securely. The directory contains `notify.p12` and `password.txt`. Never commit it. GitHub cannot return the secret value. To recover, restore the original directory before running the command again. For an existing distribution, use its original key. Do not generate a replacement.
+
+For subsequent updates, commit your changes and use `git push` on the default branch. Download the new stable APK in **Releases** and install it over the previous stable version. Keep the package name and signing certificate unchanged. Android still asks the user to install the update.
+
+#### Preview only
+
+Without permanent signing, a plain push of the client file produces a disposable preview.
+
 ```bash
 git add app/google-services.json
 git commit -m "Configure Firebase Android client"
@@ -136,7 +154,7 @@ The workflow also accepts a single `google-services.json` at the repository root
 
 Each preview uses a different temporary key. Switching builds or moving to stable may require uninstalling the previous app, which erases local settings and history. Disconnect FCM first. To allow in-place updates, configure permanent signing **before the first push**.
 
-#### Permanent signing
+#### Manual signing alternative
 
 For signed releases use your own PKCS12 keystore, alias `notify`, with the same password for the store and key. Keep a private backup. For a new distribution you can generate one outside the repository.
 
@@ -274,6 +292,24 @@ Ketuk **Putuskan perangkat** sebelum menghapus aplikasi agar data pendaftaran di
 
 Fork proyek Android dan aktifkan workflow di tab **Actions**. Gunakan branch default di salinan fork sendiri. Periksa tujuan push dengan `git remote -v`. Letakkan file **klien Android** dari langkah 3 di folder `app/`. File yang di-push ke repo publik dapat dibaca siapa pun. Periksa aturan keamanan Firebase dan pembatasan API. Jangan pernah mengunggah kunci Admin SDK ke Git.
 
+#### Rilis stabil pertama yang bisa ditimpa
+
+Siapkan Bash, Git, [GitHub CLI](https://cli.github.com/), JDK 17 (termasuk `keytool`), OpenSSL, jq dan base64. Login lewat `gh auth login` sebagai admin repo. Gunakan clone terbaru tanpa commit lokal yang belum di-push. Pastikan `origin` mengarah ke repo GitHub Anda sendiri yang tepercaya dan nama serta email Git sudah diatur. Untuk **push pertama**, cukup jalankan perintah ini.
+
+```bash
+bash publish.sh
+```
+
+Skrip memeriksa file klien dan tujuan push. Untuk instalasi baru, skrip membuat kunci PKCS12 unik, mengisi secret `NOTIFY_SIGNING` dan variable `SIGNING_CERT_SHA256`, lalu melakukan commit dan push hanya untuk file klien Android. Jika file sudah di-commit dan di-push, skrip menjalankan ulang CI. Konfigurasi signing yang sudah ada dipertahankan.
+
+**Cadangkan kedua file** di `~/.notify-signing/OWNER/REPO/` secara privat. Folder ini berisi `notify.p12` dan `password.txt`. Jangan masukkan ke Git. GitHub tidak bisa menampilkan kembali isi secret. Untuk pemulihan, kembalikan folder asli sebelum menjalankan perintah lagi. Jika APK sudah pernah didistribusikan, gunakan kunci aslinya.
+
+Untuk pembaruan selanjutnya, commit perubahan lalu jalankan `git push` di branch default. Unduh APK stabil baru lewat **Releases** dan pasang di atas versi stabil lama. Pertahankan nama paket dan sertifikat yang sama. Pengguna tetap perlu menyetujui instalasi pembaruan di Android.
+
+#### Hanya untuk uji coba
+
+Jika signing permanen belum disiapkan, push biasa untuk file klien akan menghasilkan prerelease dengan kunci sementara.
+
 ```bash
 git add app/google-services.json
 git commit -m "Configure Firebase Android client"
@@ -291,7 +327,7 @@ CI juga menerima satu `google-services.json` di direktori utama repo. File yang 
 
 Setiap prerelease memakai kunci sementara berbeda. Saat berganti versi atau pindah ke rilis stabil, aplikasi lama mungkin perlu dicopot sehingga pengaturan dan riwayat lokal terhapus. Putuskan FCM dahulu. Agar bisa memperbarui aplikasi langsung, siapkan kunci permanen **sebelum push pertama**.
 
-#### Kunci permanen
+#### Alternatif konfigurasi kunci manual
 
 Untuk rilis bertanda tangan, gunakan keystore PKCS12 Anda sendiri dengan alias `notify` dan kata sandi yang sama untuk keystore dan kunci. Simpan cadangan privat. Jika ini distribusi baru, buat kunci di luar repositori.
 

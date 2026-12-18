@@ -17,6 +17,16 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 
 The `master` branch builds without Firebase configuration. For FCM, register `com.neoxr.notify` in Firebase, add your own `app/google-services.json` locally and rebuild. Keep the Admin SDK key exclusively on the server.
 
+### First stable APK
+
+Fork this project, enable GitHub Actions and clone **your fork**. Add `app/google-services.json` for `com.neoxr.notify`. With GitHub CLI signed in, run this once from the project root.
+
+```bash
+bash publish.sh
+```
+
+The script sets up permanent signing and pushes the Android client file. This file is public in a public fork. Back up the private signing files outside Git. Future pushes to the default branch produce updates you can install over the previous stable APK. See [requirements and recovery](SETUP.md#automatic-github-releases).
+
 ### Quick start
 
 With JDK 17, Android SDK 35 and a USB debugging device ready, run these commands from the repository root.
@@ -49,6 +59,16 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 | **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
 
 Branch `master` bisa dibangun tanpa konfigurasi Firebase. Untuk FCM, daftarkan `com.neoxr.notify` di Firebase, tambahkan `app/google-services.json` milik Anda secara lokal lalu build ulang. Simpan kunci Admin SDK hanya di server.
+
+### APK stabil pertama
+
+Fork proyek ini, aktifkan GitHub Actions dan clone **fork sendiri**. Tambahkan `app/google-services.json` untuk `com.neoxr.notify`. Setelah login di GitHub CLI, jalankan satu kali dari folder utama.
+
+```bash
+bash publish.sh
+```
+
+Skrip menyiapkan kunci permanen dan melakukan push file klien Android. File itu dapat dibaca publik jika fork Anda publik. Cadangkan berkas signing secara privat di luar Git. Push berikutnya ke branch default menghasilkan APK yang bisa dipasang menimpa rilis stabil sebelumnya. Lihat [persyaratan dan pemulihan](SETUP.md#rilis-otomatis-lewat-github-actions).
 
 ### Coba langsung
 

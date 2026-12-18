@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # A checked-in Android client takes precedence over the optional Actions secret.
-file=app/google-services.json
-if [[ -f google-services.json ]]; then
+file=${1:-app/google-services.json}
+if [[ $# -eq 0 && -f google-services.json ]]; then
   if [[ -f "$file" ]]; then
     echo "::error::Keep only one google-services.json, preferably in app/."
     exit 1
@@ -19,7 +19,7 @@ if [[ ! -f "$file" ]]; then
 fi
 if ! jq -es '
   length == 1 and (.[0] |
-    (has("private_key") or .type == "service_account" | not) and
+    ([.. | objects | select(has("private_key") or .type == "service_account")] | length == 0) and
     (.project_info.project_id | type == "string" and length > 0) and
     (.project_info.project_number | tostring | test("^[0-9]+$")) and
     any(.client[]; .client_info.android_client_info.package_name == "com.neoxr.notify"

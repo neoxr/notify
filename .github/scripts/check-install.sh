@@ -193,13 +193,10 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
   screen setup-pin "Enter exactly six digits"
   screen delay "5 min"
   # Use a throwaway six-digit code only on this disposable CI emulator.
-  # Center the form and re-read bounds after Compose scrolls a focused field into view.
-  adb shell input swipe 40 1280 40 740 650
-  for index in 0 1; do
-    screen setup-pin "Repeat" scroll
-    python3 - "$index" <<'PY'
+  enter_pin() {
+    python3 - "$1" "$2" <<'PY'
 import re, subprocess, sys, xml.etree.ElementTree as ET
-fields = ET.parse("preview/setup-pin.xml").findall(".//node[@class='android.widget.EditText']")
+fields = ET.parse("preview/"+sys.argv[2]+".xml").findall(".//node[@class='android.widget.EditText']")
 x,y,r,b = map(int, re.findall(r'\d+',fields[int(sys.argv[1])].attrib['bounds']))
 subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
 PY
@@ -207,10 +204,16 @@ PY
     adb shell input text 123456
     sleep 1
     # A hardware keyboard can leave the IME hidden. Back would exit App Lock.
-    if adb shell dumpsys input_method | grep 'mInputShown=true' >/dev/null; then
+    if [[ $2 == setup-pin ]] && adb shell dumpsys input_method | grep 'mInputShown=true' >/dev/null; then
       adb shell input keyevent 4
       sleep 1
     fi
+  }
+  # Center the form and re-read bounds after Compose scrolls a focused field into view.
+  adb shell input swipe 40 1280 40 740 650
+  for index in 0 1; do
+    screen setup-pin "Repeat" scroll
+    enter_pin "$index" setup-pin
   done
   screen save-pin "Save lock" scroll
   tap save-pin "Save lock"
@@ -219,7 +222,34 @@ PY
   screen locked-pin "Current · PIN"
   tap locked-pin Immediately
   screen change-delay "Current · PIN"
-  tap change-delay None
+  # Return to the same task after locking and verify automatic PIN submission.
+  adb shell input keyevent KEYCODE_HOME
+  sleep 2
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "$package/.ui.MainActivity"
+  screen unlock-pin "Forgot PIN?"
+  if grep -Fq 'text="Unlock"' preview/unlock-pin.xml; then exit 1; fi
+  enter_pin 0 unlock-pin
+  screen unlocked "Current · PIN"
+  if [[ ${GITHUB_ACTIONS:-} == true && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]; then
+    # Only set a screen lock on the disposable GitHub Actions emulator.
+    adb shell locksettings set-pin 726395 | grep -i 'set to'
+    adb shell input keyevent KEYCODE_HOME
+    sleep 2
+    adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "$package/.ui.MainActivity"
+    screen forgot "Forgot PIN?"
+    tap forgot "Forgot PIN?"
+    sleep 3
+    adb shell input keyevent KEYCODE_BACK
+    screen cancelled-recovery "Forgot PIN?"
+    tap cancelled-recovery "Forgot PIN?"
+    sleep 3
+    adb shell input keyevent KEYCODE_7 KEYCODE_2 KEYCODE_6 KEYCODE_3 KEYCODE_9 KEYCODE_5 KEYCODE_ENTER
+    screen recovered "Current · Device credential"
+    adb shell locksettings clear --old 726395
+    tap recovered None
+  else
+    tap unlocked None
+  fi
   screen disable "Disable lock" scroll
   tap disable "Disable lock"
   screen disabled "Current · None"

@@ -78,16 +78,21 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
     val labels = listOf(t.tr("All","Semua"), t.tr("Pinned","Disematkan"),t.tr("Unread","Belum dibaca"),
         t.tr("Delivered","Terkirim"),t.tr("Errors","Gagal"),"FCM",t.tr("Today","Hari ini"))
     val rows = remember(items,query,mode) {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = if (mode == 6) java.time.LocalDate.now(zone) else null
         items.filter { item ->
-            val date = java.time.Instant.ofEpochMilli(item.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            val match = listOf(item.title,item.message,item.source,date.toString()).any { it.contains(query,true) }
+            val textMatch = query.isEmpty() || item.title.contains(query,true) ||
+                item.message.contains(query,true) || item.source.contains(query,true)
+            val date = if (today != null || !textMatch)
+                java.time.Instant.ofEpochMilli(item.timestamp).atZone(zone).toLocalDate() else null
+            val match = textMatch || date?.toString()?.contains(query) == true
             match && when(mode) {
                 1 -> item.pinned
                 2 -> !item.read
                 3 -> item.delivered
                 4 -> !item.delivered
                 5 -> item.source.startsWith("FCM")
-                6 -> date == java.time.LocalDate.now()
+                6 -> date == today
                 else -> true
             }
         }.sortedByDescending { it.pinned }

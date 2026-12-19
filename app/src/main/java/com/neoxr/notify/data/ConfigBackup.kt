@@ -19,7 +19,7 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
     fun restore(current: AppSettings): AppSettings {
         var next = settings
         if (!network) next = next.copy(token=current.token, port=current.port, path=current.path, publicUrl=current.publicUrl,
-            autoStart=current.autoStart, allowList=current.allowList)
+            autoStart=current.autoStart, keepLanAwake=current.keepLanAwake, allowList=current.allowList)
         if (!firebase) next = next.copy(workerUrl=current.workerUrl,profiles=current.profiles,clients=current.clients)
         if (!includeRules) next = next.copy(rules=current.rules)
         return next
@@ -81,6 +81,7 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
             val root = try { JSONObject(plain.decodeToString()) } finally { plain.fill(0) }
             val json = root.getJSONObject("settings")
             // Backups through 1.2.2 used the bundled font.
+            if (!json.has("keepLanAwake")) json.put("keepLanAwake", false)
             if (!json.has("systemFont")) json.put("systemFont", false)
             if (json.optInt("backupOptions", 0) == 0) {
                 val defaults = JSONObject(AppSettings().toJson())

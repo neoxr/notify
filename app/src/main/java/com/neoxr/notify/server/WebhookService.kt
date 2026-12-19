@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class WebhookService : Service() {
@@ -53,14 +55,18 @@ class WebhookService : Service() {
 
     private fun observeSettings() {
         scope.launch {
-            repo.settings.collect {
+            repo.settings.distinctUntilChangedBy {
+                Triple(it.port, it.endpoint, it.token) to it.keepLanAwake
+            }.collectLatest {
                 delay(250)
-                applySettings(repo.settings.value)
+                applySettings(it)
             }
         }
     }
 
+    @Synchronized
     private fun applySettings(settings: AppSettings) {
+        if (!observing) return
         val key = Triple(settings.port, settings.endpoint, settings.token)
         if (key != appliedKey || server == null) {
             server?.stop()
@@ -78,12 +84,12 @@ class WebhookService : Service() {
                 appliedKey = key
                 ServerState.running.value = true
                 ServerState.port.value = settings.port
-                acquireLocks()
             } catch (e: Exception) {
                 ServerState.error.value = e.message ?: "Unable to start server on port ${settings.port}"
                 releaseLocks()
             }
         }
+        if (server != null && settings.keepLanAwake) acquireLocks() else releaseLocks()
         updateServiceNotification(settings)
     }
 
@@ -144,7 +150,9 @@ class WebhookService : Service() {
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }.also { wifiLock = null }
     }
 
+    @Synchronized
     override fun onDestroy() {
+        observing = false
         server?.stop()
         server = null
         scope.cancel()

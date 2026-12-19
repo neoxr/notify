@@ -20,6 +20,22 @@ class PolishTest {
         assertEquals("round",AppSettings.fromJson("""{"shape":"round","dynamic":true}""").shape)
     }
 
+    @Test fun submitOnlyCompleteUnlockGestures() {
+        assertTrue(autoSubmit("pin","012345",false,true))
+        assertTrue(autoSubmit("pattern","123654",false,true))
+        assertFalse(autoSubmit("pin","12345",false,true))
+        assertFalse(autoSubmit("pin","123456",false,false))
+        assertFalse(autoSubmit("pin","123456",true,true))
+        assertFalse(autoSubmit("pattern","123",false,true))
+        assertFalse(autoSubmit("pattern","1234",true,true))
+        assertFalse(autoSubmit("password","password",false,true))
+    }
+
+    @Test fun lanAwakeIsOptIn() {
+        assertFalse(AppSettings.fromJson("{}").keepLanAwake)
+        assertTrue(AppSettings.fromJson(AppSettings(keepLanAwake=true).toJson()).keepLanAwake)
+    }
+
     @Test fun resetSpeechLeavesOtherOptionsIntact() {
         val initial = AppSettings(systemFont=true, language="id", retention=3, token="example")
         val edited = initial.copy(tts=true,voice="Voice",pitch=130,volume=12,headset=true,speechLang="id",

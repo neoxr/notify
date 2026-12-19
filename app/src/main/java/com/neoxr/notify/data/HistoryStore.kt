@@ -62,8 +62,13 @@ val capacities = listOf(50, 100, 200, 500, 1000)
 fun retain(rows: List<HistoryItem>, settings: AppSettings, now: Long): List<HistoryItem> {
     val days = settings.retention
     val cutoff = if (days in 1..30) now - days * 86400000L else Long.MIN_VALUE
-    return rows.filter { it.timestamp > cutoff }.sortedByDescending { it.pinned }
-        .take(settings.capacity.coerceIn(50, 1000)).sortedByDescending { it.timestamp }
+    val limit = settings.capacity.coerceIn(50, 1000)
+    val fresh = if (rows.none { it.timestamp <= cutoff }) rows else rows.filter { it.timestamp > cutoff }
+    val kept = if (fresh.size <= limit) fresh else fresh.sortedByDescending { it.pinned }.take(limit)
+    for (i in 1 until kept.size) {
+        if (kept[i].timestamp > kept[i - 1].timestamp) return kept.sortedByDescending { it.timestamp }
+    }
+    return kept
 }
 
 class PruneHistory(context: Context, params: androidx.work.WorkerParameters) : androidx.work.Worker(context, params) {
@@ -91,9 +96,8 @@ class HistoryStore private constructor(private val context: Context) {
     }
 
     private fun persist(items: List<HistoryItem>) {
-        val arr = JSONArray()
-        items.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(KEY, arr.toString()).apply()
+        val json = items.joinToString(separator = ",", prefix = "[", postfix = "]") { it.toJson().toString() }
+        prefs.edit().putString(KEY, json).apply()
     }
 
     @Synchronized
@@ -101,14 +105,22 @@ class HistoryStore private constructor(private val context: Context) {
         val next = retain(change(_items.value), SettingsRepository.get(context).settings.value, System.currentTimeMillis())
         if (next == _items.value) return
         persist(next)
+        val previous = _items.value
         _items.value = next
-        com.neoxr.notify.notify.NotifyWidget.refresh(context)
+        if (previous.isEmpty() != next.isEmpty()) scheduleCleanup()
+        if (previous.size != next.size || previous.firstOrNull()?.title != next.firstOrNull()?.title)
+            com.neoxr.notify.notify.NotifyWidget.refresh(context)
     }
 
+    @Synchronized
     fun configure() {
         prune()
+        scheduleCleanup()
+    }
+
+    private fun scheduleCleanup() {
         val manager = androidx.work.WorkManager.getInstance(context)
-        if (SettingsRepository.get(context).settings.value.retention == 0) {
+        if (_items.value.isEmpty() || SettingsRepository.get(context).settings.value.retention == 0) {
             manager.cancelUniqueWork("notify-prune")
         } else {
             val request = androidx.work.PeriodicWorkRequestBuilder<PruneHistory>(6, java.util.concurrent.TimeUnit.HOURS).build()

@@ -408,6 +408,13 @@ internal fun NetworkSettings(settings: AppSettings, repo: SettingsRepository) {
             repo.update { it.copy(token = bytes.joinToString("") { byte -> "%02x".format(byte) }) }
         }) { Text(t.tr("Generate new token","Buat token baru")) }
         SwitchRow(
+            title = t.tr("Keep LAN awake","Jaga koneksi LAN tetap aktif"),
+            subtitle = t.tr("Uses more battery. Enable if LAN messages are delayed while the screen is off. FCM is unaffected.",
+                "Lebih boros baterai. Aktifkan jika pesan LAN terlambat saat layar mati. FCM tetap berjalan."),
+            checked = settings.keepLanAwake,
+            onCheckedChange = { value -> repo.update { it.copy(keepLanAwake = value) } }
+        )
+        SwitchRow(
             title = t.autoStartOnBoot,
             subtitle = t.autoStartOnBootHint,
             checked = settings.autoStart,

@@ -9,6 +9,10 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 data class WebhookRequest(
     val method: String,
@@ -45,6 +49,9 @@ class WebhookServer(
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
 
+    private var workers: ThreadPoolExecutor? = null
+    private val clients = ConcurrentHashMap.newKeySet<Socket>()
+
     fun start() {
         if (running) return
         val socket = ServerSocket()
@@ -55,15 +62,24 @@ class WebhookServer(
             runCatching { socket.close() }
             throw e
         }
+        val pool = ThreadPoolExecutor(4, 4, 15, TimeUnit.SECONDS, ArrayBlockingQueue(12),
+            java.util.concurrent.ThreadFactory { task -> Thread(task, "webhook-client").apply { isDaemon = true } }
+        ).apply { allowCoreThreadTimeOut(true) }
+        workers = pool
         serverSocket = socket
         running = true
         acceptThread = Thread({
             while (running) {
                 try {
                     val client = socket.accept()
-                    Thread({ handle(client) }, "webhook-client").apply {
-                        isDaemon = true
-                        start()
+                    clients.add(client)
+                    try {
+                        pool.execute {
+                            try { handle(client) } finally { clients.remove(client) }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        clients.remove(client)
+                        client.use { if (running) respond(it.getOutputStream(),503,"{}") }
                     }
                 } catch (_: Exception) {
                     if (!running) break
@@ -79,6 +95,10 @@ class WebhookServer(
         running = false
         runCatching { serverSocket?.close() }
         serverSocket = null
+        workers?.shutdownNow()
+        workers = null
+        clients.forEach { runCatching { it.close() } }
+        clients.clear()
         acceptThread?.interrupt()
         acceptThread = null
     }
@@ -307,6 +327,7 @@ class WebhookServer(
         411 -> "Length Required"
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"
+        503 -> "Service Unavailable"
         else -> "OK"
     }
 

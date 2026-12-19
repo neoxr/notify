@@ -33,6 +33,21 @@ class AdvancedTest {
         assertEquals(listOf(5L,4L,3L),retain(rows,AppSettings(retention=3),5*day).map { it.id })
         assertEquals(0,retain(rows,AppSettings(retention=3),8*day).size)
     }
+    @Test fun imageBuffersRespectActualSizeAndLimit() {
+        val small = byteArrayOf(1,2,3,4)
+        assertArrayEquals(small, readPicture(small.inputStream(), small.size).first)
+        val (bytes, size) = readPicture(small.inputStream(), 1)
+        assertArrayEquals(small, bytes.copyOf(size))
+        val limit = 2 * 1024 * 1024
+        assertEquals(limit, readPicture(ByteArray(limit).inputStream(), -1).second)
+        assertTrue(runCatching { readPicture(ByteArray(limit+1).inputStream(), -1) }.isFailure)
+    }
+    @Test fun noOpCleanupReusesSortedHistory() {
+        val rows = (1000L downTo 1L).map { row.copy(id=it,timestamp=it) }
+        val settings = AppSettings(capacity=1000)
+        assertSame(rows, retain(rows, settings, 2000))
+        assertEquals(rows, retain(rows.reversed(), settings, 2000))
+    }
     @Test fun pinsHavePriorityWithinLimit() {
         val rows = (1L..80L).map { row.copy(id=it,timestamp=it*day,pinned=it==1L) }.reversed()
         val saved = retain(rows,AppSettings(capacity=50,retention=0),80*day)

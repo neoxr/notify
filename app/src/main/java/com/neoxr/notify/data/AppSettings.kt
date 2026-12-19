@@ -13,6 +13,7 @@ data class AppSettings(
     val path: String = "/webhook",
     val publicUrl: String = "",
     val token: String = "",
+    val keepLanAwake: Boolean = false,
     val autoStart: Boolean = false,
     val preset: String = "default",
     val titleTemplate: String = "{{title}}",
@@ -72,6 +73,7 @@ data class AppSettings(
         put("path", path)
         put("publicUrl", publicUrl)
         put("token", token)
+        put("keepLanAwake", keepLanAwake)
         put("autoStart", autoStart)
         put("preset", preset)
         put("titleTemplate", titleTemplate)
@@ -141,6 +143,7 @@ data class AppSettings(
                     path = o.optString("path", d.path),
                     publicUrl = o.optString("publicUrl", d.publicUrl),
                     token = o.optString("token", d.token),
+                    keepLanAwake = o.optBoolean("keepLanAwake", false),
                     autoStart = o.optBoolean("autoStart", d.autoStart),
                     preset = o.optString("preset", d.preset),
                     titleTemplate = o.optString("titleTemplate", d.titleTemplate),

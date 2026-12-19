@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,6 +47,13 @@ import kotlinx.coroutines.*
 internal const val DEFAULT_LOCK_SECONDS = 300
 internal val lockDelays = listOf(0,30,60,300,900,1800)
 internal fun validPin(value: String) = value.length == 6 && value.all { it in '0'..'9' }
+
+internal fun autoSubmit(kind: String, value: String, setup: Boolean, fixedPin: Boolean): Boolean =
+    !setup && when (kind) {
+        "pin" -> fixedPin && validPin(value)
+        "pattern" -> value.length in 4..9
+        else -> false
+    }
 
 internal class AppLock(private val context: Context) {
     private val prefs = context.getSharedPreferences("local-lock",Context.MODE_PRIVATE)
@@ -218,13 +226,14 @@ private fun PatternInput(value: String, update: (String)->Unit) {
 }
 
 @Composable
-private fun Code(kind: String, label: String, value: String, fixedPin: Boolean, update: (String) -> Unit) {
+private fun Code(kind: String, label: String, value: String, fixedPin: Boolean, onDone: (() -> Unit)? = null, update: (String) -> Unit) {
     when {
         kind == "pin" && fixedPin -> PinInput(label,value,update)
         kind == "pattern" -> PatternInput(value,update)
         else -> OutlinedTextField(value,{ if (it.length <= 128 && (kind != "pin" || it.all(Char::isDigit))) update(it) },
             Modifier.fillMaxWidth(),singleLine = true,label = { Text(label) },
-            keyboardOptions = KeyboardOptions(keyboardType = if (kind=="pin") KeyboardType.NumberPassword else KeyboardType.Password),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() ?: defaultKeyboardAction(ImeAction.Done) }),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = if (kind=="pin") KeyboardType.NumberPassword else KeyboardType.Password),
             visualTransformation = PasswordVisualTransformation(),colors = notifyFieldColors())
     }
 }
@@ -239,7 +248,7 @@ internal fun LockControls(setup: Boolean) {
     val modes = linkedMapOf("off" to t.tr("None","Tanpa kunci"),"pin" to "PIN","password" to t.password,
         "pattern" to t.tr("Pattern","Pola"),"device" to t.tr("Device credential","Kunci perangkat"))
     if (Build.VERSION.SDK_INT >= 28) modes["bio"] = t.tr("Biometric","Biometrik")
-    var kind by remember { mutableStateOf(lock.mode) }
+    var kind by remember(lock.mode) { mutableStateOf(lock.mode) }
     var repeating by remember(kind) { mutableStateOf(false) }
     var first by remember(kind) { mutableStateOf("") }
     var confirm by remember(kind) { mutableStateOf("") }
@@ -261,12 +270,48 @@ internal fun LockControls(setup: Boolean) {
             }
         } else lock.locked = false
     }
+    fun verify(code: String) {
+        if (busy || setup || !lock.locked) return
+        busy = true
+        scope.launch {
+            try {
+                if (lock.verify(code)) accept() else error()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error() }
+            finally { first = ""; busy = false }
+        }
+    }
     val credential = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) accept() else error()
     }
-    fun device() {
-        val intent = c.getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent(label,"Notify")
-        if (intent != null) credential.launch(intent) else error()
+    val keyguard = c.getSystemService(KeyguardManager::class.java)
+    val recovery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && !setup && lock.locked &&
+            lock.mode == kind && kind in listOf("pin","password","pattern") && keyguard.isDeviceSecure) {
+            busy = true
+            scope.launch {
+                try {
+                    lock.configure("device", "")
+                    lock.locked = false
+                    Toast.makeText(c,t.tr("Device lock enabled. Set a new code in Security & privacy.",
+                        "Kunci perangkat aktif. Atur kode baru di Keamanan dan privasi."),Toast.LENGTH_LONG).show()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error() }
+                finally { busy = false }
+            }
+        }
+    }
+    fun device(recover: Boolean = false) {
+        if (!keyguard.isDeviceSecure) {
+            Toast.makeText(c,t.tr("No secure screen lock is available.","Kunci layar perangkat tidak tersedia."),Toast.LENGTH_LONG).show()
+            return
+        }
+        val detail = if (recover) t.tr("Replace the Notify app lock with this device’s screen lock.",
+            "Ganti kunci Notify dengan kunci layar perangkat ini.") else "Notify"
+        try {
+            val intent = keyguard.createConfirmDeviceCredentialIntent(label,detail)
+            if (intent == null) error() else if (recover) recovery.launch(intent) else credential.launch(intent)
+        } catch (_: android.content.ActivityNotFoundException) { error() }
     }
     val secret = kind in setOf("pin","pattern","password")
     if (!setup) NotifyBadge()
@@ -298,7 +343,18 @@ internal fun LockControls(setup: Boolean) {
             }
             if (repeating) TextButton({ first=""; confirm=""; repeating=false }) { Text(t.tr("Start over","Mulai ulang")) }
         } else {
-            Code(kind,modes[kind].orEmpty(),first,fixed) { first = it }
+            // Older PINs have no stored length. Submit those with the keyboard Done action.
+            val done: (() -> Unit)? = if (!setup && kind == "pin" && !fixed) {
+                { if (first.length >= 6) verify(first) }
+            } else null
+            Code(kind,modes[kind].orEmpty(),first,fixed,done) { value ->
+                if (!busy) {
+                    first = value
+                    if (autoSubmit(kind,value,setup,fixed)) verify(value)
+                }
+            }
+            if (done != null) Text(t.tr("Press Done on the keyboard after entering the PIN.",
+                "Tekan Selesai pada keyboard setelah memasukkan PIN."))
             if (setup) Code(kind,t.tr("Repeat","Ulangi"),confirm,true) { confirm = it }
         }
         if (setup && confirm.isNotEmpty() && confirm != first) Text(t.tr("Does not match","Tidak cocok"),
@@ -311,7 +367,7 @@ internal fun LockControls(setup: Boolean) {
         else -> true
     }
     val nextPattern = setup && kind == "pattern" && !repeating
-    Button({
+    if (setup || !secret || kind == "password") Button({
         when {
             nextPattern -> repeating = true
             kind == "device" -> device()
@@ -324,16 +380,7 @@ internal fun LockControls(setup: Boolean) {
                 })
             }
             setup -> accept()
-            else -> {
-                busy = true
-                scope.launch {
-                    try {
-                        if (lock.verify(first)) accept() else error()
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { error() }
-                    finally { first = ""; busy = false }
-                }
-            }
+            else -> verify(first)
         }
     },Modifier.fillMaxWidth(),enabled = !busy && valid && (!setup || !secret || nextPattern || first == confirm)) {
         Text(when {
@@ -344,6 +391,19 @@ internal fun LockControls(setup: Boolean) {
         })
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (!setup && secret) {
+        val forgot = when (kind) {
+            "pin" -> t.tr("Forgot PIN?","Lupa PIN?")
+            "pattern" -> t.tr("Forgot pattern?","Lupa pola?")
+            else -> t.tr("Forgot password?","Lupa sandi?")
+        }
+        TextButton({ device(recover = true) },Modifier.fillMaxWidth(),enabled = !busy) {
+            Text(forgot)
+        }
+        Text(t.tr("Verify your screen lock to switch Notify to device credentials.",
+            "Verifikasi kunci layar untuk mengganti kunci Notify dengan kunci perangkat."),
+            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (!setup && kind == "bio") OutlinedButton({ device() }) { Text(modes.getValue("device")) }
 }
 

@@ -15,6 +15,27 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
+internal fun readPicture(input: java.io.InputStream, length: Int): Pair<ByteArray, Int> {
+    val limit = 2 * 1024 * 1024
+    require(length <= limit)
+    var buffer = ByteArray(if (length > 0) length else 16 * 1024)
+    var size = 0
+    while (true) {
+        if (size == buffer.size) {
+            val extra = input.read()
+            if (extra < 0) break
+            require(size < limit)
+            buffer = buffer.copyOf((size * 2).coerceAtMost(limit))
+            buffer[size++] = extra.toByte()
+        }
+        val n = input.read(buffer, size, buffer.size - size)
+        if (n < 0) break
+        size += n
+    }
+    require(size > 0)
+    return buffer to size
+}
+
 internal fun downloadPicture(raw: String, allowed: String): Bitmap? = runCatching {
     val uri = URI(raw)
     require(uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1,443))
@@ -25,16 +46,7 @@ internal fun downloadPicture(raw: String, allowed: String): Bitmap? = runCatchin
         conn.readTimeout = 3000
         conn.connectTimeout = 3000
         require(conn.responseCode == 200 && conn.contentType?.startsWith("image/") == true)
-        val buffer = ByteArray(2 * 1024 * 1024 + 1)
-        var size = 0
-        conn.inputStream.use { input ->
-            while (size < buffer.size) {
-                val n = input.read(buffer, size, buffer.size - size)
-                if (n < 0) break
-                size += n
-            }
-        }
-        require(size in 1 until buffer.size)
+        val (buffer, size) = conn.inputStream.use { readPicture(it, conn.contentLength) }
         val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(buffer, 0, size, opt)
         require(opt.outHeight in 1..8192 && opt.outWidth in 1..8192)

@@ -8,7 +8,7 @@
 
 Turn webhooks into Android notifications. Start with a phone and a computer on the same Wi-Fi, or use Firebase Cloud Messaging (FCM) to reach your phone over the internet.
 
-**[Set up Notify](SETUP.md#english)** · [FCM Worker source](https://github.com/neoxr/notify/tree/worker/fcm)
+**[No-terminal setup (Indonesian)](docs/SIMPLE-SETUP.md)** · **[Set up Notify](SETUP.md#english)** · [FCM Worker source](https://github.com/neoxr/notify/tree/worker/fcm)
 
 | Choose in Home | Best for | What you need |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions checks
 
 Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama atau gunakan Firebase Cloud Messaging (FCM) agar ponsel bisa menerima pesan lewat internet.
 
-**[Panduan dari awal](SETUP.md#bahasa-indonesia)** · [Kode Worker FCM](https://github.com/neoxr/notify/tree/worker/fcm)
+**[Setup tanpa terminal](docs/SIMPLE-SETUP.md)** · **[Panduan dari awal](SETUP.md#bahasa-indonesia)** · [Kode Worker FCM](https://github.com/neoxr/notify/tree/worker/fcm)
 
 | Pilihan di Beranda | Cocok untuk | Kebutuhan |
 | --- | --- | --- |

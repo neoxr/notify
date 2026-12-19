@@ -59,7 +59,9 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse('preview/' + sys.argv[1] + '.xml')
-node = next(n for n in root.iter('node') if sys.argv[2] in n.get('text', ''))
+matches = [n for n in root.iter('node') if sys.argv[2] in n.get('text', '')]
+exact = [n for n in matches if sys.argv[2] == n.get('text')]
+node = (exact or matches)[-1 if sys.argv[2] in ('Settings','Backup','History','Home') else 0]
 x, y, right, bottom = map(int, re.findall(r'\d+', node.attrib['bounds']))
 subprocess.run(['adb', 'shell', 'input', 'tap', str((x+right)//2), str((y+bottom)//2)], check=True)
 PY
@@ -167,7 +169,7 @@ screen menu "Appearance"
 tap menu "Appearance"
 screen font "System font" scroll
 adb shell input keyevent 4
-screen menu-storage "History &amp; storage" scroll
+screen menu-storage "storage" scroll
 tap menu-storage "History & storage"
 screen storage "Auto clear"
 screen three-days "3 days"
@@ -176,7 +178,7 @@ screen retention "Apply changes?"
 tap retention Cancel
 screen unchanged "Never"
 adb shell input keyevent 4
-screen menu-lock "Security &amp; privacy" scroll
+screen menu-lock "privacy" scroll
 tap menu-lock "Security & privacy"
 screen security "App lock"
 screen pin "PIN"

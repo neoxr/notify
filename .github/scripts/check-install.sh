@@ -187,7 +187,10 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
   screen setup-pin "Enter exactly six digits"
   screen delay "5 min"
   # Use a throwaway six-digit code only on this disposable CI emulator.
+  # Center the form and re-read bounds after Compose scrolls a focused field into view.
+  adb shell input swipe 40 1280 40 740 650
   for index in 0 1; do
+    screen setup-pin "Repeat" scroll
     python3 - "$index" <<'PY'
 import re, subprocess, sys, xml.etree.ElementTree as ET
 fields = ET.parse("preview/setup-pin.xml").findall(".//node[@class='android.widget.EditText']")
@@ -205,11 +208,13 @@ PY
   done
   screen save-pin "Save lock" scroll
   tap save-pin "Save lock"
+  sleep 2
+  adb shell input swipe 40 400 40 1470 400
   screen locked-pin "Current · PIN"
   tap locked-pin Immediately
   screen change-delay "Current · PIN"
   tap change-delay None
-  screen disable "Disable lock"
+  screen disable "Disable lock" scroll
   tap disable "Disable lock"
   screen disabled "Current · None"
 fi

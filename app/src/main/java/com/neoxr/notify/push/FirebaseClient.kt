@@ -80,7 +80,12 @@ internal object FirebaseConfig {
         val client = requireNotNull(context.contentResolver.openInputStream(uri)).use {
             FirebaseClient.parse(it, context.packageName)
         }
+        val previous = current()
         applyClient(context, client)
+        com.neoxr.notify.data.SettingsRepository.get(context).update { settings ->
+            val clients = listOfNotNull(client,previous).map { JSONObject(it.encode().decodeToString()) } + objects(settings.clients)
+            settings.copy(clients = JSONArray(clients.distinctBy { it.getString("appId") }.take(16)).toString())
+        }
     }
 
     fun current(): FirebaseClient? {

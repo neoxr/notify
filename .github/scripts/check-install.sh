@@ -158,9 +158,39 @@ tap empty Backup
 screen backup "Export configuration"
 screen restore "Import configuration"
 tap restore Settings
-screen settings "Preset"
+screen settings "Notification"
+tap settings "Notification"
+screen general "Preset"
 screen audio "Choose local audio" scroll
+adb shell input keyevent 4
+screen menu "Appearance"
+tap menu "Appearance"
 screen font "System font" scroll
+adb shell input keyevent 4
+screen menu-storage "History &amp; storage" scroll
+tap menu-storage "History & storage"
+screen storage "Auto clear"
+screen three-days "3 days"
+tap three-days "3 days"
+screen retention "Apply changes?"
+tap retention Cancel
+screen unchanged "Never"
+adb shell input keyevent 4
+screen menu-lock "Security &amp; privacy" scroll
+tap menu-lock "Security & privacy"
+screen security "App lock"
+screen pin "PIN"
+adb shell input keyevent 4
+screen menu-voice "Text to Speech" scroll
+tap menu-voice "Text to Speech"
+screen speech "Read notifications aloud"
+adb shell input keyevent 4
+screen menu-tools "Developer tools" scroll
+tap menu-tools "Developer tools"
+screen tools "Payload Playground" scroll
+adb shell input keyevent 4
+screen menu-about "About" scroll
+tap menu-about "About"
 screen updates "Check for updates" scroll
 # A clean debug install can exercise runtime Firebase initialization offline.
 if [[ "$1" == *debug.apk ]] && grep -Fq "Import google-services.json" preview/fcm.xml; then

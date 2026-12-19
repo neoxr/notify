@@ -18,8 +18,8 @@ android {
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()
-        versionCode = 1004 + (buildNumber ?: 0)
-        versionName = "1.2.4" + (buildNumber?.let { ".$it" } ?: "")
+        versionCode = 1100 + (buildNumber ?: 0)
+        versionName = "1.3.0" + (buildNumber?.let { ".$it" } ?: "")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -67,6 +67,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")

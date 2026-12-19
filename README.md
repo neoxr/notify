@@ -43,17 +43,19 @@ Allow notifications, tap **Home → Send test notification**, then open **Histor
 
 ### Customize alerts
 
+[Notify 1.3 feature guide and JSON examples](docs/FEATURES.md#english)
+
 - Use **Settings → Notification** to change templates, local audio, vibration, icon and LED color. For a payload with `{"order":{"id":123}}`, the template `Order #{{order.id}}` displays **Order #123**.
 - **Settings → Appearance** offers eight accents, custom HEX/RGB and English or Indonesian.
 - **Settings → Appearance → Font** lets you switch between Plus Jakarta Sans and the Android system font.
 - Tap a test, network or FCM notification to open and highlight its entry in **History**. The **Activity** card shows the saved count and opens the latest entry.
-- **History** holds up to 200 entries with their payloads. Deletion requires confirmation. Avoid sending passwords and confidential data.
+- **History** holds 200 entries by default with their payloads. Deletion requires confirmation. Avoid sending passwords and confidential data.
 
 ### Encrypted backup
 
 In **Backup → Encrypted backup**, export a `.notify` file with a unique password of at least eight characters. Keep it separately. Import with the same password and verify the Worker URL before confirming. Stop the LAN server first and disconnect FCM if changing projects or Workers.
 
-AES-256-GCM protects settings, LAN credentials, Firebase client configuration and the saved Worker URL. Device keys, FCM tokens, REGISTER_TOKEN, history and local audio stay out of the file. On a new phone, reconnect with REGISTER_TOKEN, update senders to the new webhook, and reselect audio. A backup without Firebase leaves the installed client in place.
+AES-256-GCM protects settings, LAN credentials, Firebase client configuration and the saved Worker URL. History is optional. Device keys, FCM tokens, REGISTER_TOKEN, lock codes and local audio stay out of the file. On a new phone, reconnect with REGISTER_TOKEN, update senders to the new webhook, and reselect audio. A backup without Firebase leaves the installed client in place.
 
 ### Development
 
@@ -98,17 +100,19 @@ Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwa
 
 ### Sesuaikan notifikasi
 
+[Panduan fitur Notify 1.3 dan contoh JSON](docs/FEATURES.md#bahasa-indonesia)
+
 - **Pengaturan → Notifikasi** mengatur templat, audio lokal, getaran, ikon dan warna LED. Dengan data `{"order":{"id":123}}`, templat `Pesanan #{{order.id}}` menampilkan **Pesanan #123**.
 - **Pengaturan → Tampilan** menyediakan delapan warna aksen, HEX/RGB kustom dan pilihan bahasa Inggris atau Indonesia.
 - **Pengaturan → Tampilan → Font** menyediakan pilihan Plus Jakarta Sans bawaan aplikasi dan font sistem Android.
 - Ketuk notifikasi tes, jaringan, atau FCM untuk membuka dan menyorot entri terkait di **Riwayat**. Kartu **Aktivitas** menampilkan jumlah yang tersimpan dan membuka entri terbaru.
-- **Riwayat** menyimpan hingga 200 entri beserta isi pesan. Penghapusan perlu konfirmasi. Hindari mengirim kata sandi atau data rahasia.
+- **Riwayat** secara bawaan menyimpan 200 entri beserta isi pesan. Penghapusan perlu konfirmasi. Hindari mengirim kata sandi atau data rahasia.
 
 ### Cadangan terenkripsi
 
 Buka **Cadangan → Cadangan terenkripsi**, ekspor file `.notify` dengan kata sandi unik minimal delapan karakter. Simpan sandi terpisah. Saat mengimpor, masukkan sandi yang sama dan periksa URL Worker sebelum menyetujui. Hentikan server LAN terlebih dahulu dan putuskan FCM jika mengganti proyek atau Worker.
 
-AES-256-GCM melindungi pengaturan, token LAN, konfigurasi klien Firebase dan URL Worker tersimpan. Kunci perangkat, token FCM, REGISTER_TOKEN, riwayat dan audio lokal tidak disalin. Di HP baru, hubungkan lagi dengan REGISTER_TOKEN, perbarui alamat webhook di sisi pengirim dan pilih ulang audio. Jika cadangan tidak berisi Firebase, klien yang terpasang tetap digunakan.
+AES-256-GCM melindungi pengaturan, token LAN, konfigurasi klien Firebase dan URL Worker tersimpan. Riwayat bersifat opsional. Kunci perangkat, token FCM, REGISTER_TOKEN, kode kunci dan audio lokal tidak disalin. Di HP baru, hubungkan lagi dengan REGISTER_TOKEN, perbarui alamat webhook di sisi pengirim dan pilih ulang audio. Jika cadangan tidak berisi Firebase, klien yang terpasang tetap digunakan.
 
 ### Pengembangan
 

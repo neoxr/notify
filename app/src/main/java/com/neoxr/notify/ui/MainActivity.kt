@@ -53,6 +53,17 @@ import com.neoxr.notify.R
 import com.neoxr.notify.data.SettingsRepository
 
 class MainActivity : ComponentActivity() {
+    private val lock by lazy { AppLock(applicationContext) }
+    override fun onStop() {
+        lock.stopped()
+        super.onStop()
+    }
+    override fun onStart() {
+        lock.started()
+        super.onStart()
+        com.neoxr.notify.data.HistoryStore.get(this).prune()
+    }
+
     private val updates by viewModels<UpdateModel>()
     private var pendingEntry by mutableStateOf<Long?>(null)
 
@@ -78,11 +89,29 @@ class MainActivity : ComponentActivity() {
         val repo = SettingsRepository.get(this)
         setContent {
             val settings by repo.settings.collectAsStateWithLifecycle()
-            CompositionLocalProvider(LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
-                NotifyTheme(settings.themeMode, settings.accent, settings.systemFont) {
+            val density = LocalDensity.current
+            val protect = settings.secure || lock.mode != "off"
+            androidx.compose.runtime.SideEffect {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if (protect) window.addFlags(flag) else window.clearFlags(flag)
+            }
+            CompositionLocalProvider(LocalLock provides lock,
+                LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*settings.scale/100f),
+                LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
+                NotifyTheme(settings.themeMode, settings.accent, settings.systemFont, settings.dynamic, settings.shape) {
                     var launching by rememberSaveable { mutableStateOf(savedInstanceState == null) }
                     if (launching) LaunchScreen { launching = false }
-                    else NotifyApp(repo, pendingEntry) { pendingEntry = null }
+                    else {
+                        var entered by remember { mutableStateOf(!lock.locked) }
+                        if (!lock.locked) LaunchedEffect(Unit) { entered = true }
+                        if (entered) NotifyApp(repo, if (lock.locked) null else pendingEntry) { pendingEntry = null }
+                        if (lock.locked) androidx.compose.ui.window.Dialog(onDismissRequest = {},
+                            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress=false,
+                                dismissOnClickOutside=false,usePlatformDefaultWidth=false,
+                                securePolicy=androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+                            Surface(Modifier.fillMaxSize()) { LockedScreen() }
+                        }
+                    }
                 }
             }
         }

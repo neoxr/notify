@@ -101,6 +101,8 @@ Expect HTTP 202 and `"accepted":true`. Confirm **FCM test** appears in History a
 
 Use **Disconnect device** before uninstalling to remove the D1 registration. To replace a leaked sending token, update `WEBHOOK_TOKEN` on the Worker and sender. Existing devices stay registered.
 
+See the [1.3 guide](docs/FEATURES.md#english) for multi-Worker setup, receipts, app lock and history cleanup.
+
 ### Automatic GitHub releases
 
 These steps are optional for developers distributing their own APK. CI builds check updates in the public repository that built them. Fork the Android project and enable workflows under **Actions**. Use a checkout of your own fork on its default branch. Confirm the destination with `git remote -v`. Put the Firebase **Android client** file from step 3 in `app/`. This file will be public in a public repository. Review your Firebase security rules and API restrictions before publishing. Never commit an Admin SDK key.
@@ -259,6 +261,8 @@ Jika Worker mengembalikan HTTP 202 dan `"accepted":true`, FCM sudah menerima per
 | 202 tetapi pesan belum terlihat | Cek Riwayat, izin notifikasi, mode Jangan Ganggu dan internet. Buka aplikasi kembali jika pernah dipaksa berhenti. |
 
 Ketuk **Putuskan perangkat** sebelum menghapus aplikasi agar data pendaftaran di D1 dihapus. Jika token pengirim bocor, ganti `WEBHOOK_TOKEN` di Worker dan server pengirim. Perangkat tetap terdaftar.
+
+Lihat [panduan 1.3](docs/FEATURES.md#bahasa-indonesia) untuk beberapa Worker, laporan, kunci aplikasi dan pembersihan riwayat.
 
 ### Rilis otomatis lewat GitHub Actions
 

@@ -14,6 +14,11 @@ data class HistoryItem(
     val message: String,
     val payload: String,
     val source: String,
+    val read: Boolean = false,
+    val pinned: Boolean = false,
+    val error: String = "",
+    val device: String = "",
+    val event: String = "",
     val delivered: Boolean
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -23,6 +28,11 @@ data class HistoryItem(
         put("message", message)
         put("payload", payload)
         put("source", source)
+        put("read", read)
+        put("pinned", pinned)
+        put("error", error)
+        put("device", device)
+        put("event", event)
         put("delivered", delivered)
     }
 
@@ -34,12 +44,33 @@ data class HistoryItem(
             message = o.optString("message"),
             payload = o.optString("payload"),
             source = o.optString("source"),
+            read = o.optBoolean("read"),
+            pinned = o.optBoolean("pinned"),
+            error = o.optString("error"),
+            device = o.optString("device"),
+            event = o.optString("event"),
             delivered = o.optBoolean("delivered", true)
         )
     }
 }
 
-class HistoryStore private constructor(context: Context) {
+val retentionDays = listOf(0, 1, 3, 7, 14, 30)
+val capacities = listOf(50, 100, 200, 500, 1000)
+fun retain(rows: List<HistoryItem>, settings: AppSettings, now: Long): List<HistoryItem> {
+    val days = settings.retention
+    val cutoff = if (days in 1..30) now - days * 86400000L else Long.MIN_VALUE
+    return rows.filter { it.timestamp > cutoff }.sortedByDescending { it.pinned }
+        .take(settings.capacity.coerceIn(50, 1000)).sortedByDescending { it.timestamp }
+}
+
+class PruneHistory(context: Context, params: androidx.work.WorkerParameters) : androidx.work.Worker(context, params) {
+    override fun doWork(): Result {
+        HistoryStore.get(applicationContext).prune()
+        return Result.success()
+    }
+}
+
+class HistoryStore private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("notify_history", Context.MODE_PRIVATE)
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<HistoryItem>> = _items.asStateFlow()
@@ -63,28 +94,37 @@ class HistoryStore private constructor(context: Context) {
     }
 
     @Synchronized
-    fun add(item: HistoryItem) {
-        val next = (listOf(item) + _items.value).take(MAX_ITEMS)
+    fun edit(change: (List<HistoryItem>) -> List<HistoryItem>) {
+        val next = retain(change(_items.value), SettingsRepository.get(context).settings.value, System.currentTimeMillis())
+        if (next == _items.value) return
         persist(next)
         _items.value = next
+        com.neoxr.notify.notify.NotifyWidget.refresh(context)
     }
 
-    @Synchronized
-    fun remove(id: Long) {
-        val next = _items.value.filterNot { it.id == id }
-        persist(next)
-        _items.value = next
+    fun configure() {
+        prune()
+        val manager = androidx.work.WorkManager.getInstance(context)
+        if (SettingsRepository.get(context).settings.value.retention == 0) {
+            manager.cancelUniqueWork("notify-prune")
+        } else {
+            val request = androidx.work.PeriodicWorkRequestBuilder<PruneHistory>(6, java.util.concurrent.TimeUnit.HOURS).build()
+            manager.enqueueUniquePeriodicWork("notify-prune", androidx.work.ExistingPeriodicWorkPolicy.KEEP, request)
+        }
     }
 
-    @Synchronized
-    fun clear() {
-        persist(emptyList())
-        _items.value = emptyList()
+    fun prune() = edit { it }
+    fun add(item: HistoryItem) = edit { listOf(item) + it }
+    fun remove(id: Long) = edit { rows -> rows.filterNot { it.id == id } }
+    fun change(id: Long, fn: (HistoryItem) -> HistoryItem) = edit { rows -> rows.map { if (it.id == id) fn(it) else it } }
+    fun clear() = edit { emptyList() }
+    fun fail(source: String, reason: String) {
+        add(HistoryItem(kotlin.random.Random.nextLong(), System.currentTimeMillis(), "Webhook", reason, "{}", source,
+            error = reason, delivered = false))
     }
 
     companion object {
         private const val KEY = "items_v1"
-        private const val MAX_ITEMS = 200
 
         @Volatile
         private var instance: HistoryStore? = null

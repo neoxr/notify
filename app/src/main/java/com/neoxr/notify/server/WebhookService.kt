@@ -1,5 +1,6 @@
 package com.neoxr.notify.server
 
+import com.neoxr.notify.data.HistoryStore
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -71,6 +72,7 @@ class WebhookService : Service() {
                 val srv = WebhookServer(settings.port, settings.endpoint, settings.token) { request ->
                     handleRequest(request)
                 }
+                srv.rejected = { ip, status -> HistoryStore.get(this).fail(ip,"HTTP $status") }
                 srv.start()
                 server = srv
                 appliedKey = key
@@ -101,6 +103,10 @@ class WebhookService : Service() {
 
     private fun handleRequest(request: WebhookRequest): WebhookResult {
         val settings = repo.settings.value
+        val allowed = settings.allowList.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (allowed.isNotEmpty() && request.source !in allowed) return WebhookResult.json(403) { put("error","IP denied") }
+        if (!com.neoxr.notify.notify.Traffic.allow("lan", settings.rate, request.receivedAt))
+            return WebhookResult.json(429) { put("error","Rate limit") }
         val item = NotificationHelper.show(this, settings, request.payload, request.source, request.receivedAt)
         return WebhookResult.json(200) {
             put("ok", true)
@@ -108,6 +114,7 @@ class WebhookService : Service() {
             put("title", item.title)
             put("message", item.message)
             put("notified", item.delivered)
+            put("status", item.error.ifBlank { "received" })
         }
     }
 

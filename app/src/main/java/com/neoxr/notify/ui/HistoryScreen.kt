@@ -1,6 +1,19 @@
 package com.neoxr.notify.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.rememberCoroutineScope
+import com.neoxr.notify.data.SettingsRepository
+import com.neoxr.notify.notify.NotificationHelper
+import com.neoxr.notify.push.Receipt
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.lerp
@@ -53,27 +66,100 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
     val items by store.items.collectAsStateWithLifecycle()
     val t = LocalStrings.current
 
+    val settings by SettingsRepository.get(context).settings.collectAsStateWithLifecycle()
+    var filters by remember(target) { mutableStateOf(false) }
+    var query by remember(target) { mutableStateOf("") }
+    var mode by remember(target) { mutableStateOf(0) }
+    var selecting by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf(setOf<Long>()) }
+    var deleting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val labels = listOf(t.tr("All","Semua"), t.tr("Pinned","Disematkan"),t.tr("Unread","Belum dibaca"),
+        t.tr("Delivered","Terkirim"),t.tr("Errors","Gagal"),"FCM",t.tr("Today","Hari ini"))
+    val rows = remember(items,query,mode) {
+        items.filter { item ->
+            val date = java.time.Instant.ofEpochMilli(item.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val match = listOf(item.title,item.message,item.source,date.toString()).any { it.contains(query,true) }
+            match && when(mode) {
+                1 -> item.pinned
+                2 -> !item.read
+                3 -> item.delivered
+                4 -> !item.delivered
+                5 -> item.source.startsWith("FCM")
+                6 -> date == java.time.LocalDate.now()
+                else -> true
+            }
+        }.sortedByDescending { it.pinned }
+    }
+    var export by remember { mutableStateOf("") }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(export) }
+                }.isSuccess
+            }
+            export = ""
+            android.widget.Toast.makeText(context, if (ok) t.tr("Saved","Disimpan") else t.backupFailed,android.widget.Toast.LENGTH_SHORT).show()
+        } else export = ""
+    }
+    if (deleting) FeedbackSheet(t.confirmDelete,dismiss={deleting=false},delete={
+        store.edit { entries -> entries.filterNot { it.id in chosen } }
+        chosen=emptySet(); selecting=false; deleting=false
+    })
     Column(Modifier.fillMaxSize()) {
-        Text(t.tabHistory, Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+        Row(verticalAlignment = Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
+        Text(t.tabHistory, Modifier.weight(1f).padding(start = 20.dp, top = 16.dp, bottom = 16.dp),
             style = MaterialTheme.typography.headlineMedium)
-        HistoryList(items, store, target, clearTarget)
+        TextButton({ filters = !filters }) { Text(t.tr("Filter","Filter")) }
+        TextButton({ selecting = !selecting; chosen=emptySet() }) { Text(if (selecting) t.cancelColor else t.tr("Select","Pilih")) }
+        }
+        if (filters) Column(Modifier.padding(horizontal=20.dp)) {
+            Field(t.tr("Title, message, source or YYYY-MM-DD","Judul, pesan, sumber atau YYYY-MM-DD"),query) { query=it }
+            Chips(labels,labels[mode]) { mode=labels.indexOf(it) }
+            Row {
+                listOf("JSON","CSV").forEach { format ->
+                    TextButton({
+                        val selected = if (selecting) rows.filter { it.id in chosen } else rows
+                        export = if (format=="JSON") JSONArray(selected.map { it.toJson().removePrivate() }).toString(2)
+                            else historyCsv(selected)
+                        save.launch("Notify-history."+format.lowercase())
+                    }) { Text("↓ $format") }
+                }
+                Text(t.tr("Unencrypted","Tanpa enkripsi"),style=MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (selecting) Row {
+            TextButton({ chosen=rows.map { it.id }.toSet() }) { Text(labels.first()) }
+            TextButton({ deleting=true },enabled=chosen.isNotEmpty()) { Text(t.delete+" (${chosen.size})") }
+        }
+        HistoryList(rows, store, target, clearTarget, settings.compact, if (selecting) chosen else null) { id ->
+            chosen = if (id in chosen) chosen-id else chosen+id
+        }
     }
 }
 
 @Composable
-private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: Long?, clearTarget: () -> Unit) {
+private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: Long?, clearTarget: () -> Unit,
+    compact: Boolean, selected: Set<Long>?, choose: (Long) -> Unit) {
     val t = LocalStrings.current
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<(() -> Unit)?>(null) }
     var clearAll by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val context = LocalContext.current
+    fun read(item: HistoryItem, value: Boolean) {
+        store.change(item.id) { it.copy(read=value) }
+        if (value && !item.read && SettingsRepository.get(context).settings.value.receipts)
+            Receipt.report(context,item,"opened")
+    }
     val index = if (target == null) -1 else items.indexOfFirst { it.id == target }
     LaunchedEffect(target, index >= 0) {
         if (target == null) return@LaunchedEffect
         pendingDelete = null
         expandedId = null
         if (index >= 0) {
+            read(items[index],true)
             list.scrollToItem(index)
             kotlinx.coroutines.delay(6500)
         } else {
@@ -150,10 +236,17 @@ private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: L
                 items(items, key = { it.id }) { item ->
                     HistoryCard(
                         item = item,
+                        compact = compact,
+                        selected = selected?.contains(item.id),
+                        pin = { store.change(item.id) { it.copy(pinned=!it.pinned) } },
+                        toggleRead = { read(item,!item.read) },
                         highlighted = item.id == target,
                         expanded = expandedId == item.id,
                         onToggle = {
-                            expandedId = if (expandedId == item.id) null else item.id
+                            if (selected != null) choose(item.id) else {
+                                if (expandedId != item.id) read(item,true)
+                                expandedId = if (expandedId == item.id) null else item.id
+                            }
                         },
                         onDelete = {
                             clearAll = false
@@ -172,6 +265,10 @@ private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: L
 @Composable
 private fun HistoryCard(
     item: HistoryItem,
+    compact: Boolean,
+    selected: Boolean?,
+    pin: () -> Unit,
+    toggleRead: () -> Unit,
     highlighted: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -179,6 +276,8 @@ private fun HistoryCard(
 ) {
     val context = LocalContext.current
     val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var actions by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(
         if (highlighted) lerp(colors.surface, colors.tertiary, .18f) else colors.surface,
@@ -187,13 +286,18 @@ private fun HistoryCard(
         border = if (highlighted) BorderStroke(2.dp, colors.tertiary) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle),
+            .pointerInput(item.id) {
+                var drag = 0f
+                detectHorizontalDragGestures(onDragStart = { drag=0f },onDragEnd = {
+                    if (kotlin.math.abs(drag) > 48.dp.toPx()) actions = !actions
+                }) { change, amount -> drag+=amount; change.consume() }
+            }.clickable(onClick = onToggle),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = background),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(if (compact) 10.dp else 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (highlighted) {
@@ -203,8 +307,9 @@ private fun HistoryCard(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selected != null) Checkbox(selected,null)
                 Text(
-                    text = item.title,
+                    text = (if (item.pinned) "★ " else "") + (if (!item.read) "● " else "") + item.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -220,27 +325,32 @@ private fun HistoryCard(
             Text(
                 text = item.message,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                maxLines = if (expanded) Int.MAX_VALUE else if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = buildString {
                         append(t.fromLabel(item.source))
+                        if (item.error.isNotEmpty()) append(" · " + item.error)
                         if (!item.delivered) append(t.notNotifiedSuffix)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (expanded) {
-                    TextButton(onClick = { copyText(context, t.webhookPayloadLabel, item.payload) }) {
-                        Text(t.copy)
+            }
+            if (expanded || actions) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton(pin) { Text(if (item.pinned) t.tr("Unpin","Lepas pin") else "Pin") }
+                TextButton(toggleRead) { Text(if (item.read) t.tr("Unread","Belum dibaca") else t.tr("Read","Dibaca")) }
+                TextButton({ copyText(context, t.webhookPayloadLabel, item.payload) }) { Text(t.copy) }
+                TextButton({
+                    scope.launch(Dispatchers.IO) {
+                        val s = SettingsRepository.get(context).settings.value
+                        runCatching { NotificationHelper.show(context,s.copy(dedup=false,scheduling=false),item.payload,"Replay") }
                     }
-                    TextButton(onClick = onDelete) {
-                        Text(t.delete)
-                    }
-                }
+                }) { Text(t.tr("Replay","Putar ulang")) }
+                TextButton(onDelete) { Text(t.delete) }
             }
             if (expanded) {
                 Surface(
@@ -260,5 +370,18 @@ private fun HistoryCard(
                 }
             }
         }
+    }
+}
+
+private fun org.json.JSONObject.removePrivate() = apply { remove("device"); remove("event") }
+
+internal fun historyCsv(rows: List<HistoryItem>): String {
+    fun escape(value: String): String {
+        val prefix = if (value.trimStart().firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
+        return "\"" + prefix + value.replace("\"", "\"\"") + "\""
+    }
+    return "timestamp,title,message,source,delivered,payload\r\n" + rows.joinToString("\r\n") {
+        listOf(it.timestamp.toString(),it.title,it.message,it.source,it.delivered.toString(),it.payload)
+            .joinToString(",") { field -> escape(field) }
     }
 }

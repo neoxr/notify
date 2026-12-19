@@ -9,7 +9,10 @@ import com.google.firebase.messaging.RemoteMessage
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.notify.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
+import com.neoxr.notify.data.HistoryItem
+import com.neoxr.notify.data.HistoryStore
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -19,7 +22,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
-internal data class Device(val url: String, val id: String, val key: String) {
+internal data class Device(val url: String, val id: String, val key: String,
+    val name: String = "FCM", val icon: String = "☁", val enabled: Boolean = true) {
+    fun profile(): JSONObject = JSONObject().put("url",url).put("name",name).put("icon",icon)
+    fun encode(): JSONObject = profile().put("id",id).put("key",key).put("enabled",enabled)
     val webhook get() = "$url/api/webhook/$id"
 }
 
@@ -36,12 +42,37 @@ internal object Push {
     val device = MutableStateFlow<Device?>(null)
     private fun file(context: Context) = File(context.noBackupFilesDir, "push.json")
 
+    val devices = MutableStateFlow<List<Device>>(emptyList())
+    fun find(id: String) = devices.value.firstOrNull { it.id == id }
     fun load(context: Context) {
-        device.value = runCatching {
-            val json = JSONObject(file(context).readText())
-            Device(workerOrigin(json.getString("url")), json.getString("id"), json.getString("key"))
-        }.getOrNull()
+        val list = runCatching {
+            val root = JSONObject(file(context).readText())
+            val rows = root.optJSONArray("connections") ?: JSONArray().put(root)
+            (0 until rows.length()).map { index ->
+                val json = rows.getJSONObject(index)
+                Device(workerOrigin(json.getString("url")), json.getString("id"), json.getString("key"),
+                    json.optString("name","FCM"),json.optString("icon","☁"),json.optBoolean("enabled",true))
+            }
+        }.getOrDefault(emptyList())
+        devices.value = list
+        device.value = list.firstOrNull()
     }
+
+    private fun save(context: Context, list: List<Device>) {
+        val tmp = File(context.noBackupFilesDir, "push.tmp")
+        tmp.writeText(JSONObject().put("connections",JSONArray(list.map { it.encode() })).toString())
+        Files.move(tmp.toPath(), file(context).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        devices.value = list
+        device.value = list.firstOrNull()
+        SettingsRepository.get(context).update { s ->
+            val profiles = objects(s.profiles).filterNot { row -> list.any { it.url == row.optString("url") } }
+            s.copy(profiles = JSONArray((list.map { it.profile() } + profiles).take(32)).toString(),
+                workerUrl = list.firstOrNull()?.url ?: s.workerUrl)
+        }
+    }
+
+    @Synchronized fun toggle(context: Context, d: Device) =
+        save(context,devices.value.map { if (it.id == d.id) it.copy(enabled = !it.enabled) else it })
 
     private fun send(url: String, method: String, bearer: String, body: JSONObject? = null) {
         val conn = URI(url).toURL().openConnection() as HttpsURLConnection
@@ -65,42 +96,68 @@ internal object Push {
     private fun token() = Tasks.await(FirebaseMessaging.getInstance().token, 30, TimeUnit.SECONDS)
 
     @Synchronized
-    fun connect(context: Context, url: String, registration: String) {
-        check(device.value == null)
+    fun connect(context: Context, url: String, registration: String, name: String, icon: String) {
+        val origin = workerOrigin(url)
+        require(devices.value.none { it.url == origin } && devices.value.size < 16)
         check(FirebaseConfig.project.value != null)
-        val d = Device(workerOrigin(url), UUID.randomUUID().toString(), UUID.randomUUID().toString())
-        val json = JSONObject().put("id", d.id).put("key", d.key)
+        val d = Device(origin, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+            name.trim().take(40).ifBlank { URI(origin).host }, icon.take(8))
         send(d.url + "/api/register", "POST", registration.trim(),
-            JSONObject(json.toString()).put("token", token()))
-        val tmp = File(context.noBackupFilesDir, "push.tmp")
-        tmp.writeText(json.put("url", d.url).toString())
-        Files.move(tmp.toPath(), file(context).toPath(), StandardCopyOption.ATOMIC_MOVE)
-        device.value = d
+            JSONObject().put("id",d.id).put("key",d.key).put("token", token()))
+        save(context, listOf(d) + devices.value)
         FirebaseMessaging.getInstance().isAutoInitEnabled = true
     }
 
     @Synchronized
-    fun disconnect(context: Context) {
-        val d = device.value ?: return
+    fun disconnect(context: Context, d: Device) {
         send(d.url + "/api/device/" + d.id, "DELETE", d.key)
-        Files.deleteIfExists(file(context).toPath())
-        device.value = null
-        if (FirebaseConfig.project.value != null) {
+        save(context, devices.value.filterNot { it.id == d.id })
+        if (device.value == null && FirebaseConfig.project.value != null) {
             val messaging = FirebaseMessaging.getInstance()
             messaging.isAutoInitEnabled = false
             runCatching { Tasks.await(messaging.deleteToken(), 15, TimeUnit.SECONDS) }
         }
     }
 
-    fun refresh() {
-        val d = device.value ?: return
-        send(d.url + "/api/device/" + d.id, "PUT", d.key, JSONObject().put("token", token()))
+    fun refresh(d: Device) = send(d.url + "/api/device/" + d.id, "PUT", d.key, JSONObject().put("token", token()))
+
+    fun report(d: Device, event: String, state: String) {
+        require(UUID.fromString(event).toString() == event && state in listOf("received","opened"))
+        send(d.url + "/api/receipt/" + d.id + "/" + event + "?state=" + state, "POST",d.key)
+    }
+}
+
+internal fun objects(raw: String): List<JSONObject> = runCatching {
+    val list = JSONArray(raw)
+    (0 until minOf(list.length(),32)).map { list.getJSONObject(it) }
+}.getOrDefault(emptyList())
+
+class Receipt(context: Context, params: WorkerParameters): Worker(context,params) {
+    override fun doWork(): Result {
+        val d = Push.find(inputData.getString("device").orEmpty()) ?: return Result.success()
+        if (!d.enabled || !SettingsRepository.get(applicationContext).settings.value.receipts) return Result.success()
+        return try {
+            Push.report(d,inputData.getString("event")!!,inputData.getString("state")!!)
+            Result.success()
+        } catch (e: Exception) {
+            if (runAttemptCount >= 3 || e is PushHttpError && e.status in 400..404) Result.failure() else Result.retry()
+        }
+    }
+    companion object {
+        internal fun report(context: Context, item: HistoryItem, state: String) {
+            if (item.event.isBlank() || item.device.isBlank()) return
+            val job = OneTimeWorkRequestBuilder<Receipt>()
+                .setInputData(workDataOf("device" to item.device,"event" to item.event,"state" to state))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("receipt-${item.event}-$state",ExistingWorkPolicy.KEEP,job)
+        }
     }
 }
 
 class RefreshPush(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result = try {
-        Push.refresh()
+        val failures = Push.devices.value.mapNotNull { runCatching { Push.refresh(it) }.exceptionOrNull() }
+        failures.firstOrNull()?.let { throw it }
         Result.success()
     } catch (e: Exception) {
         if (runAttemptCount >= 6 || (e is PushHttpError && e.status in listOf(401, 403, 404))) {
@@ -119,10 +176,16 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val device = Push.device.value ?: return
-        if (message.data["device"] != device.id) return
+        val device = Push.find(message.data["device"] ?: return)?.takeIf { it.enabled } ?: return
         val payload = message.data["payload"] ?: return
-        val source = message.data["source"] ?: "FCM"
-        NotificationHelper.show(this, SettingsRepository.get(this).settings.value, payload, source)
+        val source = "FCM · " + device.name
+        val s = SettingsRepository.get(this).settings.value
+        if (!com.neoxr.notify.notify.Traffic.allow(device.id,s.rate,System.currentTimeMillis())) {
+            HistoryStore.get(this).fail(source,"HTTP 429")
+            return
+        }
+        runCatching {
+            NotificationHelper.show(this,s,payload,source,device = device.id,event = message.data["event"].orEmpty())
+        }.onFailure { HistoryStore.get(this).fail(source,"FCM delivery failed") }
     }
 }

@@ -41,6 +41,7 @@ class WebhookServer(
 ) {
     @Volatile
     private var running = false
+    var rejected: (String, Int) -> Unit = { _, _ -> }
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
 
@@ -198,6 +199,7 @@ class WebhookServer(
                             .toString()
                     }
                 }
+                if (httpStatus >= 400 && method == "POST") rejected(source, httpStatus)
                 respond(output, httpStatus, responseBody)
             } catch (_: Exception) {
                 // Connection dropped or malformed request; nothing to do.
@@ -299,7 +301,9 @@ class WebhookServer(
         204 -> "No Content"
         400 -> "Bad Request"
         401 -> "Unauthorized"
+        403 -> "Forbidden"
         404 -> "Not Found"
+        429 -> "Too Many Requests"
         411 -> "Length Required"
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"

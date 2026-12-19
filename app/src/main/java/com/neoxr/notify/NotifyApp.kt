@@ -1,6 +1,11 @@
 package com.neoxr.notify
 
 import android.app.Application
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
+import com.neoxr.notify.notify.NotifyWidget
+import com.neoxr.notify.push.Push
+import com.neoxr.notify.server.ServerState
 import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.data.SettingsRepository
 
@@ -10,6 +15,9 @@ class NotifyApp : Application() {
         com.neoxr.notify.push.FirebaseConfig.load(this)
         com.neoxr.notify.push.Push.load(this)
         SettingsRepository.get(this)
-        HistoryStore.get(this)
+        HistoryStore.get(this).configure()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            combine(ServerState.running,Push.devices) { _, _ -> Unit }.collect { NotifyWidget.refresh(this@NotifyApp) }
+        }
     }
 }

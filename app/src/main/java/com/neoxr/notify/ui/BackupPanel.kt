@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.neoxr.notify.data.AppSettings
+import com.neoxr.notify.data.HistoryStore
+import com.neoxr.notify.push.objects
 import com.neoxr.notify.data.ConfigBackup
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.push.FirebaseConfig
@@ -34,6 +36,10 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
     var asking by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf<Uri?>(null) }
     var encrypted by remember { mutableStateOf<ByteArray?>(null) }
+    var network by remember { mutableStateOf(true) }
+    var firebase by remember { mutableStateOf(true) }
+    var rules by remember { mutableStateOf(true) }
+    var logs by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ConfigBackup?>(null) }
     fun feedback(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
@@ -68,6 +74,11 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
         OutlinedButton(onClick = {
             runCatching { open.launch(arrayOf("*/*")) }.onFailure { feedback(t.importFailed) }
         }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text(t.importConfig) }
+        Text(t.tr("Include in export","Sertakan dalam ekspor"))
+        Toggle("LAN · Token",network) { network=it }
+        Toggle("Firebase · Workers",firebase) { firebase=it }
+        Toggle(t.tr("Rules","Aturan"),rules) { rules=it }
+        Toggle(t.tabHistory,logs) { logs=it }
     }
     if (asking) PasswordDialog(source == null, { asking = false }) { password ->
         asking = false
@@ -79,7 +90,8 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
                     encrypted = withContext(Dispatchers.IO) {
                         val backup = synchronized(Push) {
                             ConfigBackup(settings.copy(workerUrl = Push.device.value?.url ?: settings.workerUrl),
-                                FirebaseConfig.current())
+                                if (firebase) FirebaseConfig.current() else null,
+                                if (logs) HistoryStore.get(context).items.value else emptyList(),network,firebase,rules)
                         }
                         backup.encrypt(password)
                     }
@@ -107,6 +119,14 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Firebase · ${backup.client?.project ?: t.unchanged}")
                     Text("Worker · ${backup.settings.workerUrl.ifEmpty { "—" }}")
+                    objects(backup.settings.profiles).forEach { Text(it.optString("url")) }
+                    Text("LAN · " + if (backup.network) backup.settings.endpoint else t.unchanged)
+                    Text(t.tr("Rules","Aturan") + " · " + if (backup.includeRules) objects(backup.settings.rules).size.toString() else t.unchanged)
+                    Text(t.tabHistory + " · " + backup.history.size)
+                    Text(t.tr("History will merge using the imported age and entry limits. Check trusted hosts and permissions.",
+                        "Riwayat digabung sesuai batas umur dan jumlah yang diimpor. Periksa host tepercaya dan izin."))
+                    Text("TTS · ${backup.settings.tts}   HTTPS · ${backup.settings.actions}")
+                    Text("Host · " + backup.settings.images.ifBlank { "—" })
                     Text(t.restoreHint)
                 }
             },
@@ -124,11 +144,14 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
                                     val changing = client != null &&
                                         client.options() != FirebaseConfig.current()?.options()
                                     if (ServerState.running.value || repo.settings.value.serverEnabled ||
-                                        (device != null && (changing || device.url != backup.settings.workerUrl))) {
+                                        (device != null && (changing || backup.firebase && device.url != backup.settings.workerUrl))) {
                                         return@synchronized false
                                     }
                                     if (changing) FirebaseConfig.applyClient(context, requireNotNull(client))
-                                    repo.update { backup.settings }
+                                    repo.update { backup.restore(it) }
+                                    val store = HistoryStore.get(context)
+                                    store.edit { (it + backup.history).distinctBy { row -> row.id } }
+                                    store.configure()
                                     true
                                 }
                             }

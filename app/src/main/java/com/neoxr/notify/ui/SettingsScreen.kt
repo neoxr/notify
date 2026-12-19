@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,13 +61,36 @@ private val presets = listOf(
 fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
     val context = LocalContext.current
     val t = LocalStrings.current
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val sections = linkedMapOf("general" to t.notificationPanel, "alerts" to t.tr("Rules & quiet hours","Aturan dan jam senyap"),
+        "speech" to "Text to Speech", "appearance" to t.appearance,
+        "security" to t.tr("Security & privacy","Keamanan dan privasi"),
+        "storage" to t.tr("History & storage","Riwayat dan penyimpanan"),
+        "tools" to t.tr("Developer tools","Alat pengembang"), "about" to t.about)
+    androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
+    androidx.compose.runtime.key(page) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Text(t.tabSettings, style = MaterialTheme.typography.headlineMedium) }
         item {
+            if (page.isEmpty()) Text(t.tabSettings, style = MaterialTheme.typography.headlineMedium)
+            else androidx.compose.material3.TextButton({ page = "" }) { Text("‹  " + t.tabSettings) }
+        }
+        if (page.isEmpty()) {
+            sections.forEach { (key,label) ->
+                item {
+                    androidx.compose.material3.Surface(onClick = { page = key }, shape = MaterialTheme.shapes.large) {
+                        Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label,Modifier.weight(1f),style = MaterialTheme.typography.titleMedium)
+                            Glyph(com.neoxr.notify.R.drawable.line_next,18)
+                        }
+                    }
+                }
+            }
+        }
+        if (page == "general") item {
         Panel(t.notificationPanel) {
             Text(
                 text = t.preset,
@@ -213,14 +237,14 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         }
         }
 
-        item {
+        if (page == "appearance") item {
         Panel(t.appearance) {
             Text(
                 text = t.theme,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
-            val themes = listOf("system" to t.themeSystem, "light" to t.themeLight, "dark" to t.themeDark)
+            val themes = listOf("system" to t.themeSystem, "light" to t.themeLight, "dark" to t.themeDark, "amoled" to "AMOLED")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -259,16 +283,23 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                     )
                 }
             }
+            Personalize(settings,repo)
             AccentPicker(settings.accent) { value -> repo.update { it.copy(accent = value) } }
         }
         }
 
-        item { AboutPanel() }
+        if (page == "about") item { AboutPanel() }
+        if (page == "alerts") item { AlertControls(settings,repo) }
+        if (page == "speech") item { VoiceControls(settings,repo) }
+        if (page == "security") item { SecurityControls(settings,repo) }
+        if (page == "storage") item { StorageControls(settings,repo) }
+        if (page == "tools") item { DeveloperTools(settings) }
+    }
     }
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     checked: Boolean,
     subtitle: String? = null,
@@ -371,6 +402,10 @@ internal fun NetworkSettings(settings: AppSettings, repo: SettingsRepository) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        OutlinedButton({
+            val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            repo.update { it.copy(token = bytes.joinToString("") { byte -> "%02x".format(byte) }) }
+        }) { Text(t.tr("Generate new token","Buat token baru")) }
         SwitchRow(
             title = t.autoStartOnBoot,
             subtitle = t.autoStartOnBootHint,

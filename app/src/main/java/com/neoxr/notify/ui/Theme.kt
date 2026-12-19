@@ -83,8 +83,8 @@ private val appType = typography(jakarta)
 private val systemType = typography(FontFamily.Default)
 
 @Composable
-fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, content: @Composable () -> Unit) {
-    val dark = mode == "dark" || (mode != "light" && isSystemInDarkTheme())
+fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, dynamic: Boolean, shape: String, content: @Composable () -> Unit) {
+    val dark = mode == "amoled" || mode == "dark" || (mode != "light" && isSystemInDarkTheme())
     val accent = resolveAccent(accentId)
     val view = LocalView.current
     SideEffect {
@@ -108,11 +108,16 @@ fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, content: @C
         surfaceVariant = line, onSurfaceVariant = subtle, surfaceContainer = paper,
         surfaceContainerHigh = paper, surfaceContainerHighest = line, surfaceContainerLow = paper,
         outline = line, outlineVariant = line, surfaceTint = Color.Transparent)
+    val material = if (dynamic && android.os.Build.VERSION.SDK_INT >= 31) {
+        if (dark) androidx.compose.material3.dynamicDarkColorScheme(view.context)
+        else androidx.compose.material3.dynamicLightColorScheme(view.context)
+    } else colors
+    val radius = when (shape) { "square" -> 4; "soft" -> 14; else -> 24 }
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = if (mode == "amoled") material.copy(background=Color.Black, surface=Color(0xff111111)) else material,
         shapes = Shapes(
             RoundedCornerShape(8.dp), RoundedCornerShape(14.dp), RoundedCornerShape(18.dp),
-            RoundedCornerShape(24.dp), RoundedCornerShape(32.dp)
+            RoundedCornerShape(radius.dp), RoundedCornerShape((radius+6).dp)
         ),
         typography = if (systemFont) systemType else appType,
         content = content

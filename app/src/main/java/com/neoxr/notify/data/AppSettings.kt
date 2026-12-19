@@ -28,6 +28,39 @@ data class AppSettings(
     val systemFont: Boolean = false,
     val themeMode: String = "system",
     val accent: String = "lime",
+    val retention: Int = 0,
+    val capacity: Int = 200,
+    val compact: Boolean = false,
+    val privateAlerts: Boolean = false,
+    val secure: Boolean = false,
+    val scale: Int = 100,
+    val shape: String = "round",
+    val dynamic: Boolean = false,
+    val grouping: Boolean = false,
+    val dedup: Boolean = false,
+    val quiet: Boolean = false,
+    val quietStart: Int = 22,
+    val quietEnd: Int = 7,
+    val pattern: String = "",
+    val rules: String = "[]",
+    val allowList: String = "",
+    val rate: Int = 0,
+    val images: String = "",
+    val actions: Boolean = false,
+    val scheduling: Boolean = false,
+    val receipts: Boolean = false,
+    val tts: Boolean = false,
+    val speechLang: String = "",
+    val voice: String = "",
+    val speed: Int = 100,
+    val pitch: Int = 100,
+    val volume: Int = 80,
+    val speakTitle: Boolean = true,
+    val speakBody: Boolean = true,
+    val headset: Boolean = false,
+    val profiles: String = "[]",
+    val clients: String = "[]",
+    val widgetPreview: Boolean = false,
     val language: String = "en"
 ) {
     val endpoint: String
@@ -56,6 +89,39 @@ data class AppSettings(
         put("themeMode", themeMode)
         put("accent", accent)
         put("language", language)
+        put("retention", retention)
+        put("capacity", capacity)
+        put("compact", compact)
+        put("privateAlerts", privateAlerts)
+        put("secure", secure)
+        put("scale", scale)
+        put("shape", shape)
+        put("dynamic", dynamic)
+        put("grouping", grouping)
+        put("dedup", dedup)
+        put("quiet", quiet)
+        put("quietStart", quietStart)
+        put("quietEnd", quietEnd)
+        put("pattern", pattern)
+        put("rules", rules)
+        put("allowList", allowList)
+        put("rate", rate)
+        put("images", images)
+        put("actions", actions)
+        put("scheduling", scheduling)
+        put("receipts", receipts)
+        put("tts", tts)
+        put("speechLang", speechLang)
+        put("voice", voice)
+        put("speed", speed)
+        put("pitch", pitch)
+        put("volume", volume)
+        put("speakTitle", speakTitle)
+        put("speakBody", speakBody)
+        put("headset", headset)
+        put("profiles", profiles)
+        put("clients", clients)
+        put("widgetPreview", widgetPreview)
         put("designVersion", 2)
     }.toString()
 
@@ -92,6 +158,39 @@ data class AppSettings(
                     systemFont = o.optBoolean("systemFont", false),
                     themeMode = o.optString("themeMode", d.themeMode),
                     accent = accent,
+                    retention = o.optInt("retention", d.retention),
+                    capacity = o.optInt("capacity", d.capacity),
+                    compact = o.optBoolean("compact", d.compact),
+                    privateAlerts = o.optBoolean("privateAlerts", d.privateAlerts),
+                    secure = o.optBoolean("secure", d.secure),
+                    scale = o.optInt("scale", d.scale),
+                    shape = o.optString("shape", d.shape),
+                    dynamic = o.optBoolean("dynamic", d.dynamic),
+                    grouping = o.optBoolean("grouping", d.grouping),
+                    dedup = o.optBoolean("dedup", d.dedup),
+                    quiet = o.optBoolean("quiet", d.quiet),
+                    quietStart = o.optInt("quietStart", d.quietStart),
+                    quietEnd = o.optInt("quietEnd", d.quietEnd),
+                    pattern = o.optString("pattern", d.pattern),
+                    rules = o.optString("rules", d.rules),
+                    allowList = o.optString("allowList", d.allowList),
+                    rate = o.optInt("rate", d.rate),
+                    images = o.optString("images", d.images),
+                    actions = o.optBoolean("actions", d.actions),
+                    scheduling = o.optBoolean("scheduling", d.scheduling),
+                    receipts = o.optBoolean("receipts", d.receipts),
+                    tts = o.optBoolean("tts", d.tts),
+                    speechLang = o.optString("speechLang", d.speechLang),
+                    voice = o.optString("voice", d.voice),
+                    speed = o.optInt("speed", d.speed),
+                    pitch = o.optInt("pitch", d.pitch),
+                    volume = o.optInt("volume", d.volume),
+                    speakTitle = o.optBoolean("speakTitle", d.speakTitle),
+                    speakBody = o.optBoolean("speakBody", d.speakBody),
+                    headset = o.optBoolean("headset", d.headset),
+                    profiles = o.optString("profiles", d.profiles),
+                    clients = o.optString("clients", d.clients),
+                    widgetPreview = o.optBoolean("widgetPreview", d.widgetPreview),
                     language = o.optString("language", d.language)
                 )
             }.getOrDefault(AppSettings())
@@ -114,6 +213,7 @@ class SettingsRepository private constructor(context: Context) {
         return settings
     }
 
+    @Synchronized
     fun update(transform: (AppSettings) -> AppSettings): AppSettings {
         val current = _settings.value
         val next = transform(current)

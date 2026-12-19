@@ -16,6 +16,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import com.neoxr.notify.R
 import com.neoxr.notify.data.AppSettings
 import com.neoxr.notify.data.HistoryItem
@@ -110,7 +111,8 @@ object NotificationHelper {
             settings.ledColor
         ).joinToString("|")
         val custom = if (settings.sound && settings.soundUri.isNotBlank()) "|" + settings.soundUri else ""
-        return WEBHOOK_CHANNEL_PREFIX + Integer.toHexString((fingerprint + custom).hashCode())
+        val extra = settings.pattern + if (settings.privateAlerts) "private" else ""
+        return WEBHOOK_CHANNEL_PREFIX + Integer.toHexString((fingerprint + custom + extra).hashCode())
     }
 
     fun syncChannel(context: Context, settings: AppSettings): String {
@@ -123,11 +125,13 @@ object NotificationHelper {
         val id = channelId(if (audio == null) settings.copy(soundUri = "") else settings)
         if (nm == null) return id
 
-        nm.notificationChannels
-            .filter { it.id.startsWith(WEBHOOK_CHANNEL_PREFIX) && it.id != id }
-            .forEach { nm.deleteNotificationChannel(it.id) }
-
         if (nm.getNotificationChannel(id) == null) {
+            val existing = nm.notificationChannels.filter { it.id.startsWith(WEBHOOK_CHANNEL_PREFIX) }
+            if (existing.size >= 64) {
+                val active = nm.activeNotifications.map { it.notification.channelId }.toSet()
+                existing.firstOrNull { it.id !in active }?.let { nm.deleteNotificationChannel(it.id) }
+                if (existing.all { it.id in active }) return existing.first().id
+            }
             val importance = when (settings.importance.coerceIn(2, 5)) {
                 2 -> NotificationManager.IMPORTANCE_LOW
                 3 -> NotificationManager.IMPORTANCE_DEFAULT
@@ -137,7 +141,7 @@ object NotificationHelper {
                 description = "Notifications for incoming webhook payloads"
                 enableVibration(settings.vibrate)
                 if (settings.vibrate) {
-                    vibrationPattern = longArrayOf(0, 200, 120, 200)
+                    vibrationPattern = vibration(settings.pattern) ?: longArrayOf(0, 200, 120, 200)
                 }
                 enableLights(true)
                 lightColor = parseColor(settings.ledColor)
@@ -150,7 +154,7 @@ object NotificationHelper {
                 } else {
                     setSound(null, null)
                 }
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = if (settings.privateAlerts) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(channel)
         }
@@ -159,14 +163,32 @@ object NotificationHelper {
 
     fun show(
         context: Context,
-        settings: AppSettings,
+        base: AppSettings,
         payload: String,
         source: String,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        device: String = "",
+        event: String = "",
+        scheduled: Boolean = false
     ): HistoryItem {
         val id = lastId.updateAndGet { maxOf(it + 1, timestamp * 1000) }
-        val title = Template.renderTitle(settings.titleTemplate, payload, source)
-        val message = Template.renderBody(settings.bodyTemplate, payload, source)
+        val data = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
+        val hour = java.time.LocalTime.now().hour
+        val settings = alertOptions(base, data, source, hour)
+        val title = Template.renderTitle(settings.titleTemplate, payload, source).take(512)
+        val message = Template.renderBody(settings.bodyTemplate, payload, source).take(5000)
+        val store = HistoryStore.get(context)
+        fun result(delivered: Boolean, error: String = "") =
+            HistoryItem(id, timestamp, title, message, payload.take(65536), source, error = error,
+                device = device, event = event, delivered = delivered)
+        if (base.dedup && !scheduled && store.items.value.any {
+                it.source == source && it.payload == payload && timestamp - it.timestamp in 0..60000 && it.error.isEmpty()
+            }) return result(false, "duplicate")
+        val due = dueTime(data)
+        if (!scheduled && base.scheduling && due != null && due > timestamp) {
+            ScheduledAlert.enqueue(context,due,payload,source,device,event)
+            return result(false,"scheduled")
+        }
         val channelId = syncChannel(context, settings)
 
         val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -177,14 +199,19 @@ object NotificationHelper {
         } else {
             true
         }
-        fun record(delivered: Boolean): HistoryItem =
-            HistoryItem(id, timestamp, title, message, payload, source, delivered)
-                .also { HistoryStore.get(context).add(it) }
-        if (!canNotify) return record(false)
+        fun record(delivered: Boolean): HistoryItem {
+            val item = result(delivered, if (delivered) "" else "blocked")
+            store.add(item)
+            if (base.receipts && event.isNotBlank()) com.neoxr.notify.push.Receipt.report(context,item,"received")
+            return item
+        }
+        val manager = NotificationManagerCompat.from(context)
+        if (!canNotify || !manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(channelId)?.importance == 0) return record(false)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             action = OPEN_HISTORY
-            data = Uri.parse("notify://history/$id")
+            this.data = Uri.parse("notify://history/$id")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val contentIntent = PendingIntent.getActivity(context, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
@@ -202,7 +229,7 @@ object NotificationHelper {
             else -> NotificationCompat.PRIORITY_MAX
         }
 
-        val notification = NotificationCompat.Builder(context, channelId)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(iconRes(settings.icon))
             .setContentTitle(title)
             .setContentText(message)
@@ -210,18 +237,47 @@ object NotificationHelper {
             .setColor(parseColor(settings.ledColor))
             .setPriority(priority)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(if (settings.privateAlerts) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
             .setContentIntent(contentIntent)
-            .build()
-
+        val key = data.optString("id").take(128)
+        val tag = if (key.isBlank()) id.toString() else {
+            val stable = device.ifBlank { source }
+            java.util.UUID.nameUUIDFromBytes("$stable:$key".toByteArray()).toString()
+        }
+        val group = data.optString("group").ifBlank { if (settings.grouping) source else "" }
+        if (group.isNotBlank()) builder.setGroup("notify:$device:" + group.take(128))
+        val progress = data.optJSONObject("progress")
+        if (progress != null) {
+            val max = progress.optInt("max",100).coerceAtLeast(1)
+            builder.setProgress(max,progress.optInt("current").coerceIn(0,max),progress.optBoolean("indeterminate"))
+                .setOnlyAlertOnce(true)
+        }
+        builder.setOngoing(data.optBoolean("persistent"))
+        val timeout = data.optLong("timeout").coerceIn(0,604800)
+        if (timeout > 0) builder.setTimeoutAfter(timeout * 1000)
+        if (settings.actions) data.optJSONArray("actions")?.let { list ->
+            for (index in 0 until minOf(3,list.length())) {
+                val action = list.optJSONObject(index) ?: continue
+                val intent = actionIntent(context,action,id,index) ?: continue
+                val label = action.optString("label").take(32)
+                if (label.isNotBlank()) builder.addAction(0,label,intent)
+            }
+        }
+        if (base.images.isNotBlank() && data.has("image")) {
+            downloadPicture(data.optString("image"),base.images)?.let {
+                builder.setStyle(NotificationCompat.BigPictureStyle().bigPicture(it).setSummaryText(message))
+            }
+        }
         val delivered = try {
-            NotificationManagerCompat.from(context).notify(id.toString(), 0, notification)
+            manager.notify(tag, 0, builder.build())
             true
-        } catch (_: SecurityException) {
-            false
+        } catch (_: SecurityException) { false }
+        if (delivered && !(base.quiet && quietAt(base.quietStart,base.quietEnd,hour)) &&
+            !(base.privateAlerts && context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked)) {
+            Speech.play(context,base,spoken(base,data,title,message))
         }
         return record(delivered)
     }

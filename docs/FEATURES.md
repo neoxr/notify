@@ -1,0 +1,73 @@
+# Notify 1.3
+
+[English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
+
+## English
+
+Update over 1.2.4 with **Settings → About → Check for updates**. Existing LAN and Firebase client settings are retained. If you registered a Worker on 1.2.4, the registration migrates when you add, pause or remove a connection. The phone uses one active Firebase project at a time. Connect up to 16 different Worker origins backed by the same project, each with a separate D1 database. Pause delivery locally with the switch. Disconnect all Workers before switching projects. Import another Android client to save profiles. Reconnect each Worker with its registration token after switching back.
+
+**Home → FCM** accepts a camera photo or image file of a QR code containing an HTTPS origin or JSON such as `{"url":"https://example.workers.dev","name":"Shop"}`. An optional `registration` field fills the private token. Keep codes containing a token private. Check the destination before connecting. The Android client file is still required. The diagnostics button synchronizes the current Firebase token with registered Workers. Successful synchronization confirms registration, not end-to-end message delivery.
+
+**Settings → History & storage** offers Never (default), 1, 3, 7, 14 or 30 days and a separate limit of 50, 100, 200 (default), 500 or 1,000 entries. Cleanup runs when opening the app, changing history and periodically through Android WorkManager. Pins take priority within the limit and still expire. The Home counts cover retained records. In History search by text, source or YYYY-MM-DD, filter, select multiple items, or swipe horizontally to reveal actions. Replay creates a new local alert immediately. JSON and CSV exports are unencrypted. Protect them as private data.
+
+**Backup** lets you include LAN credentials, Firebase and Worker profiles, rules and optionally history. History merges by entry ID and is subject to the imported limits. App settings are included. The maximum encrypted file size is 8 MiB. Disable history export if the backup exceeds this. The launcher icon, audio files, device IDs, messaging tokens, registration secrets and lock codes remain local. Import only trusted backups and verify the settings before confirming.
+
+**Settings → Security & privacy** supports no lock, PIN, password, a sequence of distinct pattern dots, device credentials and Android biometric prompts (Android 9+ with supported hardware). Device credentials are the fallback for biometrics. Verify the chosen device method during setup. Keep a separate backup before setting a code, as forgotten app codes cannot be recovered. The timer starts when the activity stops. Cold starts always require authentication when enabled. Locking also blocks screenshots. This is a UI lock, not encryption of the local database. Enable private notifications separately. Use the LAN IP list for exact addresses, separated by commas. A rate of 0 disables the per-connection minute limit. Rotating the LAN token requires changing your senders.
+
+**Settings → Appearance** controls system font, size, card shape, AMOLED black, Material You on Android 12+, launcher icon and widget preview. Add the widget from your launcher. It hides titles when app lock or private notifications are active.
+
+**Settings → Developer tools** validates a JSON object, previews the rendered title and body, sends a local test and generates examples in cURL, JavaScript, PHP, Python and Go. Replace YOUR_TOKEN with your own sender credential. Never put Firebase Admin keys on a phone.
+
+### Example
+
+```json
+{
+  "id": "order-42",
+  "title": "Order #42",
+  "message": "Packing",
+  "priority": "high",
+  "icon": "check",
+  "color": "#22C55E",
+  "sound": "default",
+  "vibrate": [0,200,100,200],
+  "group": "orders",
+  "progress": {"current":75,"max":100},
+  "persistent": false,
+  "timeout": 60,
+  "image": "https://example.org/order.png",
+  "actions": [
+    {"type":"url","label":"Details","value":"https://example.org/orders/42"},
+    {"type":"copy","label":"Copy","value":"order-42"}
+  ],
+  "tts": "Order forty two is being packed",
+  "receipt": true
+}
+```
+
+- The same sender and id replace the visible alert. History keeps each delivery. Priority accepts low, normal, high or max. Icons include bell, chat, check, alert, star and download. Use silent or default for sound, or omit it for the selected local audio. Vibration alternates pauses and pulses in milliseconds. Timeout is in seconds. Android controls grouping, sound, ongoing notification dismissal and channel settings.
+- In **Rules & quiet hours**, filters use case-insensitive source and payload substrings. First match wins. Quiet hours use the local clock, with equal start and end meaning all day. They mute sound, vibration and speech. Duplicate suppression compares identical payloads from the same source during the last 60 seconds in retained history.
+- Enable scheduling before sending a future `schedule` field such as `"2030-02-01T10:00:00Z"` (choose a time within the next 365 days), Unix seconds or milliseconds. Android schedules best-effort local delivery with WorkManager, up to 200 queued alerts of 64 KiB each. Battery restrictions may delay alerts. Keep total FCM data under 4 KB.
+- Enable action buttons and approve exact HTTPS image hosts in **Security & privacy**. Only trust your own endpoints. Images are fetched directly from the phone, up to 2 MiB, without redirects. Up to three buttons can open HTTPS links or copy text.
+- **Text to Speech** is off initially. Android's active speech engine supplies voices. Some voices use the network. Select an installed offline voice for private content. When enabled, ordinary messages follow the title and body switches. A string in tts replaces spoken content, and false skips speech. New speech replaces the previous utterance. Headset mode checks connected outputs at playback start. Background speech can depend on device restrictions.
+- To request delivery reports, deploy the updated [Worker](https://github.com/neoxr/notify/tree/worker/fcm), enable receipts under Security & privacy and include receipt true. GET /api/receipt/{device}/{event} with the sender bearer token, using the event from the webhook response. Received and opened are device-reported Unix milliseconds, or null. They do not prove a person read a message. Old Workers continue to support regular messages.
+
+## Bahasa Indonesia
+
+Pasang di atas v1.2.4 lewat **Pengaturan → Tentang → Cek pembaruan**. Di **Beranda → FCM**, gunakan hingga 16 alamat Worker berbeda dengan proyek Firebase yang sama dan D1 terpisah. Sakelar menjeda penerimaan lokal. Putuskan semua Worker sebelum berganti proyek Firebase. Impor klien Android lain untuk menyimpan profil. Saat berpindah kembali, hubungkan Worker dengan token pendaftaran. QR dapat berisi alamat HTTPS atau JSON `{"url":"https://example.workers.dev","name":"Toko"}`. Kolom opsional `registration` berisi token rahasia. Periksa domain sebelum menghubungkan. Sinkronisasi token menguji registrasi. Uji pengiriman dengan webhook sungguhan.
+
+Di **Riwayat dan penyimpanan**, pilih Tidak pernah (bawaan), 1, 3, 7, 14 atau 30 hari. Batas jumlah terpisah, yaitu 50, 100, 200 (bawaan), 500 atau 1.000 entri. Pembersihan berjalan saat aplikasi dibuka, riwayat berubah, dan berkala melalui WorkManager. Pin diprioritaskan tetapi tetap kedaluwarsa. Statistik memakai entri yang masih tersimpan. Cari judul, pesan, sumber atau tanggal YYYY-MM-DD. Geser kartu untuk melihat aksi atau pilih beberapa entri sekaligus. Pemutaran ulang mengirim notifikasi lokal langsung. Ekspor JSON dan CSV tidak terenkripsi.
+
+Di **Cadangan**, pilih LAN, profil Firebase dan Worker, aturan dan riwayat opsional. Pengaturan aplikasi selalu disertakan. Batas file 8 MiB. Riwayat digabung berdasarkan ID dan batas yang diimpor. Kode kunci, token perangkat, identitas perangkat, token pendaftaran, ikon peluncur dan audio lokal tidak ikut. Hanya impor berkas tepercaya.
+
+**Keamanan dan privasi** menyediakan tanpa kunci, PIN, sandi, pola titik yang diketuk berurutan, kredensial perangkat, atau biometrik pada Android 9+ yang mendukungnya. Kunci perangkat menjadi cadangan untuk biometrik. Simpan cadangan sebelum mengunci karena kode aplikasi tidak dapat dipulihkan. Timer dimulai saat aktivitas berhenti dan aplikasi yang baru dijalankan selalu meminta autentikasi jika kunci aktif. Kunci memblokir tangkapan layar dan melindungi antarmuka. Data lokal tidak dienkripsi oleh kunci ini. Aktifkan privasi layar kunci secara terpisah. Daftar IP LAN menggunakan alamat persis dipisahkan koma. Batas 0 berarti tanpa pembatasan. Perbarui token di pengirim setelah mengganti token LAN.
+
+**Tampilan** mengatur font, ukuran, sudut kartu, AMOLED, Material You (Android 12+), ikon peluncur dan pratinjau widget. Tambahkan widget dari layar utama. Judul disembunyikan saat kunci atau notifikasi privat aktif.
+
+Di **Alat pengembang**, tempel [contoh JSON](#example) untuk memvalidasi, memformat, melihat pratinjau dan mencoba notifikasi. Pilih contoh cURL, JavaScript, PHP, Python atau Go. Ganti YOUR_TOKEN dengan token pengirim. Jangan simpan kunci Admin SDK di HP.
+
+- ID yang sama dari sumber yang sama memperbarui notifikasi. Riwayat menyimpan setiap pengiriman. Gunakan priority low, normal, high atau max. Untuk sound pilih silent, default, atau hilangkan agar audio lokal dipakai. Durasi getaran dalam milidetik, timeout dalam detik. Android mengatur perilaku kanal, grup dan notifikasi persisten.
+- **Aturan dan jam senyap** memakai aturan pertama yang cocok dengan sumber dan isi. Jam mulai dan selesai yang sama berarti sepanjang hari. Mode senyap mematikan suara, getar dan TTS. Pencegahan duplikat memeriksa pesan identik dari sumber sama selama 60 detik.
+- Aktifkan penjadwalan lalu tambahkan schedule berupa waktu ISO 8601 UTC atau Unix detik/milidetik dalam 365 hari mendatang. WorkManager dapat menunda sesuai kondisi baterai. Maksimal 200 antrean lokal, masing-masing 64 KiB. Data FCM harus di bawah 4 KB.
+- Aktifkan tombol aksi dan daftar host gambar HTTPS tepercaya di **Keamanan dan privasi**. Gambar diunduh langsung dari HP, maksimal 2 MiB tanpa pengalihan. Maksimal tiga tombol HTTPS atau salin.
+- TTS awalnya mati. Pilih suara offline jika isi pesan bersifat pribadi. Nilai tts berupa teks menggantikan judul dan pesan, false melewati pembacaan. Suara baru menggantikan yang sebelumnya. Mode headset memeriksa perangkat terhubung saat pembacaan dimulai. Android dapat membatasi pembacaan di latar belakang.
+- Untuk laporan penerimaan, pasang [Worker terbaru](https://github.com/neoxr/notify/tree/worker/fcm), aktifkan laporan di aplikasi dan kirim receipt true. Gunakan event dari respons untuk GET /api/receipt/{device}/{event} dengan Bearer WEBHOOK_TOKEN. Nilai received dan opened berasal dari laporan HP dalam milidetik Unix atau null. Worker lama tetap dapat mengirim pesan biasa.

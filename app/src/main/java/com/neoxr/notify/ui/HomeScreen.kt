@@ -122,7 +122,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             val payload =
                 """{"title":"${t.testNotificationTitle}","message":"${t.testNotificationMessage}","source":"${t.testNotificationSource}"}"""
             val outcome = NotificationHelper.show(context, settings, payload, t.testNotificationSource)
-            if (!outcome.delivered) {
+            if (!outcome.delivered && outcome.error == "blocked") {
                 Toast.makeText(context, t.enableNotificationsToSee, Toast.LENGTH_SHORT).show()
             }
         }
@@ -135,7 +135,8 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val push by Push.device.collectAsStateWithLifecycle()
+        val devices by Push.devices.collectAsStateWithLifecycle()
+        val push = devices.firstOrNull { it.enabled }
         if (channel == null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(painterResource(R.drawable.ic_notify_bell), null,
@@ -336,6 +337,11 @@ private fun ActivityCard(history: List<HistoryItem>, open: (Long?) -> Unit) {
                 Glyph(R.drawable.line_next, 16, muted)
             }
             androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .14f))
+            if (latest != null) {
+                val success = history.count { it.delivered }
+                Text(t.tr("$success delivered · ${history.size-success} failed","${success} terkirim · ${history.size-success} gagal"),
+                    style = MaterialTheme.typography.labelMedium, color = muted)
+            }
             if (latest == null) {
                 Text(t.emptyActivity, style = MaterialTheme.typography.bodyMedium, color = muted)
             } else {

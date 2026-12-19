@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 
 class AppStrings(val language: String) {
     private val id = language == "id"
+    fun tr(en: String, indo: String) = if (id) indo else en
     private fun s(en: String, indo: String) = if (id) indo else en
 
     val appTitle = "Notify"
@@ -16,8 +17,8 @@ class AppStrings(val language: String) {
     val updateHint = s("Checking for updates automatically downloads a newer stable APK. Android asks before installing.",
         "Saat dicek, APK stabil yang lebih baru akan otomatis diunduh. Android meminta konfirmasi sebelum memasang.")
     val backup = s("Encrypted backup", "Cadangan terenkripsi")
-    val backupHint = s("Includes settings, LAN token, Firebase client and Worker URL. Excludes history, audio files and device credentials. Keep your password safe.",
-        "Termasuk pengaturan, token LAN, klien Firebase dan URL Worker. Riwayat, file audio dan kredensial perangkat tidak disalin. Simpan sandi dengan aman.")
+    val backupHint = s("Settings are included. Choose optional data below. Audio files, lock codes and device credentials stay on this device.",
+        "Pengaturan disertakan. Pilih data tambahan di bawah. File audio, kode kunci dan kredensial perangkat tetap di HP ini.")
     val exportConfig = s("Export configuration", "Ekspor konfigurasi")
     val importConfig = s("Import configuration", "Impor konfigurasi")
     val password = s("Password", "Kata sandi")

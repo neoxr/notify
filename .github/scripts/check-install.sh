@@ -237,12 +237,27 @@ PY
     sleep 2
     adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "$package/.ui.MainActivity"
     screen forgot "Forgot PIN?"
+    wait_for_credential() {
+      for attempt in {1..12}; do
+        sleep 1
+        if adb shell dumpsys activity activities | grep 'topResumedActivity=.*ConfirmDeviceCredential' >/dev/null; then
+          sleep 2
+          return 0
+        fi
+      done
+      return 1
+    }
     tap forgot "Forgot PIN?"
-    sleep 3
-    adb shell input keyevent KEYCODE_BACK
+    wait_for_credential
+    # Some Android versions close the numeric keyboard before dismissing the prompt.
+    for attempt in {1..3}; do
+      adb shell input keyevent KEYCODE_BACK
+      sleep 2
+      if adb shell dumpsys activity activities | grep 'topResumedActivity=.*com.neoxr.notify/' >/dev/null; then break; fi
+    done
     screen cancelled-recovery "Forgot PIN?"
     tap cancelled-recovery "Forgot PIN?"
-    sleep 3
+    wait_for_credential
     adb shell input keyevent KEYCODE_7 KEYCODE_2 KEYCODE_6 KEYCODE_3 KEYCODE_9 KEYCODE_5 KEYCODE_ENTER
     screen recovered "Current · Device credential"
     adb shell locksettings clear --old 726395

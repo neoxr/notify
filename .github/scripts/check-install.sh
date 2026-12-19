@@ -17,8 +17,8 @@ launch() {
 
 # Inspect the rendered Compose semantics so a splash screen or a crash cannot pass.
 screen() {
-  local name=$1 label=$2
-  for attempt in {1..8}; do
+  local name=$1 label=$2 attempts=${4:-8}
+  for ((attempt=1; attempt<=attempts; attempt++)); do
     sleep 1
     adb shell uiautomator dump /sdcard/notify.xml >/dev/null || continue
     adb exec-out cat /sdcard/notify.xml > "preview/$name.xml"
@@ -305,7 +305,7 @@ screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"
 screen tools "Payload Playground" scroll
 screen live "Live preview" scroll
-screen endpoint "Copy endpoint" scroll
+screen endpoint "Copy endpoint" scroll 16
 screen code "request.sh" scroll
 adb shell input keyevent 4
 screen menu-about "About" scroll

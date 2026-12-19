@@ -14,8 +14,8 @@ class AppStrings(val language: String) {
     val installPermission = s("Allow installs from Notify, then return here.", "Izinkan pemasangan dari Notify, lalu kembali ke sini.")
     val installFailed = s("Cannot open the Android installer.", "Pemasang Android tidak dapat dibuka.")
     val invalidApk = s("Download or APK verification failed. Try again.", "Unduhan atau verifikasi APK gagal. Coba lagi.")
-    val updateHint = s("Checking for updates automatically downloads a newer stable APK. Android asks before installing.",
-        "Saat dicek, APK stabil yang lebih baru akan otomatis diunduh. Android meminta konfirmasi sebelum memasang.")
+    val updateHint = s("Check GitHub for a stable release and choose when to download it.",
+        "Periksa rilis stabil di GitHub dan pilih kapan ingin mengunduhnya.")
     val backup = s("Encrypted backup", "Cadangan terenkripsi")
     val backupHint = s("Settings are included. Choose optional data below. Audio files, lock codes and device credentials stay on this device.",
         "Pengaturan disertakan. Pilih data tambahan di bawah. File audio, kode kunci dan kredensial perangkat tetap di HP ini.")
@@ -122,7 +122,7 @@ class AppStrings(val language: String) {
     val importFailed = s("Cannot import this file. Download google-services.json for com.neoxr.notify from Firebase.",
         "File tidak dapat diimpor. Unduh google-services.json untuk com.neoxr.notify dari Firebase.")
     val checkUpdate = s("Check for updates", "Cek pembaruan")
-    val updateCurrent = s("You have the latest version.", "Versi Anda sudah terbaru.")
+    val updateCurrent = s("You have the latest version.", "Notify sudah menggunakan versi terbaru.")
     val updateMissing = s("No stable release found.", "Belum ada rilis stabil.")
     val updateFailed = s("Could not check GitHub. Try again later.", "Gagal memeriksa GitHub. Coba lagi nanti.")
     val updateMismatch = s("This release uses a different signing key. It cannot update this installation.",

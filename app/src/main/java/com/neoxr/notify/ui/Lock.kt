@@ -363,7 +363,7 @@ internal fun LockControls(setup: Boolean) {
         else -> true
     }
     val nextPattern = setup && kind == "pattern" && !repeating
-    val verifyingPassword = busy && !setup && kind == "password"
+    val buttonBusy = busy && (setup || kind == "password")
     if (setup || !secret || kind == "password") Button({
         when {
             nextPattern -> repeating = true
@@ -380,7 +380,7 @@ internal fun LockControls(setup: Boolean) {
             else -> verify(first)
         }
     },Modifier.fillMaxWidth(),enabled = !busy && valid && (!setup || !secret || nextPattern || first == confirm)) {
-        if (verifyingPassword) {
+        if (buttonBusy) {
             CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurface, strokeWidth = 2.dp)
         } else Text(when {
             nextPattern -> t.tr("Continue","Lanjut")
@@ -389,7 +389,7 @@ internal fun LockControls(setup: Boolean) {
             else -> t.tr("Save lock","Simpan kunci")
         })
     }
-    if (busy && !verifyingPassword) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (busy && !buttonBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (!setup && secret) {
         val forgot = when (kind) {
             "pin" -> t.tr("Forgot PIN?","Lupa PIN?")

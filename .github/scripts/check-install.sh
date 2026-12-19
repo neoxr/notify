@@ -302,13 +302,14 @@ screen menu-stats "Statistics" scroll
 tap menu-stats Statistics
 screen chart "Notification activity"
 screen periods "Monthly"
+screen reset-statistics "Reset statistics" scroll
 adb shell input keyevent 4
 screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"
 screen tools "Payload Playground" scroll
 screen live "Live preview" scroll
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -eq 26 ]]; then
-  screen endpoint 'text="POST"' scroll 24
+  screen endpoint 'text="http://' scroll 24
 else
   screen endpoint "Copy endpoint" scroll 24
 fi
@@ -346,4 +347,40 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 33 ]]; then
     echo "Permission card still visible after grant"
     exit 1
   fi
+fi
+# Exercise the shared endpoint row with a long, synthetic URL on the debug emulator.
+if [[ "$1" == *debug.apk && $(adb shell getprop ro.build.version.sdk | tr -d '\r') -eq 35 ]]; then
+  adb shell am force-stop "$package"
+  adb shell run-as "$package" mkdir -p shared_prefs
+  adb shell -T "run-as $package sh -c 'cat > shared_prefs/notify_settings.xml'" <<'XML'
+<map><string name="settings_v1">{"publicUrl":"https://notify.example.org/api/webhook/00000000-0000-4000-8000-000000000000"}</string></map>
+XML
+  launch
+  screen long-home "Receive notifications"
+  tap long-home Network
+  screen long-url "notify.example.org" scroll
+  python3 - <<'PY'
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+
+def bounds(n):
+    return list(map(int, re.findall(r'\d+', n.get('bounds'))))
+
+def locate(root):
+    nodes = list(root.iter('node'))
+    url = next(n for n in nodes if 'notify.example.org' in n.get('text', ''))
+    left, top, right, bottom = bounds(url)
+    y = (top + bottom) // 2
+    copy = next(n for n in nodes if n.get('text') == 'Copy' and bounds(n)[1] <= y <= bounds(n)[3])
+    assert bounds(copy)[0] >= right
+    return left, right, y, bounds(copy)
+
+left, right, y, button = locate(ET.parse('preview/long-url.xml'))
+subprocess.run(['adb','shell','input','swipe',str(right-12),str(y),str(left+12),str(y),'500'],check=True)
+subprocess.run(['adb','shell','uiautomator','dump','/sdcard/notify.xml'],check=True)
+after = ET.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/notify.xml']))
+assert locate(after)[3] == button
+PY
+  adb exec-out screencap -p > preview/long-scrolled.png
 fi

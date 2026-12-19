@@ -54,7 +54,7 @@ import java.time.LocalDate
             }
             Text(t.tr("Local counts since v1.4. No message bodies.","Hitungan lokal mulai v1.4 tanpa isi pesan."),style=MaterialTheme.typography.bodySmall)
             var confirm by remember { mutableStateOf(false) }
-            TextButton({confirm=true}) { Text(t.tr("Reset statistics","Reset statistik")) }
+            Button({confirm=true}) { Text(t.tr("Reset statistics","Reset statistik")) }
             if (confirm) FeedbackSheet(t.tr("Reset statistics?","Reset statistik?"),{confirm=false},{ Metrics.clear(c); confirm=false })
         }
     }

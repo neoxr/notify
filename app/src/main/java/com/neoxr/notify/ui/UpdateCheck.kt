@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -153,25 +155,45 @@ internal val LocalUpdates = staticCompositionLocalOf<UpdateModel> { error("Missi
 internal class UpdateModel(app: Application) : AndroidViewModel(app) {
     private val context get() = getApplication<Application>()
     val apk get() = File(context.cacheDir, "updates/Notify.apk")
-    var busy by mutableStateOf(false)
+    var checking by mutableStateOf(false)
+        private set
+    var downloading by mutableStateOf(false)
+        private set
+    val busy get() = checking || downloading
+    var result by mutableStateOf<Release?>(null)
+        private set
+
+    fun dismiss() { result = null }
     var progress by mutableStateOf(0f)
     var status by mutableStateOf("")
     var ready by mutableStateOf<Release?>(null)
     var install by mutableStateOf(false)
 
     fun checkUpdate(t: AppStrings) {
-        if (busy) return
-        busy = true
+        if (busy || result != null) return
+        checking = true
         status = ""
         ready = null
         progress = 0f
         viewModelScope.launch {
             try {
-                val release = withContext(Dispatchers.IO) { latestRelease() }
-                if (release == null || !newerVersion(release.version, BuildConfig.VERSION_NAME)) {
-                    status = if (release == null) t.updateMissing else t.updateCurrent
-                    return@launch
-                }
+                result = withContext(Dispatchers.IO) { latestRelease() }
+                if (result == null) status = t.updateMissing
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = t.updateFailed
+            } finally { checking = false }
+        }
+    }
+
+    fun confirmDownload(t: AppStrings) {
+        val release = result ?: return
+        if (busy || !newerVersion(release.version, BuildConfig.VERSION_NAME)) return
+        result = null
+        downloading = true
+        viewModelScope.launch {
+            try {
                 status = "${t.downloading} · v${release.version}"
                 withContext(Dispatchers.IO) {
                     val dir = requireNotNull(apk.parentFile)
@@ -188,9 +210,11 @@ internal class UpdateModel(app: Application) : AndroidViewModel(app) {
                 ready = release
                 status = ""
                 install = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
-                status = if (status.isEmpty()) t.updateFailed else t.invalidApk
-            } finally { busy = false }
+                status = t.invalidApk
+            } finally { downloading = false }
         }
     }
 }
@@ -234,9 +258,31 @@ internal fun UpdateCheck() {
     val model = LocalUpdates.current
     Text(t.updateHint, style = MaterialTheme.typography.bodySmall)
     OutlinedButton({ model.checkUpdate(t) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-        Text(t.checkUpdate)
+        if (model.checking) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurface, strokeWidth = 2.dp)
+        } else Text(t.checkUpdate)
     }
-    if (model.busy) {
+    model.result?.let { release ->
+        val current = BuildConfig.VERSION_NAME
+        val available = newerVersion(release.version, current)
+        AlertDialog(
+            onDismissRequest = model::dismiss,
+            title = { Text(if (available) t.tr("Update available", "Pembaruan tersedia") else t.updateCurrent) },
+            text = {
+                Text(if (available) t.tr("Notify v${release.version} is available. Installed version: v$current.",
+                    "Notify v${release.version} tersedia. Versi terpasang: v$current.")
+                    else "Notify v$current")
+            },
+            confirmButton = {
+                if (available) Button({ model.confirmDownload(t) }) { Text(t.tr("Download", "Unduh")) }
+                else Button(model::dismiss) { Text(t.tr("OK", "Oke")) }
+            },
+            dismissButton = {
+                if (available) TextButton(model::dismiss) { Text(t.tr("Later", "Nanti saja")) }
+            }
+        )
+    }
+    if (model.downloading) {
         if (model.progress > 0f) LinearProgressIndicator({ model.progress }, Modifier.fillMaxWidth())
         else LinearProgressIndicator(Modifier.fillMaxWidth())
     }

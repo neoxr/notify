@@ -95,8 +95,7 @@ internal fun PushPanel() {
     list.forEach { d -> key(d.id) {
         Panel("${d.icon} ${d.name}") {
             Toggle(t.connected,d.enabled) { run(d.name) { Push.toggle(c,d) } }
-            Text(d.webhook,style = MaterialTheme.typography.bodySmall)
-            TextButton({ copyText(c,"Webhook",d.webhook) }) { Text(t.copy) }
+            EndpointRow(d.webhook)
             OutlinedButton({ run("FCM") { Push.refresh(d) } },Modifier.fillMaxWidth()) {
                 Text(t.tr("Test & refresh token","Uji dan perbarui token"))
             }

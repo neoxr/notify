@@ -19,7 +19,7 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 
 [Download the latest stable APK](https://github.com/neoxr/notify/releases/latest). Each user can use a separate Firebase project and Cloudflare Worker with this one APK. Register `com.neoxr.notify` in Firebase, download the **Android client** file, then open **Home → FCM → Import google-services.json**. Enter your Worker URL and registration token. Keep the Admin SDK private key on Cloudflare only.
 
-Open **Settings → About → Check for updates** to check GitHub on demand. Notify downloads a newer stable APK automatically, checks the package, version and signing certificate, then opens the Android installer. If prompted, allow installs from Notify and confirm the update. You can retry with **Install update**. Android keeps your settings, history and registration when the package and signing key match.
+Open **Settings → About → Check for updates** to check GitHub on demand. Choose **Download** to get the new stable APK or **Later** to dismiss the prompt. Notify checks the package, version and signing certificate, then opens the Android installer. If prompted, allow installs from Notify and confirm the update. You can retry with **Install update**. Android keeps your settings, history and registration when the package and signing key match.
 
 ### Optional build for fork maintainers
 
@@ -76,7 +76,7 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 
 [Unduh APK stabil terbaru](https://github.com/neoxr/notify/releases/latest). Satu APK bisa dipakai dengan proyek Firebase dan Worker Cloudflare milik masing-masing pengguna. Daftarkan `com.neoxr.notify` di Firebase, unduh file **klien Android**, lalu buka **Beranda → FCM → Impor google-services.json**. Masukkan URL Worker dan token pendaftaran. Kunci privat Admin SDK hanya untuk Cloudflare.
 
-Buka **Pengaturan → Tentang → Cek pembaruan** untuk memeriksa GitHub saat diperlukan. Notify otomatis mengunduh APK stabil yang lebih baru, memeriksa paket, versi dan sertifikat, lalu membuka pemasang Android. Jika diminta, izinkan pemasangan dari Notify dan konfirmasi pembaruan. Untuk mencoba lagi, ketuk **Pasang pembaruan**. Android mempertahankan pengaturan, riwayat dan pendaftaran jika nama paket dan kunci signing cocok.
+Buka **Pengaturan → Tentang → Cek pembaruan** untuk memeriksa GitHub saat diperlukan. Pilih **Unduh** untuk mendapatkan APK stabil baru atau **Nanti saja** untuk menutup dialog. Notify memeriksa paket, versi dan sertifikat, lalu membuka pemasang Android. Jika diminta, izinkan pemasangan dari Notify dan konfirmasi pembaruan. Untuk mencoba lagi, ketuk **Pasang pembaruan**. Android mempertahankan pengaturan, riwayat dan pendaftaran jika nama paket dan kunci signing cocok.
 
 ### Build opsional untuk pengelola fork
 

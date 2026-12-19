@@ -339,7 +339,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
 }
 
 @Composable
-private fun EndpointRow(url: String) {
+internal fun EndpointRow(url: String) {
     val context = LocalContext.current
     val t = LocalStrings.current
     Surface(
@@ -353,14 +353,20 @@ private fun EndpointRow(url: String) {
                 .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = url,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f)
-            )
+            androidx.compose.runtime.key(url) {
+                Text(
+                    text = url,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
+                )
+            }
             TextButton(onClick = { copyText(context, t.endpoint, url) }) {
-                Text(t.copy)
+                Icon(painterResource(R.drawable.line_copy), t.tr("Copy endpoint", "Salin alamat tujuan"),
+                    Modifier.size(18.dp))
+                Text(t.copy, Modifier.padding(start = 6.dp))
             }
         }
     }

@@ -161,16 +161,16 @@ For more options, see the [full setup guide](../SETUP.md#english) and [Notify fe
 
 [English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
 
-Pasang APK resmi, hubungkan Firebase milik Anda, lalu kirim notifikasi lewat internet. HP bisa memakai data seluler meskipun pengirim memakai Wi-Fi. Server lokal di Notify boleh tetap mati.
+Pasang APK resmi, hubungkan proyek Firebase sendiri, lalu kirim notifikasi lewat internet. HP bisa memakai data seluler meskipun pengirim memakai Wi-Fi. Server lokal di Notify boleh tetap mati.
 
-Siapkan HP Android 8 atau lebih baru dengan Google Play services, browser, akun GitHub dan akun Google. Untuk langkah di dashboard, layar laptop lebih nyaman. Anda tidak perlu membangun APK atau memasang Git, Node.js maupun Android Studio.
+Siapkan HP Android 8 atau lebih baru dengan Google Play services, browser, akun GitHub dan akun Google. Untuk langkah di dashboard, layar laptop lebih nyaman. Tidak perlu membangun APK atau memasang Git, Node.js maupun Android Studio.
 
 [Instal APK](#1-instal-notify) · [D1](#2-buat-database-d1) · [Skema](#3-impor-schemasql) · [Kode Worker](#4-salin-branch-workerfcm) · [Deploy](#5-buat-worker-di-cloudflare) · [Firebase](#6-siapkan-firebase) · [Secret](#7-simpan-tiga-secret) · [Hubungkan HP](#8-daftarkan-hp) · [Tes](#9-kirim-notifikasi-pertama) · [Kendala](#jika-belum-berhasil)
 
 ### 1. Instal Notify
 
 1. Buka [rilis terbaru Notify](https://github.com/neoxr/notify/releases/latest) di HP. Di **Assets**, pilih berkas bernama `Notify-v…apk`. Lewati arsip **Source code**.
-2. Buka APK dan pilih **Instal**. Jika Android meminta izin memasang aplikasi dari browser, izinkan sementara. Anda bisa mencabutnya lagi sesudah instalasi.
+2. Buka APK dan pilih **Instal**. Jika Android meminta izin memasang aplikasi dari browser, izinkan sementara. Cabut kembali izin tersebut setelah instalasi selesai.
 3. Buka Notify, izinkan notifikasi, lalu ketuk **Home → Send test notification**. Pastikan pesan muncul di panel notifikasi Android dan tab **History**.
 
 Tes ini hanya memeriksa notifikasi lokal. Pengiriman lewat internet diuji di langkah 9.
@@ -178,7 +178,7 @@ Tes ini hanya memeriksa notifikasi lokal. Pengiriman lewat internet diuji di lan
 ### 2. Buat database D1
 
 1. [Daftar di Cloudflare](https://dash.cloudflare.com/sign-up), verifikasi email, lalu masuk ke [dashboard](https://dash.cloudflare.com/). Pilih akun yang akan dipakai untuk database dan Worker.
-2. Buka **Storage & databases → D1 SQL Database**. Anda juga bisa mencari **D1** di dashboard. D1 menggunakan SQLite.
+2. Buka **Storage & databases → D1 SQL Database**. Jika menu sulit ditemukan, cari **D1** di dashboard. D1 menggunakan SQLite.
 3. Pilih **Create database**, beri nama `notify-push`, biarkan lokasi otomatis, lalu pilih **Create**.
 4. Buka database tersebut. Salin **Database ID** dari halaman ringkasan. Simpan bersama nama database. ID ini berbentuk UUID dan berbeda dari **Account ID**.
 
@@ -203,7 +203,7 @@ Cara ini menyalin kode Worker ke repositori privat lewat browser. Salinan ini ti
 1. Buka [branch worker/fcm](https://github.com/neoxr/notify/tree/worker/fcm). Pastikan pemilih branch menampilkan **worker/fcm**, lalu pilih **Code → Download ZIP**. [Unduh ZIP branch Worker langsung](https://github.com/neoxr/notify/archive/refs/heads/worker/fcm.zip).
 2. Ekstrak ZIP. Buka [New repository](https://github.com/new) di GitHub, beri nama `notify-push`, pilih **Private**, centang **Add a README**, lalu klik **Create repository**.
 3. Di repositori baru, pilih **Add file → Upload files**. Unggah hanya `index.mjs`, `wrangler.toml` dan `schema.sql` dari dalam folder hasil ekstraksi. Klik **Commit changes**. Ketiga berkas harus sejajar dengan README di halaman utama repositori.
-4. Buka `wrangler.toml` di repositori Anda, lalu klik ikon pensil. Isi dua kolom kosong di bagian `[[d1_databases]]`. Ganti teks `GANTI_DENGAN_DATABASE_ID` di bawah dengan UUID dari langkah 2. Pertahankan tanda kutip.
+4. Buka `wrangler.toml` di repositori privat tadi, lalu klik ikon pensil. Isi dua kolom kosong di bagian `[[d1_databases]]`. Ganti teks `GANTI_DENGAN_DATABASE_ID` di bawah dengan UUID dari langkah 2. Pertahankan tanda kutip.
 
 ```toml
 name = "notify-push"
@@ -217,13 +217,13 @@ database_name = "notify-push"
 database_id = "GANTI_DENGAN_DATABASE_ID"
 ```
 
-5. Klik **Commit changes** dan simpan ke branch utama salinan Anda, biasanya `main`.
+5. Klik **Commit changes** dan simpan ke branch utama repositori privat, biasanya `main`.
 
 | Kolom | Nilai yang dipakai |
 | --- | --- |
-| `name` | Nama Worker di Cloudflare. Jika sudah dipakai di akun Anda, pilih nama baru untuk menghindari penimpaan. |
+| `name` | Nama Worker di Cloudflare. Jika nama tersebut sudah dipakai, pilih nama baru untuk menghindari penimpaan. |
 | `database_name` | Nama database D1 persis seperti di langkah 2. |
-| `database_id` | Database ID dari D1 milik Anda. |
+| `database_id` | Database ID dari langkah 2. |
 | `binding` | Tetap `DB` dengan huruf kapital karena kode mengakses `env.DB`. |
 
 > Jangan unggah file Firebase, kunci privat, atau token ke GitHub. Simpan hanya konfigurasi Worker dan kode di repositori.
@@ -231,9 +231,9 @@ database_id = "GANTI_DENGAN_DATABASE_ID"
 ### 5. Buat Worker di Cloudflare
 
 1. Di akun Cloudflare yang sama, buka **Workers & Pages → Create application → Workers**. Pilih **Import a repository** atau **Connect to Git**. Jika diminta membuat subdomain `workers.dev`, pilih nama yang tersedia.
-2. Hubungkan GitHub. Berikan akses hanya ke repositori privat yang Anda buat, lalu pilih repositori tersebut.
+2. Hubungkan GitHub. Berikan akses hanya ke repositori privat yang baru dibuat, lalu pilih repositori tersebut.
 3. Samakan **Project name** dengan `name` di `wrangler.toml`. Pilih branch yang memuat tiga berkas tadi, biasanya `main`. Gunakan folder utama repositori sebagai **Root directory**. Biarkan **Build command** kosong dan pertahankan **Deploy command** bawaan Workers, yaitu `npx wrangler deploy`. Cloudflare menjalankannya otomatis.
-4. Klik **Save and deploy**. Setelah berhasil, buka Worker → **Bindings**. Pastikan binding D1 bernama `DB` menunjuk ke database Anda.
+4. Klik **Save and deploy**. Setelah berhasil, buka Worker → **Bindings**. Pastikan binding D1 bernama `DB` menunjuk ke database dari langkah 2.
 5. Salin URL produksi dari **Settings → Domains & Routes**, misalnya `https://notify-push.contoh.workers.dev`. Buka URL tersebut dengan tambahan `/health` di browser.
 
 Berikut respons yang diharapkan.
@@ -248,7 +248,7 @@ Respons ini memastikan Worker bisa diakses. Pemeriksaan D1 dan Firebase dilakuka
 
 1. Buka [Firebase Console](https://console.firebase.google.com/) → **Create a project**. Beri nama proyek dan ikuti petunjuk. Google Analytics boleh dinonaktifkan.
 2. Di **Project overview**, klik ikon Android atau **Add app → Android**. Masukkan **Android package name** persis `com.neoxr.notify`. Nama panggilan bebas. SHA-1 boleh dikosongkan untuk setup FCM ini. Klik **Register app**.
-3. Klik **Download google-services.json**. Simpan file ini di HP. Anda bisa mengunduhnya lagi lewat **Project settings → General → Your apps**. Karena APK resmi sudah berisi SDK, lanjutkan melewati petunjuk Gradle sampai **Continue to console**.
+3. Klik **Download google-services.json**. Simpan file ini di HP. File ini bisa diunduh lagi lewat **Project settings → General → Your apps**. Karena APK resmi sudah berisi SDK, lanjutkan melewati petunjuk Gradle sampai **Continue to console**.
 4. Buka ikon roda gigi → **Project settings → Cloud Messaging**. Pastikan **Firebase Cloud Messaging API (V1)** berstatus **Enabled**. Jika belum, buka **Manage API in Google Cloud Console**, periksa nama proyek, lalu klik **Enable**.
 5. Di proyek yang sama, buka **Project settings → Service accounts → Firebase Admin SDK**. Pilihan Node.js, Java, Python atau Go hanya mengubah contoh kode. Klik **Generate new private key → Generate key**. Simpan file JSON privat di perangkat tepercaya.
 
@@ -261,8 +261,8 @@ Respons ini memastikan Worker bisa diakses. Pemeriksaan D1 dan Firebase dilakuka
 
 ### 7. Simpan tiga secret
 
-1. Gunakan generator di pengelola kata sandi untuk membuat **dua nilai acak berbeda**, misalnya masing-masing 48 huruf dan angka tanpa spasi. Simpan sebagai `REGISTER_TOKEN` dan `WEBHOOK_TOKEN`. Anda membuat keduanya sendiri.
-2. Buka Cloudflare → **Workers & Pages → Worker Anda → Settings → Variables and Secrets → Add**. Pilih tipe **Secret** untuk setiap baris di bawah. Gunakan lingkungan produksi.
+1. Gunakan generator di pengelola kata sandi untuk membuat **dua nilai acak berbeda**, misalnya masing-masing 48 huruf dan angka tanpa spasi. Simpan sebagai `REGISTER_TOKEN` dan `WEBHOOK_TOKEN`.
+2. Buka Cloudflare → **Workers & Pages → nama Worker → Settings → Variables and Secrets → Add**. Pilih tipe **Secret** untuk setiap baris di bawah. Gunakan lingkungan produksi.
 
 | Nama persis | Isi kolom Value |
 | --- | --- |
@@ -275,9 +275,9 @@ Respons ini memastikan Worker bisa diakses. Pemeriksaan D1 dan Firebase dilakuka
 ### 8. Daftarkan HP
 
 1. Buka **Notify → Home → FCM → Import google-services.json**. Pilih file Android dari langkah 6 dan periksa ID proyek yang tampil.
-2. Pada **Add Worker**, isi **Name** dan pilih satu emoji. Isi **Worker URL** dengan alamat dasar HTTPS milik Anda, misalnya `https://notify-push.contoh.workers.dev`. Hapus `/health` atau path lain.
-3. Periksa domain, lalu isi **Registration token** dengan nilai `REGISTER_TOKEN` tanpa awalan `Bearer`. Jika Anda mengubah URL, isikan kembali token.
-4. Ketuk **Register device**. Pada kartu perangkat, ketuk **Copy** untuk menyalin URL lengkap yang berakhir dengan `/api/webhook/{id}`. Simpan URL ini untuk pengirim. Jika Anda mengulang kueri langkah 3, jumlah perangkat sekarang seharusnya bertambah.
+2. Pada **Add Worker**, isi **Name** dan pilih satu emoji. Isi **Worker URL** dengan alamat HTTPS utama Worker, misalnya `https://notify-push.contoh.workers.dev`. Hapus `/health` atau path lain.
+3. Periksa domain, lalu isi **Registration token** dengan nilai `REGISTER_TOKEN` tanpa awalan `Bearer`. Jika URL berubah, isikan kembali token.
+4. Ketuk **Register device**. Pada kartu perangkat, ketuk **Copy** untuk menyalin URL lengkap yang berakhir dengan `/api/webhook/{id}`. Simpan URL ini untuk pengirim. Ulangi kueri pada langkah 3 untuk memastikan jumlah perangkat bertambah.
 
 ### 9. Kirim notifikasi pertama
 

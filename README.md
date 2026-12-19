@@ -86,7 +86,7 @@ Fork proyek ini, aktifkan GitHub Actions dan clone **fork sendiri**. Tambahkan `
 bash publish.sh
 ```
 
-Skrip menyiapkan kunci permanen dan melakukan push file klien Android. File itu dapat dibaca publik jika fork Anda publik. Cadangkan berkas signing secara privat di luar Git. Push berikutnya ke branch default menghasilkan APK yang bisa dipasang menimpa rilis stabil sebelumnya. Lihat [persyaratan dan pemulihan](SETUP.md#rilis-otomatis-lewat-github-actions).
+Skrip menyiapkan kunci permanen dan melakukan push file klien Android. Jika fork bersifat publik, siapa pun bisa membaca file tersebut. Cadangkan berkas signing secara privat di luar Git. Push berikutnya ke branch default menghasilkan APK yang bisa dipasang menimpa rilis stabil sebelumnya. Lihat [persyaratan dan pemulihan](SETUP.md#rilis-otomatis-lewat-github-actions).
 
 ### Coba langsung
 
@@ -96,7 +96,7 @@ Siapkan JDK 17, Android SDK 35 dan ponsel dengan USB debugging. Jalankan perinta
 ./gradlew :app:installDebug
 ```
 
-Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwayat**. Untuk menerima webhook, buka **Jaringan**, isi token, nyalakan server dan salin contoh cURL. Contoh ini bisa memuat token Anda. Bagikan hanya kepada pengirim tepercaya.
+Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwayat**. Untuk menerima webhook, buka **Jaringan**, isi token, nyalakan server dan salin contoh cURL. Contoh ini bisa memuat token rahasia. Bagikan hanya kepada pengirim tepercaya.
 
 ### Sesuaikan notifikasi
 
@@ -116,7 +116,7 @@ AES-256-GCM melindungi pengaturan, token LAN, konfigurasi klien Firebase dan URL
 
 ### Pengembangan
 
-Jalankan `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions menguji instalasi di Android 8 dan 13. Aktifkan Actions di fork Anda lalu push file klien Android ke branch default. CI menerbitkan **prerelease** dengan kunci sementara atau **rilis stabil** dengan kunci permanen terverifikasi. Lihat [panduan rilis](SETUP.md#bahasa-indonesia).
+Jalankan `./gradlew testDebugUnitTest lintDebug assembleDebug`. GitHub Actions menguji instalasi di Android 8 dan 13. Aktifkan Actions di repositori hasil fork, lalu push file klien Android ke branch default. CI menerbitkan **prerelease** dengan kunci sementara atau **rilis stabil** dengan kunci permanen terverifikasi. Lihat [panduan rilis](SETUP.md#bahasa-indonesia).
 
 ---
 

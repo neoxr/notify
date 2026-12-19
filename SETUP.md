@@ -195,7 +195,7 @@ Jika berhasil, responsnya HTTP 200 dan pesan masuk ke **Riwayat**. Jika koneksi 
 
 1. Buat proyek di [Firebase Console](https://console.firebase.google.com/). Di **Project settings → General**, tambahkan aplikasi Android dengan nama paket `com.neoxr.notify`. Jika nama paket sebelumnya berbeda, tambahkan aplikasi Android baru di proyek Firebase yang sama. Unduh `google-services.json` ke ponsel.
 2. Di **Project settings → Cloud Messaging**, aktifkan **Firebase Cloud Messaging API (V1)**. Buka **Service accounts → Firebase Admin SDK → Generate new private key**. Pilihan bahasa SDK bebas. Simpan JSON privat terpisah di komputer tepercaya di luar Git. Akun layanan harus memiliki izin mengirim pesan FCM.
-3. Buka **Beranda → FCM → Impor google-services.json**. Pilih file klien Android. Pastikan ID proyek yang muncul sama dengan proyek Firebase untuk Worker Anda. Aplikasi hanya menyimpan empat nilai konfigurasi klien di ruang privat aplikasi. Jangan impor kunci Admin SDK. Untuk berpindah proyek, putuskan pendaftaran perangkat dahulu lalu pilih **Ganti proyek Firebase**.
+3. Buka **Beranda → FCM → Impor google-services.json**. Pilih file klien Android. Pastikan ID proyek yang muncul sama dengan proyek Firebase untuk Worker yang digunakan. Aplikasi hanya menyimpan empat nilai konfigurasi klien di ruang privat aplikasi. Jangan impor kunci Admin SDK. Untuk berpindah proyek, putuskan pendaftaran perangkat dahulu lalu pilih **Ganti proyek Firebase**.
 
 ### 4. Buat Worker dan database
 
@@ -270,7 +270,7 @@ Langkah ini opsional untuk pengembang yang mendistribusikan APK sendiri. APK has
 
 #### Rilis stabil pertama yang bisa ditimpa
 
-Siapkan Bash, Git, [GitHub CLI](https://cli.github.com/), JDK 17 (termasuk `keytool`), OpenSSL, jq dan base64. Login lewat `gh auth login` sebagai admin repo. Gunakan clone terbaru tanpa commit lokal yang belum di-push. Pastikan `origin` mengarah ke repo GitHub Anda sendiri yang tepercaya dan nama serta email Git sudah diatur. Untuk **push pertama**, cukup jalankan perintah ini.
+Siapkan Bash, Git, [GitHub CLI](https://cli.github.com/), JDK 17 (termasuk `keytool`), OpenSSL, jq dan base64. Login lewat `gh auth login` sebagai admin repo. Gunakan clone terbaru tanpa commit lokal yang belum di-push. Pastikan `origin` mengarah ke repo GitHub milik sendiri yang tepercaya dan nama serta email Git sudah diatur. Untuk **push pertama**, cukup jalankan perintah ini.
 
 ```bash
 bash publish.sh
@@ -305,7 +305,7 @@ Setiap prerelease memakai kunci sementara berbeda. Saat berganti versi atau pind
 
 #### Alternatif konfigurasi kunci manual
 
-Untuk rilis bertanda tangan, gunakan keystore PKCS12 Anda sendiri dengan alias `notify` dan kata sandi yang sama untuk keystore dan kunci. Simpan cadangan privat. Jika ini distribusi baru, buat kunci di luar repositori.
+Untuk rilis bertanda tangan, gunakan keystore PKCS12 milik sendiri dengan alias `notify` dan kata sandi yang sama untuk keystore dan kunci. Simpan cadangan privat. Jika ini distribusi baru, buat kunci di luar repositori.
 
 ```bash
 keytool -genkeypair -keystore "$HOME/notify.p12" -storetype PKCS12 -alias notify -keyalg RSA -keysize 3072 -validity 10000

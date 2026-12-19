@@ -43,7 +43,7 @@ async function accessToken(account) {
 }
 
 async function deliver(env, id, device, payload) {
-  const data = { device: id, payload: JSON.stringify(payload), source: 'FCM' }
+  const data = { device: id, payload: JSON.stringify(payload), source: 'FCM', sentAt: String(Date.now()) }
   if (payload.receipt === true) data.event = crypto.randomUUID()
   if (bytes(JSON.stringify(data)).length > 4000) return error(413, 'Payload exceeds FCM limit')
   let account
@@ -60,10 +60,16 @@ async function deliver(env, id, device, payload) {
   let token
   try { token = await accessToken(account) }
   catch { return error(502, 'Firebase OAuth failed') }
-  const response = await postGoogle('https://fcm.googleapis.com/v1/projects/' + project + '/messages:send', {
+  const send = () => postGoogle('https://fcm.googleapis.com/v1/projects/' + project + '/messages:send', {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: { token: device.token, data, android: { priority: 'HIGH' } } })
   })
+  let response = await send()
+  if (response.status >= 500 && !response.headers.has('Retry-After')) {
+    await response.body?.cancel()
+    await new Promise(resolve => setTimeout(resolve, 1000 + Math.random()*500))
+    response = await send()
+  }
   const result = await response.json()
   if (response.status === 401) cached = undefined
   if (result.error?.details?.some(item => item.errorCode === 'UNREGISTERED')) {
@@ -73,9 +79,121 @@ async function deliver(env, id, device, payload) {
   return Response.json({ accepted: true, id: result.name, event: data.event }, { status: 202 })
 }
 
+const label = /^[a-zA-Z0-9_.-]{1,48}$/
+const tables = [
+  'CREATE TABLE IF NOT EXISTS subscriptions(device TEXT,topic TEXT,PRIMARY KEY(device,topic))',
+  'CREATE TABLE IF NOT EXISTS monitors(device TEXT,name TEXT,due INTEGER,PRIMARY KEY(device,name))'
+]
+async function prepare(env) {
+  for (const sql of tables) await env.DB.prepare(sql).bind().run()
+}
+
+async function senderGuard(request, env, key) {
+  const allowed = (env.ALLOWED_IPS || '').split(',').map(ip => ip.trim()).filter(Boolean)
+  if (allowed.length && !allowed.includes(request.headers.get('CF-Connecting-IP'))) return error(403, 'IP denied')
+  const limit = Number(env.REQUESTS_PER_MINUTE)
+  if (Number.isInteger(limit) && limit > 0) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS limits(device TEXT PRIMARY KEY,minute INTEGER,hits INTEGER)').bind().run()
+    const row = await env.DB.prepare('INSERT INTO limits VALUES(?,?,1) ON CONFLICT(device) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN limits.minute=excluded.minute THEN hits+1 ELSE 1 END RETURNING hits')
+      .bind(key,Math.floor(Date.now()/60000)).first()
+    if (row.hits > limit) return error(429, 'Rate limited')
+  }
+}
+
+async function sendOne(env,id,device,body) {
+  try { return await deliver(env,id,device,body) }
+  catch { return error(502,'FCM request failed') }
+}
+
+async function extra(request,env,path) {
+  const [,action,id] = path.match(/^\/api\/(topics|rotate|heartbeat)\/([^/]+)$/) || []
+  const batch = path === '/api/broadcast'
+  if (!action && !batch) return
+  if (request.method !== 'POST' || (!batch && !uuid.test(id))) return error(400,'Invalid request')
+  const bearer = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
+  const sender = batch || action === 'heartbeat'
+  if (!bearer || (sender && bearer !== env.WEBHOOK_TOKEN)) return error(401,'Unauthorized')
+  if (sender) {
+    const blocked = await senderGuard(request,env,batch ? 'broadcast' : id)
+    if (blocked) return blocked
+  }
+  const device = batch ? null : await env.DB.prepare('SELECT key_hash, token FROM devices WHERE id=?').bind(id).first()
+  if (!batch && !device) return error(404,'Unknown device')
+  if (!request.headers.get('Content-Type')?.startsWith('application/json')) return error(415,'JSON required')
+  if (Number(request.headers.get('Content-Length')) > 16384) return error(413,'Request too large')
+  const raw = await request.text()
+  if (bytes(raw).length > 16384) return error(413,'Request too large')
+  let body
+  try { body = JSON.parse(raw) } catch { return error(400,'Invalid JSON') }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return error(400,'Expected object')
+  if (!sender && device.key_hash !== await digest(bearer)) return error(401,'Unauthorized')
+  if (action === 'rotate') {
+    if (typeof body.key !== 'string' || !uuid.test(body.key)) return error(400,'Invalid new key')
+    const row = await env.DB.prepare('UPDATE devices SET key_hash=? WHERE id=? AND key_hash=? RETURNING id')
+      .bind(await digest(body.key),id,device.key_hash).first()
+    return row ? done() : error(409,'Device changed')
+  }
+  await prepare(env)
+  if (action === 'topics') {
+    if (!Array.isArray(body.topics) || body.topics.length > 16 || !body.topics.every(v => typeof v === 'string' && label.test(v))) return error(400,'Invalid topics')
+    const statements = [env.DB.prepare('DELETE FROM subscriptions WHERE device=?').bind(id)]
+    for (const topic of new Set(body.topics)) statements.push(env.DB.prepare('INSERT INTO subscriptions VALUES(?,?)').bind(id,topic))
+    await env.DB.batch(statements)
+    return done()
+  }
+  if (action === 'heartbeat') {
+    if (typeof body.name !== 'string' || !label.test(body.name)) return error(400,'Invalid monitor name')
+    if (body.stop === true) {
+      await env.DB.prepare('DELETE FROM monitors WHERE device=? AND name=?').bind(id,body.name).run()
+    } else {
+      if (!Number.isInteger(body.minutes) || body.minutes < 5 || body.minutes > 10080) return error(400,'Expected 5 to 10080 minutes')
+      await env.DB.prepare('INSERT OR REPLACE INTO monitors VALUES(?,?,?)').bind(id,body.name,Date.now()+60000*body.minutes).run()
+    }
+    return done()
+  }
+  const { topic, devices, payload } = body
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || (topic !== undefined) === (devices !== undefined))
+    return error(400,'Specify payload and either topic or devices')
+  let rows
+  if (topic !== undefined) {
+    if (typeof topic !== 'string' || !label.test(topic)) return error(400,'Invalid topic')
+    rows = (await env.DB.prepare('SELECT id,token FROM devices JOIN subscriptions ON id=device WHERE topic=? ORDER BY id LIMIT 17').bind(topic).all()).results
+  } else {
+    if (!Array.isArray(devices) || !devices.length || devices.length > 16 || !devices.every(v => typeof v === 'string' && uuid.test(v))) return error(400,'Expected 1 to 16 device IDs')
+    const ids = [...new Set(devices)]
+    rows = (await env.DB.prepare('SELECT id,token FROM devices WHERE id IN (' + ids.map(()=>'?').join(',') + ')').bind(...ids).all()).results
+    if (rows.length !== ids.length) return error(404,'Unknown device')
+  }
+  if (!rows.length) return error(404,'No subscribers')
+  if (rows.length > 16) return error(413,'Use batches of up to 16 devices')
+  const results = []
+  for (const row of rows) {
+    const response = await sendOne(env,row.id,row,payload)
+    const {event} = await response.json()
+    results.push({device:row.id,status:response.status,event})
+  }
+  return Response.json({results},{status:results.every(r=>r.status===202) ? 202 : 207})
+}
+
+async function checkHeartbeats(env) {
+  await prepare(env)
+  const now = Date.now()
+  const {results} = await env.DB.prepare('SELECT device,name,due,token FROM monitors JOIN devices ON device=id WHERE due<=? ORDER BY due LIMIT 8').bind(now).all()
+  for (const row of results) {
+    const claim = await env.DB.prepare('UPDATE monitors SET due=? WHERE device=? AND name=? AND due=? RETURNING device')
+      .bind(now+600000,row.device,row.name,row.due).first()
+    if (!claim) continue
+    const response = await sendOne(env,row.device,row,{title:'Heartbeat missed',message:row.name,icon:'alert',priority:'high',id:'heartbeat-'+row.name})
+    if ([202,410].includes(response.status)) await env.DB.prepare('DELETE FROM monitors WHERE device=? AND name=? AND due=?')
+      .bind(row.device,row.name,now+600000).run()
+  }
+}
+
 async function handle(request, env) {
   const path = new URL(request.url).pathname
   if (path === '/health' && request.method === 'GET') return Response.json({ ok: true, receipts: true })
+  const extension = await extra(request,env,path)
+  if (extension) return extension
   const receipt = path.match(/^\/api\/receipt\/([^/]+)\/([^/]+)$/)
   if (receipt && uuid.test(receipt[1]) && uuid.test(receipt[2])) {
     const [, device, event] = receipt
@@ -118,6 +236,9 @@ async function handle(request, env) {
     if (!device) return manage && request.method === 'DELETE' ? done() : error(404, 'Unknown device')
     if (manage && device.key_hash !== await digest(bearer)) return denied()
     if (request.method === 'DELETE') {
+      await prepare(env)
+      await env.DB.prepare('DELETE FROM subscriptions WHERE device=?').bind(id).run()
+      await env.DB.prepare('DELETE FROM monitors WHERE device=?').bind(id).run()
       await env.DB.prepare('DELETE FROM devices WHERE id=? AND key_hash=?').bind(id, device.key_hash).run()
       return done()
     }
@@ -130,18 +251,7 @@ async function handle(request, env) {
   try { body = JSON.parse(raw) } catch { return error(400, 'Invalid JSON') }
   if (!body || Array.isArray(body) || typeof body !== 'object') return error(400, 'Expected JSON object')
   if (send) {
-    const allowed = (env.ALLOWED_IPS || '').split(',').map(ip => ip.trim()).filter(Boolean)
-    const ip = request.headers.get('CF-Connecting-IP')
-    if (allowed.length && !allowed.includes(ip)) return error(403, 'IP denied')
-    const limit = Number(env.REQUESTS_PER_MINUTE)
-    if (Number.isInteger(limit) && limit > 0) {
-      await env.DB.prepare('CREATE TABLE IF NOT EXISTS limits(device TEXT PRIMARY KEY,minute INTEGER,hits INTEGER)').bind().run()
-      const row = await env.DB.prepare('INSERT INTO limits VALUES(?,?,1) ON CONFLICT(device) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN limits.minute=excluded.minute THEN hits+1 ELSE 1 END RETURNING hits')
-        .bind(id,Math.floor(Date.now()/60000)).first()
-      if (row.hits > limit) return error(429, 'Rate limited')
-    }
-    try { return await deliver(env, id, device, body) }
-    catch { return error(502, 'FCM request failed') }
+    return await senderGuard(request,env,id) || sendOne(env,id,device,body)
   }
   if (typeof body.token !== 'string' || !/^\S{1,4096}$/.test(body.token)) return error(400, 'Invalid device token')
   if (registration) {
@@ -158,6 +268,7 @@ async function handle(request, env) {
 }
 
 export default {
+  async scheduled(_event,env) { await checkHeartbeats(env) },
   async fetch(request, env) {
     try { return await handle(request, env) }
     catch { return error(502, 'Check the Worker, database and Firebase configuration') }

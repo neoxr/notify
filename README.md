@@ -4,6 +4,8 @@
 
 ## English
 
+[Broadcast, topics, heartbeat and key rotation](API.md#english)
+
 This branch contains the Cloudflare Worker for Notify. A sender posts JSON to a device webhook. The Worker finds the device in D1 and sends a high-priority data message through Firebase Cloud Messaging HTTP v1.
 
 **[Set up Firebase, D1, the Worker and Android](SETUP.md#english)**
@@ -22,6 +24,8 @@ Android manages registration, token refresh and disconnection. Send a JSON objec
 Run `node worker.test.mjs` with Node.js 24. The tests use in-memory SQLite and simulated Google responses. They require no cloud account.
 
 ## Bahasa Indonesia
+
+[Broadcast, topik, heartbeat dan rotasi kunci](API.md#bahasa-indonesia)
 
 Branch ini berisi Cloudflare Worker untuk Notify. Pengirim mengirim JSON ke webhook perangkat. Worker mencari perangkat di D1 lalu mengirim pesan data berprioritas tinggi lewat Firebase Cloud Messaging HTTP v1.
 
@@ -47,5 +51,7 @@ Optional Worker variables: `ALLOWED_IPS` (comma-separated exact sender IPs) and 
 Enable receipts on Android and include `"receipt":true` in the webhook. Save the returned `event` UUID. GET `/api/receipt/{device}/{event}` with the same WEBHOOK_TOKEN bearer credential returns received/opened Unix milliseconds or null. These are device reports, not proof that a human read a message. Records are available for seven days. No polling is required by Notify.
 
 ## Bahasa Indonesia
+
+[Broadcast, topik, heartbeat dan rotasi kunci](API.md#bahasa-indonesia)
 
 Variabel opsional `ALLOWED_IPS` berisi IP pengirim dipisahkan koma dan `REQUESTS_PER_MINUTE` membatasi kiriman per perangkat. Gunakan D1 terpisah untuk setiap Worker. Aktifkan laporan penerimaan di Android dan kirim `"receipt":true`. Gunakan nilai `event` dari respons untuk GET `/api/receipt/{device}/{event}` dengan Bearer WEBHOOK_TOKEN. Waktu diterima dan dibuka dilaporkan perangkat dalam milidetik Unix, atau null bila belum dilaporkan. Laporan tersedia tujuh hari.

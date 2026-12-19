@@ -11,10 +11,10 @@ function fixture() {
   const env = {
     REGISTER_TOKEN: 'registration-test',
     WEBHOOK_TOKEN: 'sender-test',
-    DB: { prepare(sql) {
+    DB: { batch: list => list.map(stmt => stmt.run()), prepare(sql) {
       const stmt = db.prepare(sql)
       return { bind: (...args) => ({
-        first: () => stmt.get(...args),
+        first: () => stmt.get(...args), all: () => ({results:stmt.all(...args)}),
         run: () => ({ success: true, changes: stmt.run(...args).changes })
       }) }
     } }
@@ -153,4 +153,54 @@ test('optional sender IP filtering and per-device rate limits', async () => {
   env.REQUESTS_PER_MINUTE = '1'
   assert.equal((await send()).status,503)
   assert.equal((await send()).status,429)
+})
+
+test('rotating the device key invalidates the previous key and protects topic changes', async () => {
+  const {call,env,device}=fixture()
+  await call('register',env.REGISTER_TOKEN,device)
+  const key=crypto.randomUUID()
+  assert.equal((await call('rotate/'+device.id,env.WEBHOOK_TOKEN,{key})).status,401)
+  assert.equal((await call('rotate/'+device.id,device.key,{key})).status,204)
+  assert.equal((await call('topics/'+device.id,device.key,{topics:['orders']})).status,401)
+  assert.equal((await call('topics/'+device.id,key,{topics:['orders']})).status,204)
+  assert.equal((await call('topics/'+device.id,key,{topics:['bad topic']})).status,400)
+  assert.equal((await call('broadcast',key,{topic:'orders',payload:{}})).status,401)
+  assert.equal((await call('broadcast',env.WEBHOOK_TOKEN,{topic:'other',payload:{}})).status,404)
+})
+
+test('broadcast, retries, topic selection and a single missed heartbeat alert', async t => {
+  const {call,env,device}=fixture()
+  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048})
+  env.FIREBASE_SERVICE_ACCOUNT=JSON.stringify({private_key:privateKey.export({format:'pem',type:'pkcs8'}),
+    private_key_id:crypto.randomUUID(),client_email:'test@example.org',project_id:'notify-test'})
+  const other={id:crypto.randomUUID(),key:crypto.randomUUID(),token:'token2'}
+  for (const d of [device,other]) await call('register',env.REGISTER_TOKEN,d)
+  const sent=[]
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    if (url.includes('oauth2.googleapis.com')) return Response.json({access_token:'test',expires_in:3600})
+    const msg=JSON.parse(opts.body).message
+    sent.push(msg)
+    if (sent.length===1) return Response.json({}, {status:503})
+    return Response.json({name:'id'})
+  })
+  const send = body => call('broadcast',env.WEBHOOK_TOKEN,{payload:{title:'Hello'},...body})
+  assert.equal((await send({devices:[device.id,other.id]})).status,202)
+  assert.equal(sent.length,3)
+  assert.equal(sent[0].token,sent[1].token)
+  assert.ok(Number(sent[0].data.sentAt)>0)
+  await call('topics/'+device.id,device.key,{topics:['sales']})
+  assert.equal((await send({topic:'sales'})).status,202)
+  assert.equal(sent.at(-1).token,device.token)
+  const ping = () => call('heartbeat/'+device.id,env.WEBHOOK_TOKEN,{name:'api',minutes:5})
+  assert.equal((await ping()).status,204)
+  await worker.scheduled({},env)
+  assert.equal(sent.length,4)
+  await env.DB.prepare('UPDATE monitors SET due=0').bind().run()
+  await worker.scheduled({},env)
+  await worker.scheduled({},env)
+  assert.equal(sent.length,5)
+  assert.equal(JSON.parse(sent.at(-1).data.payload).title,'Heartbeat missed')
+  await ping()
+  assert.equal((await call('heartbeat/'+device.id,env.WEBHOOK_TOKEN,{name:'api',stop:true})).status,204)
+  assert.equal((await env.DB.prepare('SELECT * FROM monitors').bind().all()).results.length,0)
 })

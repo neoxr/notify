@@ -7,3 +7,6 @@ workers_dev = true
 binding = "DB"
 database_name = ""
 database_id = ""
+
+[triggers]
+crons = ["*/5 * * * *"]

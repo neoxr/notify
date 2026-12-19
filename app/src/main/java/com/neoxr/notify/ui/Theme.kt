@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -83,18 +84,24 @@ private val appType = typography(jakarta)
 private val systemType = typography(FontFamily.Default)
 
 @Composable
+internal fun SystemBarColors(background: Color) {
+    val view = LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        ?: (view.context as? android.app.Activity)?.window ?: return
+    SideEffect {
+        val light = background.luminance() > .5f
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        if (android.os.Build.VERSION.SDK_INT < 35) window.navigationBarColor = background.toArgb()
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+    }
+}
+
+@Composable
 fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, shape: String, content: @Composable () -> Unit) {
     val dark = mode == "amoled" || mode == "dark" || (mode != "light" && isSystemInDarkTheme())
     val accent = resolveAccent(accentId)
-    val view = LocalView.current
-    SideEffect {
-        val window = (view.context as? android.app.Activity)?.window
-        if (window != null) {
-            val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-            bars.isAppearanceLightStatusBars = !dark
-            bars.isAppearanceLightNavigationBars = !dark
-        }
-    }
     val ink = if (dark) Color.White else Color(0xFF19191B)
     val paper = if (dark) Color(0xFF242426) else Color(0xFFF4F4F2)
     val bg = if (dark) Color(0xFF101010) else Color(0xFFFFFFFF)
@@ -109,6 +116,7 @@ fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, shape: Stri
         surfaceContainerHigh = paper, surfaceContainerHighest = line, surfaceContainerLow = paper,
         outline = line, outlineVariant = line, surfaceTint = Color.Transparent)
     val radius = when (shape) { "square" -> 4; "round" -> 24; else -> 14 }
+    SystemBarColors(if (mode == "amoled") Color.Black else bg)
     MaterialTheme(
         colorScheme = if (mode == "amoled") colors.copy(background=Color.Black, surface=Color(0xff111111)) else colors,
         shapes = Shapes(

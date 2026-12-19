@@ -109,7 +109,8 @@ class MainActivity : ComponentActivity() {
                             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress=false,
                                 dismissOnClickOutside=false,usePlatformDefaultWidth=false,
                                 securePolicy=androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
-                            Surface(Modifier.fillMaxSize()) { LockedScreen() }
+                            SystemBarColors(MaterialTheme.colorScheme.background)
+                            Surface(Modifier.fillMaxSize(),color = MaterialTheme.colorScheme.background) { LockedScreen() }
                         }
                     }
                 }
@@ -192,7 +193,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         tab = Tab.Home.name
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!keyboard) {

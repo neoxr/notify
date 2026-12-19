@@ -54,6 +54,9 @@ data class HistoryItem(
     }
 }
 
+internal fun markAllRead(rows: List<HistoryItem>) =
+    rows.map { if (it.read) it else it.copy(read = true) }
+
 val retentionDays = listOf(0, 1, 3, 7, 14, 30)
 val capacities = listOf(50, 100, 200, 500, 1000)
 fun retain(rows: List<HistoryItem>, settings: AppSettings, now: Long): List<HistoryItem> {

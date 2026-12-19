@@ -53,7 +53,7 @@ internal fun highlight(code: String): AnnotatedString = buildAnnotatedString {
                 while (i < code.length && (code[i].isLetterOrDigit() || code[i] in "_-")) i++
                 when (code.substring(start,i)) {
                     "await","import","func","package","if","else","def","defer","return","true","false","null","nil","php" -> keyword
-                    "curl","POST","GET","YOUR_TOKEN" -> numeric
+                    "curl","POST","GET","WEBHOOK_TOKEN" -> numeric
                     else -> when {
                         c == '-' || c == '$' || code.getOrNull(i) == ':' -> property
                         code.getOrNull(i) == '(' -> call

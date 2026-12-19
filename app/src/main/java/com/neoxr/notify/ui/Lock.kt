@@ -20,8 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
+import com.neoxr.notify.R
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -115,11 +114,11 @@ internal class AppLock(private val context: Context) {
 internal val LocalLock = staticCompositionLocalOf<AppLock> { error("Lock unavailable") }
 
 @Composable
-private fun LockBadge() {
-    val palette = MaterialTheme.colorScheme
+private fun NotifyBadge() {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp),contentAlignment = Alignment.Center) {
-        Surface(shape = CircleShape,color = palette.tertiary,contentColor = palette.onTertiary) {
-            Icon(Icons.Default.Lock,null,Modifier.size(64.dp).padding(17.dp))
+        Box(Modifier.size(76.dp).background(androidx.compose.ui.res.colorResource(R.color.ic_launcher_background),
+            MaterialTheme.shapes.large),contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_launcher_foreground, 76, Color.White)
         }
     }
 }
@@ -144,7 +143,7 @@ private fun PinInput(label: String, value: String, update: (String)->Unit) {
                         val focus = focused && n == value.length.coerceAtMost(5)
                         Box(Modifier.weight(1f).height(50.dp)
                             .background(palette.surfaceVariant,MaterialTheme.shapes.small)
-                            .border(1.dp, if (focus) palette.primary else palette.outlineVariant, MaterialTheme.shapes.small),
+                            .border(1.dp, palette.onSurface.copy(alpha = if (focus) .22f else .06f), MaterialTheme.shapes.small),
                             contentAlignment = Alignment.Center) {
                             if (n < value.length) Box(Modifier.size(10.dp).background(palette.primary,CircleShape))
                         }
@@ -165,7 +164,6 @@ private fun PatternInput(value: String, update: (String)->Unit) {
     Text(hint,style = MaterialTheme.typography.bodyMedium)
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
         Canvas(Modifier.widthIn(max=248.dp).fillMaxWidth().aspectRatio(1f)
-            .background(palette.surfaceVariant,MaterialTheme.shapes.large)
             .semantics { contentDescription = hint }
             .pointerInput(Unit) {
                 val step = size.width / 3f
@@ -207,11 +205,13 @@ private fun PatternInput(value: String, update: (String)->Unit) {
                 val n = c-'1'
                 return Offset((n%3+.5f)*cell,(n/3+.5f)*cell)
             }
-            shown.zipWithNext { a,b -> drawLine(palette.primary,center(a),center(b),3.dp.toPx()) }
-            if (shown.isNotEmpty()) tip?.let { drawLine(palette.primary,center(shown.last()),it,3.dp.toPx()) }
+            val stroke = palette.onSurface.copy(alpha = .32f)
+            shown.zipWithNext { a,b -> drawLine(stroke,center(a),center(b),2.dp.toPx()) }
+            if (shown.isNotEmpty()) tip?.let { drawLine(stroke,center(shown.last()),it,2.dp.toPx()) }
             for (dot in '1'..'9') {
-                if (dot in shown) drawCircle(palette.tertiary,16.dp.toPx(),center(dot))
-                drawCircle(if (dot in shown) palette.onTertiary else palette.onSurfaceVariant,5.dp.toPx(),center(dot))
+                val active = dot in shown
+                drawCircle(palette.onSurface.copy(alpha = if (active) .62f else .36f),
+                    (if (active) 4.dp else 3.dp).toPx(),center(dot))
             }
         }
     }
@@ -269,7 +269,7 @@ internal fun LockControls(setup: Boolean) {
         if (intent != null) credential.launch(intent) else error()
     }
     val secret = kind in setOf("pin","pattern","password")
-    LockBadge()
+    if (!setup) NotifyBadge()
     val fixed = setup || !lock.legacyPin
     if (setup) {
         Text(t.tr("Current","Saat ini") + " · " + modes[lock.mode],style=MaterialTheme.typography.titleMedium)

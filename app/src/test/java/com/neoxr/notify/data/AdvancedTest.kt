@@ -11,16 +11,31 @@ class AdvancedTest {
     private val day = 86400000L
     private val row = HistoryItem(1,day,"Title","Text","{}","FCM",delivered=true)
 
+    @Test fun defaultsAndExplicitChoices() {
+        for (s in listOf(AppSettings(), AppSettings.fromJson("{}"))) {
+            assertEquals(3, s.retention)
+            assertTrue(s.dedup)
+        }
+        val previous = AppSettings.fromJson(AppSettings(retention=0,dedup=false).toJson())
+        assertEquals(0,previous.retention)
+        assertFalse(previous.dedup)
+    }
+    @Test fun readAllPreservesDetailsAndOrder() {
+        val rows = listOf(row.copy(pinned=true), row.copy(id=2,read=true), row.copy(id=3,error="blocked"))
+        val result = markAllRead(rows)
+        assertEquals(rows.map { it.copy(read=true) },result)
+        assertEquals(result,markAllRead(result))
+    }
     @Test fun exactRetentionIncludingThreeDays() {
         assertEquals(listOf(0,1,3,7,14,30),retentionDays)
         val rows = (1L..5L).map { row.copy(id=it,timestamp=it*day) }
-        assertEquals(5,retain(rows,AppSettings(),100*day).size)
+        assertEquals(5,retain(rows,AppSettings(retention=0),100*day).size)
         assertEquals(listOf(5L,4L,3L),retain(rows,AppSettings(retention=3),5*day).map { it.id })
         assertEquals(0,retain(rows,AppSettings(retention=3),8*day).size)
     }
     @Test fun pinsHavePriorityWithinLimit() {
         val rows = (1L..80L).map { row.copy(id=it,timestamp=it*day,pinned=it==1L) }.reversed()
-        val saved = retain(rows,AppSettings(capacity=50),80*day)
+        val saved = retain(rows,AppSettings(capacity=50,retention=0),80*day)
         assertEquals(50,saved.size)
         assertTrue(saved.last().pinned)
         assertEquals(saved.last(),HistoryItem.fromJson(saved.last().toJson()))
@@ -62,6 +77,6 @@ class AdvancedTest {
         assertTrue(Traffic.allow("sample",1,60000))
         assertTrue(historyCsv(listOf(row.copy(title="=formula"))).contains("'=formula"))
         for (lang in listOf("cURL","Go","JavaScript","Python","PHP"))
-            assertTrue(sampleRequest(lang,"https://example.com","{}").contains("YOUR_TOKEN"))
+            assertTrue(sampleRequest(lang,"https://example.com","{}").contains("WEBHOOK_TOKEN"))
     }
 }

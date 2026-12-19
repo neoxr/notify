@@ -123,7 +123,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
         withNotificationPermission {
             val payload =
                 """{"title":"${t.testNotificationTitle}","message":"${t.testNotificationMessage}","source":"${t.testNotificationSource}"}"""
-            val outcome = NotificationHelper.show(context, settings, payload, t.testNotificationSource)
+            val outcome = NotificationHelper.show(context, settings.copy(dedup = false), payload, t.testNotificationSource)
             if (!outcome.delivered && outcome.error == "blocked") {
                 Toast.makeText(context, t.enableNotificationsToSee, Toast.LENGTH_SHORT).show()
             }

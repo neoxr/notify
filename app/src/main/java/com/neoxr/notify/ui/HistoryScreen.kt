@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.data.HistoryItem
 import com.neoxr.notify.data.HistoryStore
+import com.neoxr.notify.data.markAllRead
 import com.neoxr.notify.util.Template
 
 @Composable
@@ -133,14 +134,14 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
             TextButton({ chosen=rows.map { it.id }.toSet() }) { Text(labels.first()) }
             TextButton({ deleting=true },enabled=chosen.isNotEmpty()) { Text(t.delete+" (${chosen.size})") }
         }
-        HistoryList(rows, store, target, clearTarget, settings.compact, if (selecting) chosen else null) { id ->
+        HistoryList(rows, items.any { !it.read }, store, target, clearTarget, settings.compact, if (selecting) chosen else null) { id ->
             chosen = if (id in chosen) chosen-id else chosen+id
         }
     }
 }
 
 @Composable
-private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: Long?, clearTarget: () -> Unit,
+private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: HistoryStore, target: Long?, clearTarget: () -> Unit,
     compact: Boolean, selected: Set<Long>?, choose: (Long) -> Unit) {
     val t = LocalStrings.current
     var expandedId by remember { mutableStateOf<Long?>(null) }
@@ -221,6 +222,10 @@ private fun HistoryList(items: List<HistoryItem>, store: HistoryStore, target: L
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                // Bulk marking changes local state without reporting unopened messages as opened.
+                TextButton(onClick = { store.edit(::markAllRead) }, enabled = hasUnread) {
+                    Text(t.tr("Read all","Baca semua"))
+                }
                 TextButton(onClick = {
                     clearAll = true
                     pendingDelete = { expandedId = null; store.clear() }

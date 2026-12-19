@@ -147,7 +147,13 @@ else
   tap_notification
 fi
 screen cold-highlight "Selected notification"
+screen read-all "Read all"
+tap read-all "Read all"
 screen history "Clear all"
+if grep -Fq '● Test notification' preview/history.xml; then
+  echo "Unread test notification remained after Read all"
+  exit 1
+fi
 tap history "Clear all"
 screen confirm "Clear all history?"
 tap confirm Cancel
@@ -172,11 +178,11 @@ adb shell input keyevent 4
 screen menu-storage "storage" scroll
 tap menu-storage "History & storage"
 screen storage "Auto clear"
-screen three-days "3 days"
-tap three-days "3 days"
+screen one-day "1 day"
+tap one-day "1 day"
 screen retention "Apply changes?"
 tap retention Cancel
-screen unchanged "Never"
+screen unchanged "3 days"
 adb shell input keyevent 4
 screen menu-lock "privacy" scroll
 tap menu-lock "Security & privacy"

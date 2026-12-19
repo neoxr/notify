@@ -27,16 +27,16 @@ import org.json.JSONObject
 internal fun sampleRequest(language: String, url: String, json: String): String {
     val endpoint = JSONObject.quote(url)
     val body = JSONObject.quote(json)
-    val header = "Authorization: Bearer YOUR_TOKEN"
+    val header = "Authorization: Bearer WEBHOOK_TOKEN"
     fun shell(value: String) = "'" + value.replace("'", "'\\''") + "'"
     return when (language) {
         "JavaScript" -> """await fetch($endpoint, {
   method: "POST",
-  headers: {"Authorization":"Bearer YOUR_TOKEN","Content-Type":"application/json"},
+  headers: {"Authorization":"Bearer WEBHOOK_TOKEN","Content-Type":"application/json"},
   body: $body
 })"""
         "Python" -> """import requests
-print(requests.post($endpoint, headers={"Authorization":"Bearer YOUR_TOKEN","Content-Type":"application/json"}, data=$body.encode(), timeout=15).text)"""
+print(requests.post($endpoint, headers={"Authorization":"Bearer WEBHOOK_TOKEN","Content-Type":"application/json"}, data=$body.encode(), timeout=15).text)"""
         "PHP" -> """<?php
 ${'$'}ch = curl_init(${endpoint.replace("$","\\$")});
 curl_setopt_array(${'$'}ch, [
@@ -50,7 +50,7 @@ import ("net/http"; "strings"; "fmt")
 func main(){
  req,err := http.NewRequest("POST", $endpoint, strings.NewReader($body))
  if err != nil { panic(err) }
- req.Header.Set("Authorization","Bearer YOUR_TOKEN")
+ req.Header.Set("Authorization","Bearer WEBHOOK_TOKEN")
  req.Header.Set("Content-Type","application/json")
  res,err := http.DefaultClient.Do(req)
  if err != nil { panic(err) }
@@ -216,7 +216,7 @@ internal fun DeveloperTools(s: AppSettings) {
                     TextButton({ copyText(c,"JSON",json) }) { Text(t.copy) }
                     TextButton({
                         scope.launch(Dispatchers.IO) {
-                            runCatching { NotificationHelper.show(c,s,json,"Playground") }
+                            runCatching { NotificationHelper.show(c,s.copy(dedup=false),json,"Playground") }
                                 .onFailure { HistoryStore.get(c).fail("Playground","Invalid payload") }
                         }
                     }) { Text(t.tr("Send","Kirim")) }
@@ -224,8 +224,8 @@ internal fun DeveloperTools(s: AppSettings) {
             }
         }
         Panel(t.tr("API documentation","Dokumentasi API")) {
-            Text(t.tr("POST a JSON object. Replace YOUR_TOKEN with your LAN token or Worker WEBHOOK_TOKEN. FCM data must fit 4 KB.",
-                "Kirim objek JSON dengan POST. Ganti YOUR_TOKEN dengan token LAN atau WEBHOOK_TOKEN Worker. Data FCM maksimal 4 KB."))
+            Text(t.tr("POST a JSON object. Replace WEBHOOK_TOKEN with your Worker or LAN token. FCM data must fit 4 KB.",
+                "Kirim objek JSON dengan POST. Ganti WEBHOOK_TOKEN dengan token Worker atau LAN. Data FCM maksimal 4 KB."))
             Text(t.tr("Same id updates a notification. timeout uses seconds. schedule accepts UTC ISO 8601 or Unix time. Enable optional features in Settings first.",
                 "ID sama memperbarui notifikasi. timeout dalam detik. schedule menerima ISO 8601 UTC atau waktu Unix. Aktifkan fitur opsional di Pengaturan."))
             HorizontalDivider()

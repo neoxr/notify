@@ -40,7 +40,9 @@ import xml.etree.ElementTree as ET
 home = ET.parse(sys.argv[1]).find(".//node[@text='Home']")
 left, top, right, bottom = map(int, re.findall(r'\d+', home.attrib['bounds']))
 x = str(left // 2)
-subprocess.run(['adb', 'shell', 'input', 'swipe', x, str(top * 3 // 4), x, str(top // 3), '700'], check=True)
+# Keep the compact endpoint panel in view on small displays.
+end = top * 11 // 20 if sys.argv[1].endswith('/endpoint.xml') else top // 3
+subprocess.run(['adb', 'shell', 'input', 'swipe', x, str(top * 3 // 4), x, str(end), '700'], check=True)
 PYTHON
     fi
   done
@@ -305,7 +307,11 @@ screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"
 screen tools "Payload Playground" scroll
 screen live "Live preview" scroll
-screen endpoint "Copy endpoint" scroll 16
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -eq 26 ]]; then
+  screen endpoint 'text="POST"' scroll 24
+else
+  screen endpoint "Copy endpoint" scroll 24
+fi
 screen code "request.sh" scroll
 adb shell input keyevent 4
 screen menu-about "About" scroll

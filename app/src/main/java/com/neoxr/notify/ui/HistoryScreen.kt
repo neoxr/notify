@@ -7,6 +7,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.rememberCoroutineScope
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.notify.NotificationHelper
+import com.neoxr.notify.notify.imageSource
+import com.neoxr.notify.notify.displayPayload
 import com.neoxr.notify.push.Receipt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -152,6 +154,7 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<(() -> Unit)?>(null) }
     var clearAll by remember { mutableStateOf(false) }
+    var includePinned by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val context = LocalContext.current
     fun read(item: HistoryItem, value: Boolean) {
@@ -181,6 +184,13 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
             delete = {
                 pendingDelete = null
                 action()
+            }, options = {
+                if (clearAll) SwitchRow(
+                    title = t.tr("Include pinned notifications","Sertakan notifikasi yang disematkan"),
+                    subtitle = t.tr("Off keeps pinned entries.","Matikan untuk menyimpan entri yang disematkan."),
+                    checked = includePinned,
+                    onCheckedChange = { includePinned = it }
+                )
             })
     }
     if (items.isEmpty()) {
@@ -233,7 +243,8 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
                 }
                 TextButton(onClick = {
                     clearAll = true
-                    pendingDelete = { expandedId = null; store.clear() }
+                    includePinned = false
+                    pendingDelete = { expandedId = null; store.clear(includePinned) }
                 }) {
                     Text(t.clearAll, color = MaterialTheme.colorScheme.error)
                 }
@@ -287,6 +298,7 @@ private fun HistoryCard(
     val context = LocalContext.current
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
+    val image = remember(item.payload) { imageSource(item.payload) }
     var actions by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(
@@ -340,6 +352,11 @@ private fun HistoryCard(
                 overflow = TextOverflow.Ellipsis
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (image != null) {
+                    Glyph(com.neoxr.notify.R.drawable.line_picture, 16, colors.onSurfaceVariant)
+                    Text(t.tr("Image","Gambar"),Modifier.padding(start=4.dp,end=10.dp),
+                        style=MaterialTheme.typography.labelMedium,color=colors.onSurface)
+                }
                 Text(
                     text = buildString {
                         append(t.fromLabel(item.source))
@@ -351,14 +368,22 @@ private fun HistoryCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (expanded && image != null) HistoryPicture(item,image)
             if (expanded || actions) Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(pin) { Text(if (item.pinned) t.tr("Unpin","Lepas pin") else "Pin") }
                 TextButton(toggleRead) { Text(if (item.read) t.tr("Unread","Belum dibaca") else t.tr("Read","Dibaca")) }
-                TextButton({ copyText(context, t.webhookPayloadLabel, item.payload) }) { Text(t.copy) }
+                TextButton({
+                    scope.launch {
+                        val raw = withContext(Dispatchers.IO) { HistoryStore.get(context).fullPayload(item) }
+                        if (raw.length > 400000 || runCatching { copyText(context,t.webhookPayloadLabel,raw) }.isFailure)
+                            android.widget.Toast.makeText(context,t.tr("Payload too large for the clipboard",
+                                "Payload terlalu besar untuk disalin"),android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(t.copy) }
                 TextButton({
                     scope.launch(Dispatchers.IO) {
                         val s = SettingsRepository.get(context).settings.value
-                        runCatching { NotificationHelper.show(context,s.copy(dedup=false,scheduling=false),item.payload,"Replay") }
+                        runCatching { NotificationHelper.show(context,s.copy(dedup=false,scheduling=false),HistoryStore.get(context).fullPayload(item),"Replay") }
                     }
                 }) { Text(t.tr("Replay","Putar ulang")) }
                 TextButton(onDelete) { Text(t.delete) }
@@ -370,7 +395,7 @@ private fun HistoryCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
-                        text = Template.pretty(item.payload),
+                        text = remember(item.payload) { Template.pretty(displayPayload(item.payload)) },
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier

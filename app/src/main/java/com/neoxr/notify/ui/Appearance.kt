@@ -143,9 +143,7 @@ internal fun AboutPanel() {
     var failed by remember { mutableStateOf(false) }
     Panel(t.about) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(46.dp).background(Coal, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_notify_bell, 28, Color.White)
-            }
+            NotifyLogo(46)
             Column {
                 Text(t.appTitle, style = MaterialTheme.typography.titleMedium)
                 Text("${t.version} ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium,

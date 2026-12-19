@@ -175,14 +175,17 @@ object NotificationHelper {
         val data = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
         val hour = java.time.LocalTime.now().hour
         val settings = alertOptions(base, data, source, hour)
-        val title = Template.renderTitle(settings.titleTemplate, payload, source).take(512)
-        val message = Template.renderBody(settings.bodyTemplate, payload, source).take(5000)
+        val image = (data.opt("image") as? String)?.trim().orEmpty()
+        val display = if (image.isNotEmpty()) displayPayload(payload) else payload
+        val saved = historyPayload(payload,data)
+        val title = Template.renderTitle(settings.titleTemplate, display, source).take(512)
+        val message = Template.renderBody(settings.bodyTemplate, display, source).take(5000)
         val store = HistoryStore.get(context)
         fun result(delivered: Boolean, error: String = "") =
-            HistoryItem(id, timestamp, title, message, payload.take(65536), source, error = error,
+            HistoryItem(id, timestamp, title, message, saved, source, error = error,
                 device = device, event = event, delivered = delivered)
         if (base.dedup && !scheduled && store.items.value.any {
-                it.source == source && it.payload == payload && timestamp - it.timestamp in 0..60000 && it.error.isEmpty()
+                it.source == source && it.payload == (if (it.hasAttachment) saved else payload) && timestamp - it.timestamp in 0..60000 && it.error.isEmpty()
             }) return result(false, "duplicate")
         val due = dueTime(data)
         if (!scheduled && base.scheduling && due != null && due > timestamp) {
@@ -201,7 +204,7 @@ object NotificationHelper {
         }
         fun record(delivered: Boolean): HistoryItem {
             val item = result(delivered, if (delivered) "" else "blocked")
-            store.add(item)
+            store.add(item, if (saved != payload && item.hasAttachment && image.isNotBlank()) payload else null)
             if (base.receipts && event.isNotBlank()) com.neoxr.notify.push.Receipt.report(context,item,"received")
             return item
         }
@@ -219,7 +222,7 @@ object NotificationHelper {
             append(message)
             if (settings.showRaw && payload.isNotBlank()) {
                 append("\n\n")
-                append(Template.pretty(payload))
+                append(Template.pretty(display))
             }
         }
         val priority = when (settings.importance.coerceIn(2, 5)) {
@@ -266,8 +269,8 @@ object NotificationHelper {
                 if (label.isNotBlank()) builder.addAction(0,label,intent)
             }
         }
-        if (base.images.isNotBlank() && data.has("image")) {
-            downloadPicture(data.optString("image"),base.images)?.let {
+        if (image.isNotEmpty()) {
+            loadPicture(image,base.images)?.let {
                 builder.setStyle(NotificationCompat.BigPictureStyle().bigPicture(it).setSummaryText(message))
             }
         }

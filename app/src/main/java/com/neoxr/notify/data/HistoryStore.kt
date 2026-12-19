@@ -1,6 +1,9 @@
 package com.neoxr.notify.data
 
 import android.content.Context
+import java.io.File
+import com.neoxr.notify.notify.LOCAL_PICTURE
+import com.neoxr.notify.notify.historyPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +24,8 @@ data class HistoryItem(
     val event: String = "",
     val delivered: Boolean
 ) {
+    internal val hasAttachment = payload.contains(LOCAL_PICTURE)
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("timestamp", timestamp)
@@ -53,6 +58,9 @@ data class HistoryItem(
         )
     }
 }
+
+internal fun afterClear(rows: List<HistoryItem>, includePinned: Boolean): List<HistoryItem> =
+    if (includePinned) emptyList() else rows.filter { it.pinned }
 
 internal fun markAllRead(rows: List<HistoryItem>) =
     rows.map { if (it.read) it else it.copy(read = true) }
@@ -107,6 +115,10 @@ class HistoryStore private constructor(private val context: Context) {
         persist(next)
         val previous = _items.value
         _items.value = next
+        if (previous.any { it.hasAttachment }) {
+            val ids = next.mapTo(HashSet()) { it.id }
+            previous.filter { it.id !in ids && it.hasAttachment }.forEach { attachment(it).delete() }
+        }
         if (previous.isEmpty() != next.isEmpty()) scheduleCleanup()
         if (previous.size != next.size || previous.firstOrNull()?.title != next.firstOrNull()?.title)
             com.neoxr.notify.notify.NotifyWidget.refresh(context)
@@ -129,10 +141,26 @@ class HistoryStore private constructor(private val context: Context) {
     }
 
     fun prune() = edit { it }
-    fun add(item: HistoryItem) = edit { listOf(item) + it }
+    private fun attachment(item: HistoryItem) = File(context.noBackupFilesDir, "picture-${item.id}.json")
+
+    fun fullPayload(item: HistoryItem): String {
+        if (!item.hasAttachment) return item.payload
+        return runCatching {
+            val raw = attachment(item).readText()
+            require(historyPayload(raw, JSONObject(raw)) == item.payload)
+            raw
+        }.getOrDefault(item.payload)
+    }
+
+    @Synchronized
+    fun add(item: HistoryItem, original: String? = null) {
+        if (original != null) runCatching { attachment(item).writeText(original) }
+        edit { listOf(item) + it }
+        if (original != null && _items.value.none { it.id == item.id }) attachment(item).delete()
+    }
     fun remove(id: Long) = edit { rows -> rows.filterNot { it.id == id } }
     fun change(id: Long, fn: (HistoryItem) -> HistoryItem) = edit { rows -> rows.map { if (it.id == id) fn(it) else it } }
-    fun clear() = edit { emptyList() }
+    fun clear(includePinned: Boolean) = edit { afterClear(it,includePinned) }
     fun fail(source: String, reason: String) {
         add(HistoryItem(kotlin.random.Random.nextLong(), System.currentTimeMillis(), "Webhook", reason, "{}", source,
             error = reason, delivered = false))

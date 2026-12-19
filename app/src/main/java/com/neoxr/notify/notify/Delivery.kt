@@ -2,8 +2,6 @@ package com.neoxr.notify.notify
 
 import android.app.*
 import android.content.*
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.work.*
 import com.neoxr.notify.data.*
@@ -13,7 +11,6 @@ import java.io.File
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HttpsURLConnection
 
 internal fun readPicture(input: java.io.InputStream, length: Int): Pair<ByteArray, Int> {
     val limit = 2 * 1024 * 1024
@@ -35,27 +32,6 @@ internal fun readPicture(input: java.io.InputStream, length: Int): Pair<ByteArra
     require(size > 0)
     return buffer to size
 }
-
-internal fun downloadPicture(raw: String, allowed: String): Bitmap? = runCatching {
-    val uri = URI(raw)
-    require(uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1,443))
-    require(!uri.host.isNullOrBlank() && allowed.split(",").any { it.trim().equals(uri.host, true) })
-    val conn = uri.toURL().openConnection() as HttpsURLConnection
-    try {
-        conn.instanceFollowRedirects = false
-        conn.readTimeout = 3000
-        conn.connectTimeout = 3000
-        require(conn.responseCode == 200 && conn.contentType?.startsWith("image/") == true)
-        val (buffer, size) = conn.inputStream.use { readPicture(it, conn.contentLength) }
-        val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(buffer, 0, size, opt)
-        require(opt.outHeight in 1..8192 && opt.outWidth in 1..8192)
-        opt.inJustDecodeBounds = false
-        while (maxOf(opt.outHeight,opt.outWidth)/opt.inSampleSize.coerceAtLeast(1) > 768)
-            opt.inSampleSize = opt.inSampleSize.coerceAtLeast(1)*2
-        BitmapFactory.decodeByteArray(buffer,0,size,opt)
-    } finally { conn.disconnect() }
-}.getOrNull()
 
 internal fun actionIntent(c: Context, item: JSONObject, id: Long, index: Int): PendingIntent? {
     val value = item.optString("value").take(2048)

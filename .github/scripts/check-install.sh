@@ -156,6 +156,7 @@ if grep -Fq '● Test notification' preview/history.xml; then
 fi
 tap history "Clear all"
 screen confirm "Clear all history?"
+screen pin-option "Include pinned notifications"
 tap confirm Cancel
 screen kept "Clear all"
 tap kept "Clear all"

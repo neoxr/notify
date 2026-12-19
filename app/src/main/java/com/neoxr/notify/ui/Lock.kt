@@ -20,7 +20,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import com.neoxr.notify.R
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -124,10 +123,7 @@ internal val LocalLock = staticCompositionLocalOf<AppLock> { error("Lock unavail
 @Composable
 private fun NotifyBadge() {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp),contentAlignment = Alignment.Center) {
-        Box(Modifier.size(76.dp).background(androidx.compose.ui.res.colorResource(R.color.ic_launcher_background),
-            MaterialTheme.shapes.large),contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_launcher_foreground, 76, Color.White)
-        }
+        NotifyLogo(76)
     }
 }
 

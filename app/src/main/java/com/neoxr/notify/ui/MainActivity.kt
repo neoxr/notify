@@ -133,9 +133,7 @@ private fun LaunchScreen(finish: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(Modifier.size(88.dp).background(Coal, MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_notify_bell, 48, Color.White)
-        }
+        NotifyLogo(88)
         Spacer(Modifier.height(26.dp))
         Box(Modifier.size(136.dp, 4.dp).background(palette.outlineVariant, CircleShape)) {
             Box(Modifier.fillMaxWidth(progress.value).fillMaxHeight().background(palette.primary, CircleShape))
@@ -227,6 +225,14 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun NotifyLogo(size: Int) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(size.dp).background(colors.onBackground, CircleShape), contentAlignment = Alignment.Center) {
+        Glyph(R.drawable.ic_notify_bell, size * 56 / 100, colors.background)
     }
 }
 

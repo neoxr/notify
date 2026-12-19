@@ -141,8 +141,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
         val push = devices.firstOrNull { it.enabled }
         if (channel == null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(painterResource(R.drawable.ic_notify_bell), null,
-                    Modifier.size(38.dp).clip(CircleShape).background(Coal).padding(8.dp), tint = Color.White)
+                NotifyLogo(38)
                 Text(t.appTitle, style = MaterialTheme.typography.titleLarge)
             }
             Text(t.receiveTitle, style = MaterialTheme.typography.titleMedium)

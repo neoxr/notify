@@ -226,6 +226,8 @@ internal fun DeveloperTools(s: AppSettings) {
         Panel(t.tr("API documentation","Dokumentasi API")) {
             Text(t.tr("POST a JSON object. Replace WEBHOOK_TOKEN with your Worker or LAN token. FCM data must fit 4 KB.",
                 "Kirim objek JSON dengan POST. Ganti WEBHOOK_TOKEN dengan token Worker atau LAN. Data FCM maksimal 4 KB."))
+            Text(t.tr("For image, use a trusted HTTPS URL, raw Base64 or data:image/png;base64,… Use URLs for photos sent through FCM.",
+                "Isi image dengan URL HTTPS tepercaya, Base64 langsung atau data:image/png;base64,… Gunakan URL untuk foto lewat FCM."))
             Text(t.tr("Same id updates a notification. timeout uses seconds. schedule accepts UTC ISO 8601 or Unix time. Enable optional features in Settings first.",
                 "ID sama memperbarui notifikasi. timeout dalam detik. schedule menerima ISO 8601 UTC atau waktu Unix. Aktifkan fitur opsional di Pengaturan."))
             HorizontalDivider()

@@ -358,7 +358,7 @@ XML
   launch
   screen long-home "Receive notifications"
   tap long-home Network
-  screen long-url "notify.example.org" scroll
+  screen long-url "Copy endpoint" scroll 16
   python3 - <<'PY'
 import re
 import subprocess
@@ -369,12 +369,20 @@ def bounds(n):
 
 def locate(root):
     nodes = list(root.iter('node'))
-    url = next(n for n in nodes if 'notify.example.org' in n.get('text', ''))
-    left, top, right, bottom = bounds(url)
-    y = (top + bottom) // 2
-    copy = next(n for n in nodes if n.get('text') == 'Copy' and bounds(n)[1] <= y <= bounds(n)[3])
-    assert bounds(copy)[0] >= right
-    return left, right, y, bounds(copy)
+    for n in nodes:
+        if 'notify.example.org' not in n.get('text', '') or n.get('class') == 'android.widget.EditText':
+            continue
+        left, top, right, bottom = bounds(n)
+        y = (top + bottom) // 2
+        for control in nodes:
+            if 'Copy endpoint' not in control.get('content-desc', ''):
+                continue
+            button = bounds(control)
+            if button[1] <= y <= button[3]:
+                assert button[0] >= right and right - left > 48
+                return left, right, y, button
+    raise AssertionError([(n.get('class'),n.get('text','')[:24],n.get('content-desc'),n.get('bounds'))
+                          for n in nodes if n.get('text') or n.get('content-desc')])
 
 left, right, y, button = locate(ET.parse('preview/long-url.xml'))
 subprocess.run(['adb','shell','input','swipe',str(right-12),str(y),str(left+12),str(y),'500'],check=True)

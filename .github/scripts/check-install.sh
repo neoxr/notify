@@ -197,8 +197,11 @@ PY
     sleep 1
     adb shell input text 123456
     sleep 1
-    adb shell input keyevent 4
-    sleep 1
+    # A hardware keyboard can leave the IME hidden. Back would exit App Lock.
+    if adb shell dumpsys input_method | grep 'mInputShown=true' >/dev/null; then
+      adb shell input keyevent 4
+      sleep 1
+    fi
   done
   screen save-pin "Save lock" scroll
   tap save-pin "Save lock"

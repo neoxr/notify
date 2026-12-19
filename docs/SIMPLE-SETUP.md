@@ -14,7 +14,7 @@ You’ll need an Android 8 or newer phone with Google Play services, a browser, 
 
 1. On your phone, open the [latest Notify release](https://github.com/neoxr/notify/releases/latest). Under **Assets**, download the file named `Notify-v…apk`. Skip the **Source code** archives.
 2. Open the APK and tap **Install**. If Android asks for permission to install apps from your browser, allow it temporarily. You can revoke that permission afterward.
-3. Open Notify, allow notifications and tap **Home → Send test notification**. Check the Android notification shade and the **History** tab.
+3. Open Notify and tap **Allow notifications** on Home if shown. Grant access, then tap **Home → Send test notification**. Check the Android notification shade and the **History** tab.
 
 This first test checks local notifications. Step 9 tests delivery over the internet.
 
@@ -171,7 +171,7 @@ Siapkan HP Android 8 atau lebih baru dengan Google Play services, browser, akun 
 
 1. Buka [rilis terbaru Notify](https://github.com/neoxr/notify/releases/latest) di HP. Di **Assets**, pilih berkas bernama `Notify-v…apk`. Lewati arsip **Source code**.
 2. Buka APK dan pilih **Instal**. Jika Android meminta izin memasang aplikasi dari browser, izinkan sementara. Cabut kembali izin tersebut setelah instalasi selesai.
-3. Buka Notify, izinkan notifikasi, lalu ketuk **Home → Send test notification**. Pastikan pesan muncul di panel notifikasi Android dan tab **History**.
+3. Buka Notify dan ketuk **Izinkan notifikasi** di Beranda jika muncul. Beri izin, lalu ketuk **Home → Send test notification**. Pastikan pesan muncul di panel notifikasi Android dan tab **History**.
 
 Tes ini hanya memeriksa notifikasi lokal. Pengiriman lewat internet diuji di langkah 9.
 

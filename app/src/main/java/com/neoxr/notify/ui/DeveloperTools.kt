@@ -236,7 +236,7 @@ internal fun DeveloperTools(s: AppSettings) {
             Text(t.tr("Endpoint","Alamat tujuan"), style=MaterialTheme.typography.labelLarge)
             val names = listOf("LAN") + devices.mapIndexed { i,d -> "${i+1} · ${d.name}" }
             Chips(names,names.getOrElse(destination){ "LAN" }) { destination=names.indexOf(it) }
-            TextButton({ copyText(c,"URL",url) }) { Text(url) }
+            EndpointBox(url)
             Chips(listOf("cURL","JavaScript","Python","PHP","Go"),language) { language=it }
             val sample = sampleRequest(language,url,json)
             CodeEditor(language,sample,parsed!=null)

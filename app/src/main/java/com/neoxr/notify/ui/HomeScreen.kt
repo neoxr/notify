@@ -4,6 +4,11 @@ import androidx.compose.animation.AnimatedContent
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.push.Push
 import android.Manifest
+import android.content.Intent
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -94,10 +99,20 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
     val customUrl = settings.publicUrl.trim().ifBlank { null }
     val primaryUrl = customUrl ?: localEndpoints.firstOrNull()
 
+    val manager = remember(context) { NotificationManagerCompat.from(context) }
+    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        allowed = manager.areNotificationsEnabled()
+        if (allowed) denied = false
+        onPauseOrDispose { }
+    }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        allowed = manager.areNotificationsEnabled()
+        denied = !granted
         if (granted) {
             pendingAction?.invoke()
         } else {
@@ -143,6 +158,38 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 NotifyLogo(38)
                 Text(t.appTitle, style = MaterialTheme.typography.titleLarge)
+            }
+            if (!allowed) {
+                val request = Build.VERSION.SDK_INT >= 33 && !denied &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                val colors = MaterialTheme.colorScheme
+                Surface(shape = MaterialTheme.shapes.large, color = colors.primary.copy(alpha = .09f)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(painterResource(R.drawable.ic_notify_bell), null, Modifier.size(22.dp), tint = colors.primary)
+                            Text(t.tr("Notifications are off", "Notifikasi nonaktif"), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(t.tr("Allow Notify to show alerts from LAN and FCM.",
+                            "Izinkan Notify menampilkan notifikasi dari LAN dan FCM."),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Button(onClick = {
+                            if (request) withNotificationPermission { }
+                            else {
+                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.parse("package:${context.packageName}")))
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (request) t.tr("Allow notifications", "Izinkan notifikasi")
+                                else t.tr("Open settings", "Buka pengaturan"))
+                        }
+                    }
+                }
             }
             Text(t.receiveTitle, style = MaterialTheme.typography.titleMedium)
             ChannelCard(Channel.Network, if (running) t.running else t.stopped, running) { select(Channel.Network) }

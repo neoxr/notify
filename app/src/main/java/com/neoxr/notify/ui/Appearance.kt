@@ -57,14 +57,15 @@ internal fun ColorPicker(label: String, selected: String, options: List<AccentOp
                     Box(
                         Modifier.weight(1f).height(50.dp)
                             .semantics { contentDescription = option.label }
-                            .selectable(active, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                            .selectable(active, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null, role = androidx.compose.ui.semantics.Role.RadioButton) {
                                 select(option.hex)
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        val ring = if (active) Modifier.border(2.dp, palette.onSurface, CircleShape) else Modifier
+                        val ring = if (active) Modifier.border(1.5.dp, palette.onSurface.copy(alpha = .24f), CircleShape) else Modifier
                         Box(Modifier.size(44.dp).then(ring).padding(4.dp)
-                            .background(option.color, CircleShape).border(1.dp, palette.outlineVariant, CircleShape),
+                            .background(option.color, CircleShape).border(1.dp, palette.onSurface.copy(alpha = .10f), CircleShape),
                             contentAlignment = Alignment.Center) {
                             if (active) Glyph(R.drawable.line_match, 21, option.color.foreground())
                         }
@@ -74,8 +75,9 @@ internal fun ColorPicker(label: String, selected: String, options: List<AccentOp
             }
         }
     }
-    OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Box(Modifier.size(20.dp).border(1.dp, palette.outlineVariant, CircleShape).background(current, CircleShape))
+    OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        border = BorderStroke(1.dp, palette.onSurface.copy(alpha = .14f))) {
+        Box(Modifier.size(20.dp).border(1.dp, palette.onSurface.copy(alpha = .10f), CircleShape).background(current, CircleShape))
         Spacer(Modifier.width(10.dp))
         Text(t.customColor)
     }

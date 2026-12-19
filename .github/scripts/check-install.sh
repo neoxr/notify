@@ -305,6 +305,7 @@ screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"
 screen tools "Payload Playground" scroll
 screen live "Live preview" scroll
+screen endpoint "Copy endpoint" scroll
 screen code "request.sh" scroll
 adb shell input keyevent 4
 screen menu-about "About" scroll
@@ -325,4 +326,18 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 29 ]]; then
   adb shell cmd uimode night yes
   launch
   screen home-dark Stopped
+fi
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 33 ]]; then
+  adb shell pm revoke "$package" android.permission.POST_NOTIFICATIONS
+  launch
+  screen permission "Allow notifications"
+  adb shell input keyevent KEYCODE_HOME
+  sleep 1
+  adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+  adb shell am start -W -n "$package/.ui.MainActivity"
+  screen granted "Receive notifications"
+  if grep -Fq "Allow notifications" preview/granted.xml; then
+    echo "Permission card still visible after grant"
+    exit 1
+  fi
 fi

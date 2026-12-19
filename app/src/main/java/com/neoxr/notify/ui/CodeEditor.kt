@@ -103,3 +103,22 @@ internal fun CodeEditor(language: String, sample: String, valid: Boolean) {
         }
     }
 }
+
+@Composable
+internal fun EndpointBox(url: String) {
+    val context = LocalContext.current
+    val t = LocalStrings.current
+    Surface(color = editorBackground, shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("POST", style = codeStyle, color = call)
+            Spacer(Modifier.width(10.dp))
+            SelectionContainer(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text(url, style = codeStyle)
+            }
+            IconButton(onClick = { copyText(context, "URL", url) }) {
+                Icon(androidx.compose.ui.res.painterResource(com.neoxr.notify.R.drawable.line_copy),
+                    t.tr("Copy endpoint", "Salin alamat tujuan"), Modifier.size(19.dp), tint = property)
+            }
+        }
+    }
+}

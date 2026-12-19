@@ -66,7 +66,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         "speech" to "Text to Speech", "appearance" to t.appearance,
         "security" to t.tr("Security & privacy","Keamanan dan privasi"),
         "storage" to t.tr("History & storage","Riwayat dan penyimpanan"),
-        "tools" to t.tr("Developer tools","Alat pengembang"), "about" to t.about)
+        "stats" to t.tr("Statistics","Statistik"), "tools" to t.tr("Developer tools","Alat pengembang"), "about" to t.about)
     androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
     androidx.compose.animation.AnimatedContent(page, transitionSpec = { pageSlide(targetState.isNotEmpty()) },
         label = "settings") { current ->
@@ -289,6 +289,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         }
         }
 
+        if (current == "stats") item { Statistics() }
         if (current == "about") item { AboutPanel() }
         if (current == "alerts") item { AlertControls(settings,repo) }
         if (current == "speech") item { VoiceControls(settings,repo) }

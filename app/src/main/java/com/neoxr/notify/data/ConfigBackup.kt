@@ -81,6 +81,8 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
             val root = try { JSONObject(plain.decodeToString()) } finally { plain.fill(0) }
             val json = root.getJSONObject("settings")
             // Backups through 1.2.2 used the bundled font.
+            for (key in listOf("lockOnScreenOff","keepPins","maskSensitive")) if (!json.has(key)) json.put(key,false)
+            if (!json.has("defaultTimeout")) json.put("defaultTimeout",0)
             if (!json.has("keepLanAwake")) json.put("keepLanAwake", false)
             if (!json.has("systemFont")) json.put("systemFont", false)
             if (json.optInt("backupOptions", 0) == 0) {

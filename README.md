@@ -43,7 +43,7 @@ Allow notifications, tap **Home → Send test notification**, then open **Histor
 
 ### Customize alerts
 
-[Notify 1.3 feature guide and JSON examples](docs/FEATURES.md#english)
+[Notify 1.4 feature guide and JSON examples](docs/FEATURES.md#english)
 
 - Use **Settings → Notification** to change templates, local audio, vibration, icon and LED color. For a payload with `{"order":{"id":123}}`, the template `Order #{{order.id}}` displays **Order #123**.
 - **Settings → Appearance** offers eight accents, custom HEX/RGB and English or Indonesian.
@@ -100,7 +100,7 @@ Izinkan notifikasi, ketuk **Beranda → Kirim notifikasi tes**, lalu buka **Riwa
 
 ### Sesuaikan notifikasi
 
-[Panduan fitur Notify 1.3 dan contoh JSON](docs/FEATURES.md#bahasa-indonesia)
+[Panduan fitur Notify 1.4 dan contoh JSON](docs/FEATURES.md#bahasa-indonesia)
 
 - **Pengaturan → Notifikasi** mengatur templat, audio lokal, getaran, ikon dan warna LED. Dengan data `{"order":{"id":123}}`, templat `Pesanan #{{order.id}}` menampilkan **Pesanan #123**.
 - **Pengaturan → Tampilan** menyediakan delapan warna aksen, HEX/RGB kustom dan pilihan bahasa Inggris atau Indonesia.

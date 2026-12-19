@@ -15,6 +15,7 @@ class NotifyApp : Application() {
         com.neoxr.notify.push.FirebaseConfig.load(this)
         com.neoxr.notify.push.Push.load(this)
         SettingsRepository.get(this)
+        com.neoxr.notify.data.Metrics.load(this)
         HistoryStore.get(this).configure()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             combine(ServerState.running,Push.devices) { _, _ -> Unit }.collect { NotifyWidget.refresh(this@NotifyApp) }

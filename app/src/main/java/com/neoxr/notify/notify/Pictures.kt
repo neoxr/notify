@@ -40,22 +40,25 @@ private fun bitmap(buffer: ByteArray, size: Int): Bitmap? {
     return BitmapFactory.decodeByteArray(buffer,0,size,opt)
 }
 
-internal fun loadPicture(raw: String, allowed: String): Bitmap? = runCatching {
+internal fun loadPicture(raw:String,allowed:String):Bitmap? = pictureResult(raw,allowed).getOrNull()
+
+internal fun pictureResult(raw: String, allowed: String): Result<Bitmap> = runCatching {
     if (!raw.contains("://")) {
         val bytes = inlineImage(raw)
-        return@runCatching bitmap(bytes,bytes.size)
+        return@runCatching requireNotNull(bitmap(bytes,bytes.size))
     }
-    val uri = trustedImage(raw,allowed) ?: return@runCatching null
+    val uri = requireNotNull(trustedImage(raw,allowed)) { "host" }
     val conn = uri.toURL().openConnection() as HttpsURLConnection
     try {
         conn.instanceFollowRedirects = false
         conn.readTimeout = 3000
         conn.connectTimeout = 3000
-        require(conn.responseCode == 200 && conn.contentType?.startsWith("image/") == true)
+        require(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+        require(conn.contentType?.startsWith("image/") == true) { "format" }
         val (buffer, size) = conn.inputStream.use { readPicture(it, conn.contentLength) }
-        bitmap(buffer,size)
+        requireNotNull(bitmap(buffer,size))
     } finally { conn.disconnect() }
-}.getOrNull()
+}
 
 // Large inline pictures would otherwise be truncated by the 64 KiB history limit.
 // Keep the original request in private storage and only small metadata in preferences.

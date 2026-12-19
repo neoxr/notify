@@ -23,9 +23,9 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
 internal data class Device(val url: String, val id: String, val key: String,
-    val name: String = "FCM", val icon: String = "☁", val enabled: Boolean = true) {
+    val name: String = "FCM", val icon: String = "☁", val enabled: Boolean = true, val audio:String="", val topics:String="", val pending:String="") {
     fun profile(): JSONObject = JSONObject().put("url",url).put("name",name).put("icon",icon)
-    fun encode(): JSONObject = profile().put("id",id).put("key",key).put("enabled",enabled)
+    fun encode(): JSONObject = profile().put("id",id).put("key",key).put("enabled",enabled).put("audio",audio).put("topics",topics).put("pending",pending)
     val webhook get() = "$url/api/webhook/$id"
 }
 
@@ -51,7 +51,7 @@ internal object Push {
             (0 until rows.length()).map { index ->
                 val json = rows.getJSONObject(index)
                 Device(workerOrigin(json.getString("url")), json.getString("id"), json.getString("key"),
-                    json.optString("name","FCM"),json.optString("icon","☁"),json.optBoolean("enabled",true))
+                    json.optString("name","FCM"),json.optString("icon","☁"),json.optBoolean("enabled",true),json.optString("audio"),json.optString("topics"),json.optString("pending"))
             }
         }.getOrDefault(emptyList())
         devices.value = list
@@ -91,6 +91,32 @@ internal object Push {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun replace(context: Context, d:Device) = save(context, devices.value.map { if(it.id==d.id) d else it })
+
+    @Synchronized fun sound(c:Context,id:String,uri:String) = replace(c,requireNotNull(find(id)).copy(audio=uri))
+
+    @Synchronized fun topics(c:Context,id:String,value:String) {
+        val d = requireNotNull(find(id))
+        val names = value.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        require(names.size <= 16 && names.all { it.matches(Regex("[A-Za-z0-9_.-]{1,48}")) })
+        send(d.url+"/api/topics/"+id,"POST",d.key,JSONObject().put("topics",JSONArray(names)))
+        replace(c,d.copy(topics=names.joinToString(",")))
+    }
+
+    @Synchronized fun rotate(c:Context,id:String) {
+        val d = requireNotNull(find(id))
+        val next = d.pending.ifBlank { UUID.randomUUID().toString() }
+        replace(c,d.copy(pending=next))
+        try {
+            send(d.url+"/api/rotate/"+id,"POST",d.key,JSONObject().put("key",next))
+        } catch (e:PushHttpError) {
+            // A lost successful response can leave the server on the pending key.
+            if (e.status != 401) throw e
+            refresh(d.copy(key=next))
+        }
+        replace(c,d.copy(key=next,pending=""))
     }
 
     private fun token() = Tasks.await(FirebaseMessaging.getInstance().token, 30, TimeUnit.SECONDS)
@@ -186,7 +212,10 @@ class PushService : FirebaseMessagingService() {
             return
         }
         runCatching {
-            NotificationHelper.show(this,s,payload,source,device = device.id,event = message.data["event"].orEmpty())
+            NotificationHelper.show(this,s,payload,source,device = device.id,event = message.data["event"].orEmpty(),
+                latency = (message.data["sentAt"]?.toLongOrNull() ?: message.sentTime).let { sent ->
+                    if (sent > 0) (System.currentTimeMillis()-sent).coerceAtLeast(0) else -1
+                })
         }.onFailure { HistoryStore.get(this).fail(source,"FCM delivery failed") }
     }
 }

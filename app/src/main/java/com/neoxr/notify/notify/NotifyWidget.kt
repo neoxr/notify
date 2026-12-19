@@ -20,7 +20,7 @@ class NotifyWidget: AppWidgetProvider() {
             val rows = HistoryStore.get(c).items.value
             val s = SettingsRepository.get(c).settings.value
             val unlocked = c.getSharedPreferences("local-lock",0).getString("mode","off") == "off"
-            val title = if (s.widgetPreview && unlocked && !s.privateAlerts) rows.firstOrNull()?.title else null
+            val title = if (!s.maskSensitive && s.widgetPreview && unlocked && !s.privateAlerts) rows.firstOrNull()?.title else null
             val text = title ?: if (s.language=="id") "${rows.size} tersimpan" else "${rows.size} saved"
             val views = RemoteViews(c.packageName, R.layout.notify_widget)
             views.setTextViewText(R.id.widgetText,"Notify   ·   LAN ${if (ServerState.running.value) "●" else "○"}   FCM ${Push.devices.value.count { it.enabled }}\n$text")

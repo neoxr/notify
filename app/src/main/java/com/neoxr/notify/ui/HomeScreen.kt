@@ -151,7 +151,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
                 Text(t.sendTestNotification)
             }
             val history by HistoryStore.get(context).items.collectAsStateWithLifecycle()
-            ActivityCard(history, openHistory)
+            ActivityCard(history, settings.maskSensitive, openHistory)
             return@Column
         }
 
@@ -320,7 +320,7 @@ private fun EndpointRow(url: String) {
 }
 
 @Composable
-private fun ActivityCard(history: List<HistoryItem>, open: (Long?) -> Unit) {
+private fun ActivityCard(history: List<HistoryItem>, masked:Boolean, open: (Long?) -> Unit) {
     val t = LocalStrings.current
     val colors = MaterialTheme.colorScheme
     val latest = history.firstOrNull()
@@ -348,11 +348,11 @@ private fun ActivityCard(history: List<HistoryItem>, open: (Long?) -> Unit) {
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(latest.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        Text(com.neoxr.notify.data.conceal(latest.title,masked), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(formatTimestamp(latest.timestamp), style = MaterialTheme.typography.labelSmall, color = muted)
                     }
-                    Text(latest.message, style = MaterialTheme.typography.bodyMedium, color = muted,
+                    Text(com.neoxr.notify.data.conceal(latest.message,masked), style = MaterialTheme.typography.bodyMedium, color = muted,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

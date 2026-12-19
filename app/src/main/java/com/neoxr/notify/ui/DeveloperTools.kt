@@ -153,10 +153,11 @@ private fun NotificationPreview(s: AppSettings, json: String, parsed: JSONObject
                 Text("Notify",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
                 Text(t.tr("Now","Sekarang"),style=MaterialTheme.typography.labelMedium,color=palette.onSurfaceVariant)
             }
-            Text(Template.renderTitle(s.titleTemplate,json,"Playground"),style=MaterialTheme.typography.titleMedium,
+            Text(conceal(Template.renderTitle(s.titleTemplate,json,"Playground"),s.maskSensitive),style=MaterialTheme.typography.titleMedium,
                 maxLines=2,overflow=TextOverflow.Ellipsis)
-            Text(Template.renderBody(s.bodyTemplate,json,"Playground"),style=MaterialTheme.typography.bodyMedium,
+            Text(conceal(Template.renderBody(s.bodyTemplate,json,"Playground"),s.maskSensitive),style=MaterialTheme.typography.bodyMedium,
                 maxLines=5,overflow=TextOverflow.Ellipsis,color=palette.onSurfaceVariant)
+            if (!s.maskSensitive) com.neoxr.notify.notify.imageSource(json)?.let { HistoryPicture(null,it) }
             parsed.optJSONObject("progress")?.let { progress ->
                 val max = progress.optInt("max",100).coerceAtLeast(1)
                 val n = progress.optInt("current").coerceIn(0,max)
@@ -205,6 +206,7 @@ internal fun DeveloperTools(s: AppSettings) {
                     color=if (parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     style=MaterialTheme.typography.labelMedium)
             }
+            TemplateLibrary(json,parsed!=null) { json=it }
             OutlinedTextField(json,{ if (it.length <= 16000) json=it },Modifier.fillMaxWidth(),minLines=4,maxLines=9,
                 colors=inputColors,textStyle=codeStyle,visualTransformation=JsonColors,
                 shape=MaterialTheme.shapes.medium,isError=parsed==null)
@@ -239,7 +241,7 @@ internal fun DeveloperTools(s: AppSettings) {
             val sample = sampleRequest(language,url,json)
             CodeEditor(language,sample,parsed!=null)
             Text(t.tr("Payload fields","Kolom payload"),style=MaterialTheme.typography.labelLarge)
-            Text("title · message · id · group · icon · color · priority · sound · vibrate · timeout · persistent · progress · schedule · image · actions · tts · receipt",
+            Text("title · message · id · group · category · icon · large_icon · color · priority · sound · vibrate · timeout · persistent · progress · schedule · image · actions · tts · receipt",
                 color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
         }
     }

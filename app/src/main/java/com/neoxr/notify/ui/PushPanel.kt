@@ -92,7 +92,7 @@ internal fun PushPanel() {
         }
         if (status.isNotEmpty()) Text(status)
     }
-    list.forEach { d ->
+    list.forEach { d -> key(d.id) {
         Panel("${d.icon} ${d.name}") {
             Toggle(t.connected,d.enabled) { run(d.name) { Push.toggle(c,d) } }
             Text(d.webhook,style = MaterialTheme.typography.bodySmall)
@@ -100,9 +100,29 @@ internal fun PushPanel() {
             OutlinedButton({ run("FCM") { Push.refresh(d) } },Modifier.fillMaxWidth()) {
                 Text(t.tr("Test & refresh token","Uji dan perbarui token"))
             }
+            val sound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) run(d.name) {
+                    c.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    Push.sound(c,d.id,uri.toString())
+                }
+            }
+            TextButton({ sound.launch(arrayOf("audio/*")) }) {
+                Text(if (d.audio.isEmpty()) t.tr("Choose Worker sound","Pilih suara Worker") else t.tr("Change Worker sound","Ganti suara Worker"))
+            }
+            if (d.audio.isNotEmpty()) TextButton({ run(d.name) { Push.sound(c,d.id,"") } }) { Text(t.tr("Use default sound","Gunakan suara bawaan")) }
+            var topics by remember(d.topics) { mutableStateOf(d.topics) }
+            Field(t.tr("Topics, comma separated","Topik, pisahkan dengan koma"),topics) { topics=it.take(784) }
+            TextButton({ run("Topics") { Push.topics(c,d.id,topics) } }) { Text(t.tr("Save subscriptions","Simpan langganan")) }
+            var confirm by remember { mutableStateOf(false) }
+            TextButton({ confirm=true }) { Text(t.tr("Rotate device key","Ganti kunci perangkat")) }
+            if (confirm) AlertDialog(onDismissRequest={confirm=false},
+                title={ Text(t.tr("Replace device key?","Ganti kunci perangkat?")) },
+                text={ Text(t.tr("The webhook URL stays the same. Requires Worker 1.4.","URL webhook tetap sama. Perlu Worker 1.4.")) },
+                confirmButton={ TextButton({confirm=false; run(d.name) { Push.rotate(c,d.id) }}) { Text(t.tr("Rotate","Ganti")) } },
+                dismissButton={ TextButton({confirm=false}) { Text(t.cancelColor) } })
             TextButton({ run(t.disconnecting) { Push.disconnect(c,d) } }) { Text(t.pushDisconnect) }
         }
-    }
+    } }
     if (project != null) Panel(t.tr("Add Worker","Tambah Worker")) {
         objects(settings.profiles).filter { row -> list.none { it.url == row.optString("url") } }.forEach { row ->
             TextButton({

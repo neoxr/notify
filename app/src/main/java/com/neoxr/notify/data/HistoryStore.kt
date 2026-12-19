@@ -22,6 +22,9 @@ data class HistoryItem(
     val error: String = "",
     val device: String = "",
     val event: String = "",
+    val bookmarked: Boolean = false,
+    val latency: Long = -1,
+    val deletedAt: Long = 0,
     val delivered: Boolean
 ) {
     internal val hasAttachment = payload.contains(LOCAL_PICTURE)
@@ -38,6 +41,9 @@ data class HistoryItem(
         put("error", error)
         put("device", device)
         put("event", event)
+        put("bookmarked", bookmarked)
+        put("latency", latency)
+        put("deletedAt", deletedAt)
         put("delivered", delivered)
     }
 
@@ -54,6 +60,8 @@ data class HistoryItem(
             error = o.optString("error"),
             device = o.optString("device"),
             event = o.optString("event"),
+            bookmarked = o.optBoolean("bookmarked"),
+            latency = o.optLong("latency",-1),
             delivered = o.optBoolean("delivered", true)
         )
     }
@@ -71,7 +79,7 @@ fun retain(rows: List<HistoryItem>, settings: AppSettings, now: Long): List<Hist
     val days = settings.retention
     val cutoff = if (days in 1..30) now - days * 86400000L else Long.MIN_VALUE
     val limit = settings.capacity.coerceIn(50, 1000)
-    val fresh = if (rows.none { it.timestamp <= cutoff }) rows else rows.filter { it.timestamp > cutoff }
+    val fresh = if (rows.none { it.timestamp <= cutoff && !(settings.keepPins && it.pinned) }) rows else rows.filter { it.timestamp > cutoff || settings.keepPins && it.pinned }
     val kept = if (fresh.size <= limit) fresh else fresh.sortedByDescending { it.pinned }.take(limit)
     for (i in 1 until kept.size) {
         if (kept[i].timestamp > kept[i - 1].timestamp) return kept.sortedByDescending { it.timestamp }
@@ -88,51 +96,85 @@ class PruneHistory(context: Context, params: androidx.work.WorkerParameters) : a
 
 class HistoryStore private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("notify_history", Context.MODE_PRIVATE)
-    private val _items = MutableStateFlow(load())
-    val items: StateFlow<List<HistoryItem>> = _items.asStateFlow()
+    private val file = File(context.noBackupFilesDir,"history.v1")
+    private val _trash = MutableStateFlow<List<HistoryItem>>(emptyList())
+    val trash = _trash.asStateFlow()
+    private val _items = MutableStateFlow<List<HistoryItem>>(emptyList())
+    val items = _items.asStateFlow()
+    var unavailable = false
+        private set
 
-    private fun load(): List<HistoryItem> {
-        val raw = prefs.getString(KEY, null) ?: return emptyList()
-        return runCatching {
+    init {
+        try {
+            val encrypted = file.exists()
+            val raw = if (encrypted) LocalVault.read(file) else prefs.getString(KEY,null) ?: "[]"
             val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { add(HistoryItem.fromJson(it)) }
-                }
+            val rows = List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                HistoryItem.fromJson(o).copy(deletedAt = if (encrypted) o.optLong("deletedAt") else 0)
             }
-        }.getOrDefault(emptyList())
+            _items.value = rows.filter { it.deletedAt == 0L }
+            _trash.value = rows.filter { it.deletedAt > 0 }
+            if (!encrypted && rows.isNotEmpty()) {
+                for (item in rows.filter { it.hasAttachment }) {
+                    val legacy = File(context.noBackupFilesDir,"picture-${item.id}.json")
+                    if (legacy.exists()) LocalVault.write(attachment(item),legacy.readText())
+                }
+                persist(rows)
+                check(LocalVault.read(file).isNotEmpty())
+            }
+            if (prefs.contains(KEY)) prefs.edit().remove(KEY).commit()
+            rows.filter { it.hasAttachment }.forEach { File(context.noBackupFilesDir,"picture-${it.id}.json").delete() }
+        } catch (_: Exception) { unavailable = true }
     }
 
-    private fun persist(items: List<HistoryItem>) {
-        val json = items.joinToString(separator = ",", prefix = "[", postfix = "]") { it.toJson().toString() }
-        prefs.edit().putString(KEY, json).apply()
+    private fun persist(rows: List<HistoryItem>) {
+        LocalVault.write(file,rows.joinToString(",", "[", "]") { it.toJson().toString() })
     }
 
     @Synchronized
-    fun edit(change: (List<HistoryItem>) -> List<HistoryItem>) {
-        val next = retain(change(_items.value), SettingsRepository.get(context).settings.value, System.currentTimeMillis())
-        if (next == _items.value) return
-        persist(next)
+    private fun update(nextRows: List<HistoryItem>, bin: List<HistoryItem>) {
+        if (unavailable) return
+        val now = System.currentTimeMillis()
         val previous = _items.value
+        val oldTrash = _trash.value
+        val next = retain(nextRows, SettingsRepository.get(context).settings.value, now)
+        val keep = bin.filter { now-it.deletedAt < 7*86400000L && next.none { row -> row.id == it.id } }.take(100)
+        if (next == previous && keep == oldTrash) return
+        val all = next + keep
+        persist(all)
         _items.value = next
-        if (previous.any { it.hasAttachment }) {
-            val ids = next.mapTo(HashSet()) { it.id }
-            previous.filter { it.id !in ids && it.hasAttachment }.forEach { attachment(it).delete() }
-        }
-        if (previous.isEmpty() != next.isEmpty()) scheduleCleanup()
+        _trash.value = keep
+        val ids = all.mapTo(HashSet()) { it.id }
+        (previous + oldTrash).filter { it.hasAttachment && it.id !in ids }.forEach { attachment(it).delete() }
+        if (previous.isEmpty() != next.isEmpty() || oldTrash.isEmpty() != keep.isEmpty()) scheduleCleanup()
         if (previous.size != next.size || previous.firstOrNull()?.title != next.firstOrNull()?.title)
             com.neoxr.notify.notify.NotifyWidget.refresh(context)
     }
 
-    @Synchronized
-    fun configure() {
+    @Synchronized fun edit(change: (List<HistoryItem>) -> List<HistoryItem>) = update(change(_items.value),_trash.value)
+    @Synchronized fun discard(ids: Set<Long>) {
+        val (removed,left) = _items.value.partition { it.id in ids }
+        update(left,removed.map { it.copy(deletedAt=System.currentTimeMillis()) } + _trash.value)
+    }
+    @Synchronized fun restore(id:Long): Boolean {
+        val row = _trash.value.find { it.id == id } ?: return false
+        val candidate = row.copy(deletedAt=0)
+        val retained = retain(listOf(candidate)+_items.value,SettingsRepository.get(context).settings.value,System.currentTimeMillis())
+        if (candidate !in retained || retained.size <= _items.value.size) return false
+        update(retained,_trash.value.filterNot { it.id == id })
+        return true
+    }
+    @Synchronized fun erase(id:Long? = null) = update(_items.value,_trash.value.filter { id != null && it.id != id })
+
+    @Synchronized fun configure() {
         prune()
         scheduleCleanup()
     }
 
     private fun scheduleCleanup() {
         val manager = androidx.work.WorkManager.getInstance(context)
-        if (_items.value.isEmpty() || SettingsRepository.get(context).settings.value.retention == 0) {
+        if (_trash.value.isEmpty() && (_items.value.isEmpty() || SettingsRepository.get(context).settings.value.retention == 0)) {
             manager.cancelUniqueWork("notify-prune")
         } else {
             val request = androidx.work.PeriodicWorkRequestBuilder<PruneHistory>(6, java.util.concurrent.TimeUnit.HOURS).build()
@@ -141,12 +183,12 @@ class HistoryStore private constructor(private val context: Context) {
     }
 
     fun prune() = edit { it }
-    private fun attachment(item: HistoryItem) = File(context.noBackupFilesDir, "picture-${item.id}.json")
+    private fun attachment(item: HistoryItem) = File(context.noBackupFilesDir, "picture-${item.id}.vault")
 
     fun fullPayload(item: HistoryItem): String {
         if (!item.hasAttachment) return item.payload
         return runCatching {
-            val raw = attachment(item).readText()
+            val raw = LocalVault.read(attachment(item))
             require(historyPayload(raw, JSONObject(raw)) == item.payload)
             raw
         }.getOrDefault(item.payload)
@@ -154,13 +196,14 @@ class HistoryStore private constructor(private val context: Context) {
 
     @Synchronized
     fun add(item: HistoryItem, original: String? = null) {
-        if (original != null) runCatching { attachment(item).writeText(original) }
+        Metrics.record(context,item)
+        if (original != null) runCatching { LocalVault.write(attachment(item),original) }
         edit { listOf(item) + it }
         if (original != null && _items.value.none { it.id == item.id }) attachment(item).delete()
     }
-    fun remove(id: Long) = edit { rows -> rows.filterNot { it.id == id } }
+    fun remove(id: Long) = discard(setOf(id))
     fun change(id: Long, fn: (HistoryItem) -> HistoryItem) = edit { rows -> rows.map { if (it.id == id) fn(it) else it } }
-    fun clear(includePinned: Boolean) = edit { afterClear(it,includePinned) }
+    @Synchronized fun clear(includePinned: Boolean) = discard(_items.value.filter { includePinned || !it.pinned }.map { it.id }.toSet())
     fun fail(source: String, reason: String) {
         add(HistoryItem(kotlin.random.Random.nextLong(), System.currentTimeMillis(), "Webhook", reason, "{}", source,
             error = reason, delivered = false))

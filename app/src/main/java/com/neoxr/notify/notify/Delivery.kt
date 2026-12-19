@@ -14,14 +14,14 @@ import java.util.concurrent.TimeUnit
 
 internal fun readPicture(input: java.io.InputStream, length: Int): Pair<ByteArray, Int> {
     val limit = 2 * 1024 * 1024
-    require(length <= limit)
+    require(length <= limit) { "size" }
     var buffer = ByteArray(if (length > 0) length else 16 * 1024)
     var size = 0
     while (true) {
         if (size == buffer.size) {
             val extra = input.read()
             if (extra < 0) break
-            require(size < limit)
+            require(size < limit) { "size" }
             buffer = buffer.copyOf((size * 2).coerceAtMost(limit))
             buffer[size++] = extra.toByte()
         }
@@ -63,10 +63,10 @@ class ScheduledAlert(context: Context, params: WorkerParameters) : Worker(contex
         val file = File(c.noBackupFilesDir, "alert-$id")
         if (!file.exists()) return Result.failure()
         return try {
-            val json = JSONObject(file.readText())
+            val json = JSONObject(if (inputData.getBoolean("sealed",false)) LocalVault.read(file) else file.readText())
             val s = SettingsRepository.get(c).settings.value
             val device = json.getString("device")
-            if (s.scheduling && (device.isEmpty() || Push.find(device)?.enabled == true)) {
+            if ((s.scheduling || json.optBoolean("snooze")) && (device.isEmpty() || Push.find(device)?.enabled == true)) {
                 NotificationHelper.show(c,s,json.getString("payload"),json.getString("source"),
                     device = device, event = json.getString("event"), scheduled = true)
             }
@@ -75,14 +75,14 @@ class ScheduledAlert(context: Context, params: WorkerParameters) : Worker(contex
     }
 
     companion object {
-        fun enqueue(c: Context, time: Long, payload: String, source: String, device: String, event: String) {
+        fun enqueue(c: Context, time: Long, payload: String, source: String, device: String, event: String, snooze:Boolean=false) {
             require(time - System.currentTimeMillis() <= TimeUnit.DAYS.toMillis(365))
-            require(payload.toByteArray().size <= 65536)
+            require(payload.toByteArray().size <= if (snooze) 1048576 else 65536)
             val dir = c.noBackupFilesDir
             require(dir.listFiles()?.count { it.name.startsWith("alert-") } ?: 0 < 200)
-            val job = OneTimeWorkRequestBuilder<ScheduledAlert>().setInitialDelay(
+            val job = OneTimeWorkRequestBuilder<ScheduledAlert>().setInputData(workDataOf("sealed" to true)).setInitialDelay(
                 (time - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
-            File(dir,"alert-${job.id}").writeText(JSONObject().put("payload",payload).put("source",source)
+            LocalVault.write(File(dir,"alert-${job.id}"),JSONObject().put("snooze",snooze).put("payload",payload).put("source",source)
                 .put("device",device).put("event",event).toString())
             WorkManager.getInstance(c).enqueue(job)
         }

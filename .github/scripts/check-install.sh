@@ -160,7 +160,7 @@ screen pin-option "Include pinned notifications"
 tap confirm Cancel
 screen kept "Clear all"
 tap kept "Clear all"
-screen delete "This cannot be undone."
+screen delete "Moved to Trash"
 tap delete Delete
 screen empty "No webhooks yet"
 tap empty Backup
@@ -269,6 +269,25 @@ PY
   screen disable "Disable lock" scroll
   tap disable "Disable lock"
   screen disabled "Current · None"
+  screen masking "Sensitive masking" scroll
+  # Locate the switch on the same row. Keep the default off after checking both transitions.
+  for state in false true done; do
+    screen masking "Sensitive masking"
+    python3 - "$state" <<'PYMASK'
+import re, subprocess, sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse("preview/masking.xml").iter("node"))
+def bounds(n):
+    return list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+label = next(n for n in nodes if n.get("text")=="Sensitive masking")
+_,top,_,bottom = bounds(label)
+switches = [n for n in nodes if n.get('checkable')=='true' and bounds(n)[1] <= (top+bottom)//2 <= bounds(n)[3]]
+assert len(switches)==1 and switches[0].get("checked")==("true" if sys.argv[1]=="true" else "false"), "Unexpected masking switch state"
+left,y,right,b= bounds(switches[0])
+print("Verified masking", switches[0].get("checked"))
+if sys.argv[1] != "done":
+    subprocess.run(["adb","shell","input","tap",str((left+right)//2),str((y+b)//2)],check=True)
+PYMASK
+  done
 fi
 adb shell input keyevent 4
 screen menu-voice "Text to Speech" scroll
@@ -276,6 +295,11 @@ tap menu-voice "Text to Speech"
 screen speech "Read notifications aloud"
 screen reset-tts "Reset TTS settings" scroll
 tap reset-tts "Reset TTS settings"
+adb shell input keyevent 4
+screen menu-stats "Statistics" scroll
+tap menu-stats Statistics
+screen chart "Notification activity"
+screen periods "Monthly"
 adb shell input keyevent 4
 screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"

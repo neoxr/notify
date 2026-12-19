@@ -20,6 +20,7 @@ import org.json.JSONObject
 import com.neoxr.notify.R
 import com.neoxr.notify.data.AppSettings
 import com.neoxr.notify.data.HistoryItem
+import com.neoxr.notify.data.conceal
 import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.server.WebhookService
 import com.neoxr.notify.ui.MainActivity
@@ -169,12 +170,14 @@ object NotificationHelper {
         timestamp: Long = System.currentTimeMillis(),
         device: String = "",
         event: String = "",
+        latency: Long = -1,
         scheduled: Boolean = false
     ): HistoryItem {
         val id = lastId.updateAndGet { maxOf(it + 1, timestamp * 1000) }
         val data = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
         val hour = java.time.LocalTime.now().hour
-        val settings = alertOptions(base, data, source, hour)
+        val audio = com.neoxr.notify.push.Push.find(device)?.audio.orEmpty()
+        val settings = alertOptions(if (audio.isEmpty()) base else base.copy(soundUri=audio), data, source, hour)
         val image = (data.opt("image") as? String)?.trim().orEmpty()
         val display = if (image.isNotEmpty()) displayPayload(payload) else payload
         val saved = historyPayload(payload,data)
@@ -183,10 +186,10 @@ object NotificationHelper {
         val store = HistoryStore.get(context)
         fun result(delivered: Boolean, error: String = "") =
             HistoryItem(id, timestamp, title, message, saved, source, error = error,
-                device = device, event = event, delivered = delivered)
+                device = device, event = event, latency = latency, delivered = delivered)
         if (base.dedup && !scheduled && store.items.value.any {
                 it.source == source && it.payload == (if (it.hasAttachment) saved else payload) && timestamp - it.timestamp in 0..60000 && it.error.isEmpty()
-            }) return result(false, "duplicate")
+            }) return result(false, "duplicate").also { com.neoxr.notify.data.Metrics.record(context,it) }
         val due = dueTime(data)
         if (!scheduled && base.scheduling && due != null && due > timestamp) {
             ScheduledAlert.enqueue(context,due,payload,source,device,event)
@@ -218,9 +221,11 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val contentIntent = PendingIntent.getActivity(context, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
+        val visibleTitle = conceal(title,base.maskSensitive)
+        val visibleBody = conceal(message,base.maskSensitive)
         val bigText = buildString {
-            append(message)
-            if (settings.showRaw && payload.isNotBlank()) {
+            append(visibleBody)
+            if (!base.maskSensitive && settings.showRaw && payload.isNotBlank()) {
                 append("\n\n")
                 append(Template.pretty(display))
             }
@@ -234,8 +239,8 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(iconRes(settings.icon))
-            .setContentTitle(title)
-            .setContentText(message)
+            .setContentTitle(visibleTitle)
+            .setContentText(visibleBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setColor(parseColor(settings.ledColor))
             .setPriority(priority)
@@ -250,7 +255,7 @@ object NotificationHelper {
             val stable = device.ifBlank { source }
             java.util.UUID.nameUUIDFromBytes("$stable:$key".toByteArray()).toString()
         }
-        val group = data.optString("group").ifBlank { if (settings.grouping) source else "" }
+        val group = data.optString("group").ifBlank { if (settings.grouping) data.optString("category").ifBlank { source } else "" }
         if (group.isNotBlank()) builder.setGroup("notify:$device:" + group.take(128))
         val progress = data.optJSONObject("progress")
         if (progress != null) {
@@ -259,9 +264,9 @@ object NotificationHelper {
                 .setOnlyAlertOnce(true)
         }
         builder.setOngoing(data.optBoolean("persistent"))
-        val timeout = data.optLong("timeout").coerceIn(0,604800)
+        val timeout = data.optLong("timeout",base.defaultTimeout.toLong()).coerceIn(0,604800)
         if (timeout > 0) builder.setTimeoutAfter(timeout * 1000)
-        if (settings.actions) data.optJSONArray("actions")?.let { list ->
+        if (!base.maskSensitive && settings.actions) data.optJSONArray("actions")?.let { list ->
             for (index in 0 until minOf(3,list.length())) {
                 val action = list.optJSONObject(index) ?: continue
                 val intent = actionIntent(context,action,id,index) ?: continue
@@ -269,7 +274,11 @@ object NotificationHelper {
                 if (label.isNotBlank()) builder.addAction(0,label,intent)
             }
         }
-        if (image.isNotEmpty()) {
+        val large = data.optString("large_icon").ifBlank { data.optString("icon").takeIf { it.startsWith("https://") || it.startsWith("data:") || it.length > 64 }.orEmpty() }
+        if (!base.maskSensitive && large.isNotBlank()) loadPicture(large,base.images)?.let {
+            builder.setLargeIcon(android.graphics.Bitmap.createScaledBitmap(it,128,128,true))
+        }
+        if (!base.maskSensitive && image.isNotEmpty()) {
             loadPicture(image,base.images)?.let {
                 builder.setStyle(NotificationCompat.BigPictureStyle().bigPicture(it).setSummaryText(message))
             }
@@ -280,7 +289,7 @@ object NotificationHelper {
         } catch (_: SecurityException) { false }
         if (delivered && !(base.quiet && quietAt(base.quietStart,base.quietEnd,hour)) &&
             !(base.privateAlerts && context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked)) {
-            Speech.play(context,base,spoken(base,data,title,message))
+            Speech.play(context,base,conceal(spoken(base,data,title,message),base.maskSensitive))
         }
         return record(delivered)
     }

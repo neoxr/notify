@@ -60,6 +60,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.data.HistoryItem
 import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.data.markAllRead
+import com.neoxr.notify.data.conceal
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.AlertDialog
+import com.neoxr.notify.notify.ScheduledAlert
+import java.time.LocalDate
 import com.neoxr.notify.util.Template
 
 @Composable
@@ -77,24 +82,32 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
     var chosen by remember { mutableStateOf(setOf<Long>()) }
     var deleting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val bin by store.trash.collectAsStateWithLifecycle()
+    var from by remember { mutableStateOf<LocalDate?>(null) }
+    var until by remember { mutableStateOf<LocalDate?>(null) }
+    fun calendar(initial:LocalDate?,set:(LocalDate)->Unit) {
+        val d = initial ?: LocalDate.now()
+        android.app.DatePickerDialog(context,{ _,y,m,day -> set(LocalDate.of(y,m+1,day)) },d.year,d.monthValue-1,d.dayOfMonth).show()
+    }
     val labels = listOf(t.tr("All","Semua"), t.tr("Pinned","Disematkan"),t.tr("Unread","Belum dibaca"),
-        t.tr("Delivered","Terkirim"),t.tr("Errors","Gagal"),"FCM",t.tr("Today","Hari ini"))
-    val rows = remember(items,query,mode) {
+        t.tr("Delivered","Terkirim"),t.tr("Errors","Gagal"),"FCM",t.tr("Today","Hari ini"),t.tr("Bookmarks","Markah"),t.tr("Trash","Sampah"))
+    val rows = remember(items,bin,query,mode,from,until,settings.maskSensitive) {
         val zone = java.time.ZoneId.systemDefault()
         val today = if (mode == 6) java.time.LocalDate.now(zone) else null
-        items.filter { item ->
-            val textMatch = query.isEmpty() || item.title.contains(query,true) ||
-                item.message.contains(query,true) || item.source.contains(query,true)
-            val date = if (today != null || !textMatch)
+        (if (mode==8) bin else items).filter { item ->
+            val textMatch = query.isEmpty() || conceal(item.title,settings.maskSensitive).contains(query,true) ||
+                conceal(item.message,settings.maskSensitive).contains(query,true) || item.source.contains(query,true)
+            val date = if (from!=null || until!=null || today != null || !textMatch)
                 java.time.Instant.ofEpochMilli(item.timestamp).atZone(zone).toLocalDate() else null
             val match = textMatch || date?.toString()?.contains(query) == true
-            match && when(mode) {
+            match && (from == null || date!! >= from!!) && (until == null || date!! <= until!!) && when(mode) {
                 1 -> item.pinned
                 2 -> !item.read
                 3 -> item.delivered
                 4 -> !item.delivered
                 5 -> item.source.startsWith("FCM")
                 6 -> date == today
+                7 -> item.bookmarked
                 else -> true
             }
         }.sortedByDescending { it.pinned }
@@ -111,8 +124,9 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
             android.widget.Toast.makeText(context, if (ok) t.tr("Saved","Disimpan") else t.backupFailed,android.widget.Toast.LENGTH_SHORT).show()
         } else export = ""
     }
-    if (deleting) FeedbackSheet(t.confirmDelete,dismiss={deleting=false},delete={
-        store.edit { entries -> entries.filterNot { it.id in chosen } }
+    val trashHint=t.tr("Moved to Trash for up to 7 days (100 latest entries).","Masuk Sampah hingga 7 hari (100 entri terbaru).")
+    if (deleting) FeedbackSheet(t.confirmDelete,description=trashHint,dismiss={deleting=false},delete={
+        store.discard(chosen)
         chosen=emptySet(); selecting=false; deleting=false
     })
     Column(Modifier.fillMaxSize()) {
@@ -120,11 +134,16 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
         Text(t.tabHistory, Modifier.weight(1f).padding(start = 20.dp, top = 16.dp, bottom = 16.dp),
             style = MaterialTheme.typography.headlineMedium)
         TextButton({ filters = !filters }) { Text(t.tr("Filter","Filter")) }
-        TextButton({ selecting = !selecting; chosen=emptySet() }) { Text(if (selecting) t.cancelColor else t.tr("Select","Pilih")) }
+        if (mode != 8) TextButton({ selecting = !selecting; chosen=emptySet() }) { Text(if (selecting) t.cancelColor else t.tr("Select","Pilih")) }
         }
         if (filters) Column(Modifier.padding(horizontal=20.dp)) {
             Field(t.tr("Title, message, source or YYYY-MM-DD","Judul, pesan, sumber atau YYYY-MM-DD"),query) { query=it }
-            Chips(labels,labels[mode]) { mode=labels.indexOf(it) }
+            Chips(labels,labels[mode]) { mode=labels.indexOf(it); selecting=false; chosen=emptySet() }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton({ calendar(from) { from=it; if (until!=null && until!! < it) until=null } }) { Text(from?.toString() ?: t.tr("From","Mulai")) }
+                TextButton({ calendar(until) { until=it; if (from!=null && from!! > it) from=null } }) { Text(until?.toString() ?: t.tr("Through","Sampai")) }
+                TextButton({ from=null; until=null; query=""; mode=0 }) { Text(t.tr("Reset","Reset")) }
+            }
             Row {
                 listOf("JSON","CSV").forEach { format ->
                     TextButton({
@@ -141,14 +160,36 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
             TextButton({ chosen=rows.map { it.id }.toSet() }) { Text(labels.first()) }
             TextButton({ deleting=true },enabled=chosen.isNotEmpty()) { Text(t.delete+" (${chosen.size})") }
         }
-        HistoryList(rows, items.any { !it.read }, store, target, clearTarget, settings.compact, if (selecting) chosen else null) { id ->
+        if (store.unavailable) Text(t.tr("History storage unavailable","Penyimpanan riwayat tidak tersedia"))
+        if (mode==8) {
+            var purge by remember { mutableStateOf<Long?>(null) }
+            var empty by remember { mutableStateOf(false) }
+            Text(trashHint,Modifier.padding(horizontal=20.dp))
+            TextButton({empty=true},enabled=bin.isNotEmpty()) { Text(t.tr("Empty trash","Kosongkan sampah")) }
+            if (empty || purge!=null) FeedbackSheet(t.confirmDelete,{empty=false;purge=null},{
+                store.erase(purge); empty=false; purge=null
+            })
+            LazyColumn(contentPadding=PaddingValues(horizontal=20.dp)) {
+                items(rows,key={it.id}) { row ->
+                    Text(conceal(row.title,settings.maskSensitive),style=MaterialTheme.typography.titleMedium)
+                    Text(conceal(row.message,settings.maskSensitive),maxLines=2)
+                    Row {
+                        TextButton({
+                            if (!store.restore(row.id)) android.widget.Toast.makeText(context,
+                                t.tr("Increase the history limit or retention first.","Naikkan batas atau masa simpan riwayat dulu."),android.widget.Toast.LENGTH_LONG).show()
+                        }) { Text(t.tr("Restore","Pulihkan")) }
+                        TextButton({purge=row.id}) { Text(t.delete) }
+                    }
+                }
+            }
+        } else HistoryList(rows, settings.maskSensitive, items.any { !it.read }, store, target, clearTarget, settings.compact, if (selecting) chosen else null) { id ->
             chosen = if (id in chosen) chosen-id else chosen+id
         }
     }
 }
 
 @Composable
-private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: HistoryStore, target: Long?, clearTarget: () -> Unit,
+private fun HistoryList(items: List<HistoryItem>, masked:Boolean, hasUnread: Boolean, store: HistoryStore, target: Long?, clearTarget: () -> Unit,
     compact: Boolean, selected: Set<Long>?, choose: (Long) -> Unit) {
     val t = LocalStrings.current
     var expandedId by remember { mutableStateOf<Long?>(null) }
@@ -184,7 +225,7 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
             delete = {
                 pendingDelete = null
                 action()
-            }, options = {
+            }, description=t.tr("Moved to Trash for up to 7 days (100 latest entries).","Masuk Sampah hingga 7 hari (100 entri terbaru)."), options = {
                 if (clearAll) SwitchRow(
                     title = t.tr("Include pinned notifications","Sertakan notifikasi yang disematkan"),
                     subtitle = t.tr("Off keeps pinned entries.","Matikan untuk menyimpan entri yang disematkan."),
@@ -256,7 +297,7 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
             ) {
                 items(items, key = { it.id }) { item ->
                     HistoryCard(
-                        item = item,
+                        item = item, masked = masked,
                         compact = compact,
                         selected = selected?.contains(item.id),
                         pin = { store.change(item.id) { it.copy(pinned=!it.pinned) } },
@@ -285,7 +326,7 @@ private fun HistoryList(items: List<HistoryItem>, hasUnread: Boolean, store: His
 
 @Composable
 private fun HistoryCard(
-    item: HistoryItem,
+    item: HistoryItem, masked:Boolean,
     compact: Boolean,
     selected: Boolean?,
     pin: () -> Unit,
@@ -332,7 +373,7 @@ private fun HistoryCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (selected != null) Checkbox(selected,null)
                 Text(
-                    text = (if (item.pinned) "★ " else "") + (if (!item.read) "● " else "") + item.title,
+                    text = (if (item.pinned) "★ " else "") + (if (!item.read) "● " else "") + (if (item.bookmarked) "🔖 " else "") + conceal(item.title,masked),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -346,7 +387,7 @@ private fun HistoryCard(
                 )
             }
             Text(
-                text = item.message,
+                text = conceal(item.message,masked),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) Int.MAX_VALUE else if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
@@ -360,6 +401,7 @@ private fun HistoryCard(
                 Text(
                     text = buildString {
                         append(t.fromLabel(item.source))
+                        if (item.latency >= 0) append(" · ${item.latency} ms")
                         if (item.error.isNotEmpty()) append(" · " + item.error)
                         if (!item.delivered) append(t.notNotifiedSuffix)
                     },
@@ -368,11 +410,28 @@ private fun HistoryCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (expanded && image != null) HistoryPicture(item,image)
+            if (expanded && !masked && image != null) HistoryPicture(item,image)
             if (expanded || actions) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                var snooze by remember { mutableStateOf(false) }
+                if (snooze) AlertDialog(onDismissRequest={snooze=false},
+                    title={ Text(t.tr("Remind me in","Ingatkan lagi dalam")) },
+                    text={ Column { for (n in listOf(5,10,30,60)) TextButton({
+                        snooze=false
+                        val result = runCatching {
+                            val store=HistoryStore.get(context)
+                            ScheduledAlert.enqueue(context,System.currentTimeMillis()+60000L*n,store.fullPayload(item),
+                                item.source,item.device,"",true)
+                        }
+                        android.widget.Toast.makeText(context,if (result.isSuccess) "$n min" else t.tr("Cannot schedule reminder","Gagal menjadwalkan"),android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("$n min") } } },
+                    confirmButton={ TextButton({snooze=false}) { Text(t.cancelColor) } })
                 TextButton(pin) { Text(if (item.pinned) t.tr("Unpin","Lepas pin") else "Pin") }
+                TextButton({HistoryStore.get(context).change(item.id) { it.copy(bookmarked=!it.bookmarked) }}) {
+                    Text(if (item.bookmarked) t.tr("Unbookmark","Hapus markah") else t.tr("Bookmark","Tandai"))
+                }
+                TextButton({snooze=true}) { Text(t.tr("Snooze","Tunda")) }
                 TextButton(toggleRead) { Text(if (item.read) t.tr("Unread","Belum dibaca") else t.tr("Read","Dibaca")) }
-                TextButton({
+                if (!masked) TextButton({
                     scope.launch {
                         val raw = withContext(Dispatchers.IO) { HistoryStore.get(context).fullPayload(item) }
                         if (raw.length > 400000 || runCatching { copyText(context,t.webhookPayloadLabel,raw) }.isFailure)
@@ -388,7 +447,7 @@ private fun HistoryCard(
                 }) { Text(t.tr("Replay","Putar ulang")) }
                 TextButton(onDelete) { Text(t.delete) }
             }
-            if (expanded) {
+            if (expanded && !masked) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = MaterialTheme.shapes.small,

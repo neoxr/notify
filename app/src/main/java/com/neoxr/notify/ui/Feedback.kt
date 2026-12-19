@@ -17,6 +17,7 @@ import com.neoxr.notify.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FeedbackSheet(title: String, dismiss: () -> Unit = {}, delete: (() -> Unit)? = null,
+    description: String? = null,
     options: (@Composable () -> Unit)? = null) {
     val t = LocalStrings.current
     val colors = MaterialTheme.colorScheme
@@ -35,7 +36,7 @@ internal fun FeedbackSheet(title: String, dismiss: () -> Unit = {}, delete: (() 
             if (delete == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             } else {
-                Text(t.irreversible, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(description ?: t.irreversible, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 options?.invoke()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val button = Modifier.weight(1f).heightIn(min = 50.dp)

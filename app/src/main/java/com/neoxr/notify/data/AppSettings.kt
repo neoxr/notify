@@ -36,6 +36,10 @@ data class AppSettings(
     val secure: Boolean = false,
     val scale: Int = 100,
     val shape: String = "soft",
+    val maskSensitive: Boolean = false,
+    val lockOnScreenOff: Boolean = false,
+    val keepPins: Boolean = false,
+    val defaultTimeout: Int = 0,
     val grouping: Boolean = false,
     val dedup: Boolean = true,
     val quiet: Boolean = false,
@@ -97,6 +101,10 @@ data class AppSettings(
         put("secure", secure)
         put("scale", scale)
         put("shape", shape)
+        put("maskSensitive", maskSensitive)
+        put("lockOnScreenOff", lockOnScreenOff)
+        put("keepPins", keepPins)
+        put("defaultTimeout", defaultTimeout)
         put("grouping", grouping)
         put("dedup", dedup)
         put("quiet", quiet)
@@ -166,6 +174,10 @@ data class AppSettings(
                     secure = o.optBoolean("secure", d.secure),
                     scale = o.optInt("scale", d.scale),
                     shape = o.optString("shape", d.shape),
+                    maskSensitive = o.optBoolean("maskSensitive", d.maskSensitive),
+                    lockOnScreenOff = o.optBoolean("lockOnScreenOff", d.lockOnScreenOff),
+                    keepPins = o.optBoolean("keepPins", d.keepPins),
+                    defaultTimeout = o.optInt("defaultTimeout", d.defaultTimeout),
                     grouping = o.optBoolean("grouping", d.grouping),
                     dedup = o.optBoolean("dedup", d.dedup),
                     quiet = o.optBoolean("quiet", d.quiet),

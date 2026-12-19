@@ -53,6 +53,16 @@ import com.neoxr.notify.R
 import com.neoxr.notify.data.SettingsRepository
 
 class MainActivity : ComponentActivity() {
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF && lock.mode != "off" &&
+                SettingsRepository.get(c).settings.value.lockOnScreenOff) lock.locked = true
+        }
+    }
+    override fun onDestroy() {
+        unregisterReceiver(screenReceiver)
+        super.onDestroy()
+    }
     private val lock by lazy { AppLock(applicationContext) }
     override fun onStop() {
         lock.stopped()
@@ -85,6 +95,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             route(intent)
         }
+        androidx.core.content.ContextCompat.registerReceiver(this,screenReceiver,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         enableEdgeToEdge()
         val repo = SettingsRepository.get(this)
         setContent {

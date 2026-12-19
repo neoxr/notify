@@ -62,14 +62,17 @@ internal fun StorageControls(s: AppSettings, r: SettingsRepository) {
     var pending by remember { mutableStateOf<AppSettings?>(null) }
     Panel(t.tr("History & storage","Riwayat dan penyimpanan")) {
         Toggle(t.tr("Compact mode","Mode ringkas"),s.compact) { v -> r.update { it.copy(compact=v) } }
+        Toggle(t.tr("Exclude pins from auto-clear","Kecualikan pin dari hapus otomatis"),s.keepPins) { v ->
+            r.update { it.copy(keepPins=v) }
+        }
         Text(t.tr("Auto clear","Hapus otomatis"))
         val days = retentionDays.map { if (it == 0) t.tr("Never","Tidak pernah")
             else "$it " + t.tr(if (it == 1) "day" else "days","hari") }
         Chips(days,days[retentionDays.indexOf(s.retention)]) { v -> pending = s.copy(retention=retentionDays[days.indexOf(v)]) }
         Text(t.tr("Entry limit","Batas entri"))
         Chips(capacities.map { it.toString() },s.capacity.toString()) { v -> pending = s.copy(capacity=v.toInt()) }
-        Text(t.tr("Never disables age cleanup. The limit still applies. Pins have priority within the limit, but also expire.",
-            "Pilihan ‘Tidak pernah’ menonaktifkan penghapusan berdasarkan umur. Batas jumlah tetap berlaku. Pin diprioritaskan tetapi ikut kedaluwarsa."),style = MaterialTheme.typography.bodySmall)
+        Text(t.tr("Never disables age cleanup. The limit still applies. Pins have priority within the limit.",
+            "Pilihan ‘Tidak pernah’ menonaktifkan penghapusan berdasarkan umur. Batas jumlah tetap berlaku. Pin diprioritaskan dalam batas jumlah."),style = MaterialTheme.typography.bodySmall)
     }
     pending?.let { next ->
         val store = HistoryStore.get(c)
@@ -93,6 +96,14 @@ internal fun SecurityControls(s: AppSettings, r: SettingsRepository) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Panel(t.tr("App lock","Kunci aplikasi")) { LockControls(true) }
         Panel(t.tr("Privacy","Privasi")) {
+            Toggle(t.tr("Sensitive masking","Samarkan data sensitif"),s.maskSensitive) { v ->
+                r.update { it.copy(maskSensitive=v) }
+                NotifyWidget.refresh(c)
+            }
+            Text(t.tr("Masks email, numbers and common codes in new alerts and History. Exports keep original data.",
+                "Samarkan email, angka dan kode umum di notifikasi baru dan riwayat. Ekspor tetap memuat data asli."),style=MaterialTheme.typography.bodySmall)
+            Toggle(t.tr("Lock when screen turns off","Kunci saat layar mati"),s.lockOnScreenOff) { v -> r.update { it.copy(lockOnScreenOff=v) } }
+            Text(t.tr("Local history encrypted with Android Keystore","Riwayat lokal dienkripsi dengan Android Keystore"),style=MaterialTheme.typography.bodySmall)
             Toggle(t.tr("Hide on lock screen","Sembunyikan di layar kunci"),s.privateAlerts) { v ->
                 r.update { it.copy(privateAlerts=v) }
                 NotifyWidget.refresh(c)
@@ -117,6 +128,8 @@ internal fun AlertControls(s: AppSettings, r: SettingsRepository) {
     val t = LocalStrings.current
     Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Panel(t.tr("Delivery","Pengiriman")) {
+            Text(t.tr("Dismiss notifications after (seconds) · 0 = never","Tutup notifikasi setelah (detik) · 0 = tidak pernah"))
+            Chips(listOf("0","10","30","60","300","3600"),s.defaultTimeout.toString()) { v -> r.update { it.copy(defaultTimeout=v.toInt()) } }
             Toggle(t.tr("Group by source","Kelompokkan per sumber"),s.grouping) { v -> r.update { it.copy(grouping=v) } }
             Toggle(t.tr("Skip duplicates for 60 seconds","Abaikan duplikat selama 60 detik"),s.dedup) { v -> r.update { it.copy(dedup=v) } }
             Toggle(t.tr("Allow scheduled alerts","Izinkan notifikasi terjadwal"),s.scheduling) { v -> r.update { it.copy(scheduling=v) } }

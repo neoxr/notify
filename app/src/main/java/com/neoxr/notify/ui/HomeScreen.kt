@@ -1,6 +1,6 @@
 package com.neoxr.notify.ui
 
-import androidx.compose.runtime.key
+import androidx.compose.animation.AnimatedContent
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.push.Push
 import android.Manifest
@@ -72,7 +72,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun HomeScreen(settings: AppSettings, repo: SettingsRepository, channel: Channel?, openHistory: (Long?) -> Unit, select: (Channel?) -> Unit) {
-    key(channel) { ChannelPage(settings, repo, channel, openHistory, select) }
+    AnimatedContent(channel, transitionSpec = { pageSlide(targetState != null) }, label = "channel") { current ->
+        ChannelPage(settings, repo, current, openHistory, select)
+    }
 }
 
 @Composable
@@ -154,7 +156,7 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             return@Column
         }
 
-        TextButton(onClick = { select(null) }) { Text("‹  ${t.tabHome}") }
+        BackButton(t.tabHome) { select(null) }
         Text(channel.title(t), style = MaterialTheme.typography.headlineMedium)
         if (channel == Channel.Fcm) {
             PushPanel()

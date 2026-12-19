@@ -68,17 +68,18 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         "storage" to t.tr("History & storage","Riwayat dan penyimpanan"),
         "tools" to t.tr("Developer tools","Alat pengembang"), "about" to t.about)
     androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
-    androidx.compose.runtime.key(page) {
+    androidx.compose.animation.AnimatedContent(page, transitionSpec = { pageSlide(targetState.isNotEmpty()) },
+        label = "settings") { current ->
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            if (page.isEmpty()) Text(t.tabSettings, style = MaterialTheme.typography.headlineMedium)
-            else androidx.compose.material3.TextButton({ page = "" }) { Text("‹  " + t.tabSettings) }
+            if (current.isEmpty()) Text(t.tabSettings, style = MaterialTheme.typography.headlineMedium)
+            else BackButton(t.tabSettings) { page = "" }
         }
-        if (page.isEmpty()) {
+        if (current.isEmpty()) {
             sections.forEach { (key,label) ->
                 item {
                     androidx.compose.material3.Surface(onClick = { page = key }, shape = MaterialTheme.shapes.large) {
@@ -90,7 +91,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 }
             }
         }
-        if (page == "general") item {
+        if (current == "general") item {
         Panel(t.notificationPanel) {
             Text(
                 text = t.preset,
@@ -237,7 +238,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         }
         }
 
-        if (page == "appearance") item {
+        if (current == "appearance") item {
         Panel(t.appearance) {
             Text(
                 text = t.theme,
@@ -288,12 +289,12 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         }
         }
 
-        if (page == "about") item { AboutPanel() }
-        if (page == "alerts") item { AlertControls(settings,repo) }
-        if (page == "speech") item { VoiceControls(settings,repo) }
-        if (page == "security") item { SecurityControls(settings,repo) }
-        if (page == "storage") item { StorageControls(settings,repo) }
-        if (page == "tools") item { DeveloperTools(settings) }
+        if (current == "about") item { AboutPanel() }
+        if (current == "alerts") item { AlertControls(settings,repo) }
+        if (current == "speech") item { VoiceControls(settings,repo) }
+        if (current == "security") item { SecurityControls(settings,repo) }
+        if (current == "storage") item { StorageControls(settings,repo) }
+        if (current == "tools") item { DeveloperTools(settings) }
     }
     }
 }

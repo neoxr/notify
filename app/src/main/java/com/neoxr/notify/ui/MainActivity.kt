@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalLock provides lock,
                 LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*settings.scale/100f),
                 LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
-                NotifyTheme(settings.themeMode, settings.accent, settings.systemFont, settings.dynamic, settings.shape) {
+                NotifyTheme(settings.themeMode, settings.accent, settings.systemFont, settings.shape) {
                     var launching by rememberSaveable { mutableStateOf(savedInstanceState == null) }
                     if (launching) LaunchScreen { launching = false }
                     else {
@@ -207,11 +207,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         AnimatedContent(
             targetState = current,
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
-                slideInHorizontally(tween(300)) { it * direction } togetherWith
-                    slideOutHorizontally(tween(300)) { -it * direction }
-            },
+            transitionSpec = { pageSlide(targetState > initialState) },
             label = "page"
         ) { page ->
             state.SaveableStateProvider(page.name) {

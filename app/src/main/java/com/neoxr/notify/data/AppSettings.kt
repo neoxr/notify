@@ -34,8 +34,7 @@ data class AppSettings(
     val privateAlerts: Boolean = false,
     val secure: Boolean = false,
     val scale: Int = 100,
-    val shape: String = "round",
-    val dynamic: Boolean = false,
+    val shape: String = "soft",
     val grouping: Boolean = false,
     val dedup: Boolean = false,
     val quiet: Boolean = false,
@@ -96,7 +95,6 @@ data class AppSettings(
         put("secure", secure)
         put("scale", scale)
         put("shape", shape)
-        put("dynamic", dynamic)
         put("grouping", grouping)
         put("dedup", dedup)
         put("quiet", quiet)
@@ -165,7 +163,6 @@ data class AppSettings(
                     secure = o.optBoolean("secure", d.secure),
                     scale = o.optInt("scale", d.scale),
                     shape = o.optString("shape", d.shape),
-                    dynamic = o.optBoolean("dynamic", d.dynamic),
                     grouping = o.optBoolean("grouping", d.grouping),
                     dedup = o.optBoolean("dedup", d.dedup),
                     quiet = o.optBoolean("quiet", d.quiet),

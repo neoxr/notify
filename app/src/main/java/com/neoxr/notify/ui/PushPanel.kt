@@ -14,6 +14,7 @@ import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.push.*
+import com.neoxr.notify.push.Emoji
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -107,7 +108,7 @@ internal fun PushPanel() {
             TextButton({
                 url = row.optString("url")
                 name = row.optString("name")
-                icon = row.optString("icon","☁")
+                icon = row.optString("icon").takeIf(Emoji::valid) ?: "☁"
                 registration = ""
             }) { Text("↻ " + row.optString("name") + " · " + row.optString("url")) }
         }
@@ -116,7 +117,12 @@ internal fun PushPanel() {
         }
         OutlinedButton({ qr.launch(arrayOf("image/*")) }) { Text(t.tr("Read QR image","Baca gambar QR")) }
         Field(t.tr("Name","Nama"),name) { name = it.take(40) }
-        Chips(listOf("☁","⚡","●","★","◆"),icon) { icon = it }
+        val validIcon = Emoji.valid(icon)
+        OutlinedTextField(icon, { icon = it.take(64) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Emoji") }, isError = !validIcon,
+            supportingText = { Text(t.tr("Enter exactly one emoji","Masukkan tepat satu emoji")) },
+            colors = notifyFieldColors())
+        Chips(listOf("☁","⚡","🔔","⭐","💬"),icon) { icon = it }
         Field("Worker URL",url) { url = it; registration = "" }
         OutlinedTextField(registration,{ registration = it },Modifier.fillMaxWidth(),singleLine = true,
             label = { Text(t.pushRegistration) },visualTransformation = PasswordVisualTransformation(),colors = notifyFieldColors())
@@ -125,7 +131,7 @@ internal fun PushPanel() {
             val key = registration
             registration = ""
             run(t.connecting) { Push.connect(c,url,key,name,icon); url = ""; name = "" }
-        },Modifier.fillMaxWidth(),enabled = busy.isEmpty() && registration.isNotBlank() && url.isNotBlank()) { Text(t.pushConnect) }
+        },Modifier.fillMaxWidth(),enabled = validIcon && busy.isEmpty() && registration.isNotBlank() && url.isNotBlank()) { Text(t.pushConnect) }
         if (status.isNotEmpty()) Text(status)
     }
 }

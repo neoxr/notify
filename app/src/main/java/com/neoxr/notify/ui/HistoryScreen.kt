@@ -291,7 +291,8 @@ private fun HistoryCard(
                 detectHorizontalDragGestures(onDragStart = { drag=0f },onDragEnd = {
                     if (kotlin.math.abs(drag) > 48.dp.toPx()) actions = !actions
                 }) { change, amount -> drag+=amount; change.consume() }
-            }.clickable(onClick = onToggle),
+            }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null, onClick = onToggle),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = background),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)

@@ -1,7 +1,5 @@
 package com.neoxr.notify.ui
 
-import android.content.ComponentName
-import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
@@ -46,26 +44,11 @@ private fun Percent(label: String, value: Int, range: ClosedFloatingPointRange<F
 internal fun Personalize(s: AppSettings,r: SettingsRepository) {
     val t = LocalStrings.current
     val c = LocalContext.current
-    if (android.os.Build.VERSION.SDK_INT >= 31) Toggle("Material You",s.dynamic) { v -> r.update { it.copy(dynamic=v) } }
     Percent(t.tr("Text size","Ukuran teks"),s.scale,80f..140f) { v -> r.update { it.copy(scale=v) } }
     Text(t.tr("Card corners","Sudut kartu"))
     val labels = listOf(t.tr("Square","Kotak"),t.tr("Soft","Lembut"),t.tr("Round","Bulat"))
     val keys = listOf("square","soft","round")
     Chips(labels,labels[keys.indexOf(s.shape).coerceAtLeast(0)]) { value -> r.update { it.copy(shape=keys[labels.indexOf(value)]) } }
-    Text(t.tr("Launcher icon","Ikon aplikasi"))
-    val names = listOf("Default","Ocean","Berry")
-    fun alias(name: String) = ComponentName(c.packageName,c.packageName+".Launcher"+name)
-    val pm = c.packageManager
-    var selected by remember { mutableStateOf(names.firstOrNull {
-        pm.getComponentEnabledSetting(alias(it)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    } ?: names.first()) }
-    Chips(names,selected) { v ->
-        pm.setComponentEnabledSetting(alias(v),PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP)
-        names.filter { it != v }.forEach {
-            pm.setComponentEnabledSetting(alias(it),PackageManager.COMPONENT_ENABLED_STATE_DISABLED,PackageManager.DONT_KILL_APP)
-        }
-        selected = v
-    }
     Toggle(t.tr("Widget shows latest title","Judul terbaru di widget"),s.widgetPreview) { v ->
         r.update { it.copy(widgetPreview=v) }
         NotifyWidget.refresh(c)
@@ -210,6 +193,10 @@ internal fun VoiceControls(s: AppSettings,r: SettingsRepository) {
         Toggle(t.tr("Read title","Baca judul"),s.speakTitle) { v -> r.update { it.copy(speakTitle=v) } }
         Toggle(t.tr("Read message","Baca pesan"),s.speakBody) { v -> r.update { it.copy(speakBody=v) } }
         Toggle(t.tr("Headset only","Hanya headset"),s.headset) { v -> r.update { it.copy(headset=v) } }
+        OutlinedButton({
+            r.update { it.resetSpeech() }
+            Toast.makeText(c,t.tr("Speech settings reset","Pengaturan TTS direset"),Toast.LENGTH_SHORT).show()
+        }, Modifier.fillMaxWidth()) { Text(t.tr("Reset TTS settings","Reset pengaturan TTS")) }
         Button({ Speech.play(c,s,t.testNotificationMessage) {
             Toast.makeText(c,t.tr("Check voice data and audio output","Periksa data suara dan keluaran audio"),Toast.LENGTH_LONG).show()
         } }) { Text(t.tr("Test voice","Uji suara")) }

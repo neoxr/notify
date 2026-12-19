@@ -97,11 +97,12 @@ internal object Push {
 
     @Synchronized
     fun connect(context: Context, url: String, registration: String, name: String, icon: String) {
+        require(Emoji.valid(icon))
         val origin = workerOrigin(url)
         require(devices.value.none { it.url == origin } && devices.value.size < 16)
         check(FirebaseConfig.project.value != null)
         val d = Device(origin, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
-            name.trim().take(40).ifBlank { URI(origin).host }, icon.take(8))
+            name.trim().take(40).ifBlank { URI(origin).host }, icon)
         send(d.url + "/api/register", "POST", registration.trim(),
             JSONObject().put("id",d.id).put("key",d.key).put("token", token()))
         save(context, listOf(d) + devices.value)

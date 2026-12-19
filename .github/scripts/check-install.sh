@@ -182,14 +182,46 @@ screen menu-lock "privacy" scroll
 tap menu-lock "Security & privacy"
 screen security "App lock"
 screen pin "PIN"
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
+  tap pin PIN
+  screen setup-pin "Enter exactly six digits"
+  screen delay "5 min"
+  # Use a throwaway six-digit code only on this disposable CI emulator.
+  for index in 0 1; do
+    python3 - "$index" <<'PY'
+import re, subprocess, sys, xml.etree.ElementTree as ET
+fields = ET.parse("preview/setup-pin.xml").findall(".//node[@class='android.widget.EditText']")
+x,y,r,b = map(int, re.findall(r'\d+',fields[int(sys.argv[1])].attrib['bounds']))
+subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
+PY
+    sleep 1
+    adb shell input text 123456
+    sleep 1
+    adb shell input keyevent 4
+    sleep 1
+  done
+  screen save-pin "Save lock" scroll
+  tap save-pin "Save lock"
+  screen locked-pin "Current · PIN"
+  tap locked-pin Immediately
+  screen change-delay "Current · PIN"
+  tap change-delay None
+  screen disable "Disable lock"
+  tap disable "Disable lock"
+  screen disabled "Current · None"
+fi
 adb shell input keyevent 4
 screen menu-voice "Text to Speech" scroll
 tap menu-voice "Text to Speech"
 screen speech "Read notifications aloud"
+screen reset-tts "Reset TTS settings" scroll
+tap reset-tts "Reset TTS settings"
 adb shell input keyevent 4
 screen menu-tools "Developer tools" scroll
 tap menu-tools "Developer tools"
 screen tools "Payload Playground" scroll
+screen live "Live preview" scroll
+screen code "request.sh" scroll
 adb shell input keyevent 4
 screen menu-about "About" scroll
 tap menu-about "About"

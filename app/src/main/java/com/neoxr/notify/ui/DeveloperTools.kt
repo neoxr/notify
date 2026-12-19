@@ -1,6 +1,14 @@
 package com.neoxr.notify.ui
 
 import android.app.NotificationManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.Alignment
+import com.neoxr.notify.notify.alertOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,6 +62,121 @@ func main(){
 }
 
 @Composable
+private fun StatusLine(label: String, value: String, ok: Boolean) {
+    val palette = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(8.dp).background(if (ok) Color(0xFF25B88D) else palette.onSurfaceVariant.copy(.5f),CircleShape))
+        Text(label,style=MaterialTheme.typography.bodyMedium,modifier=Modifier.weight(1f))
+        Text(value,style=MaterialTheme.typography.labelLarge,color=palette.onSurfaceVariant,
+            modifier=Modifier.widthIn(max=166.dp),maxLines=2,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Diagnostics(devices: List<Device>, active: Boolean, history: List<HistoryItem>) {
+    val c = LocalContext.current
+    val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val project by FirebaseConfig.project.collectAsStateWithLifecycle()
+    var testing by remember { mutableStateOf(false) }
+    var results by remember(devices) { mutableStateOf(emptyMap<String,Boolean>()) }
+    val palette = MaterialTheme.colorScheme
+    val count = history.count { it.delivered }
+    Panel(t.tr("Diagnostics","Diagnostik")) {
+        val granted = c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            listOf(t.tr("Delivered","Terkirim") to count,t.tr("Failed","Gagal") to history.size-count).forEach { (label,n) ->
+                Surface(Modifier.weight(1f),shape=MaterialTheme.shapes.medium,color=palette.background) {
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text(label,style=MaterialTheme.typography.labelMedium,color=palette.onSurfaceVariant)
+                        Text(n.toString(),style=MaterialTheme.typography.headlineSmall)
+                    }
+                }
+            }
+        }
+        StatusLine(t.tr("Notifications","Notifikasi"),if (granted) t.tr("Allowed","Diizinkan") else t.tr("Blocked","Diblokir"),granted)
+        StatusLine("LAN",if (active) t.running else t.stopped,active)
+        StatusLine("Firebase",project ?: "—",project!=null)
+        StatusLine("FCM", "${devices.count { it.enabled }} / ${devices.size}",devices.any { it.enabled })
+        if (devices.isNotEmpty()) {
+            HorizontalDivider(color=palette.outlineVariant)
+            if (testing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            devices.forEach { device ->
+                val ok = results[device.id]
+                val status = when (ok) {
+                    true -> t.tr("Reachable","Terhubung")
+                    false -> t.tr("Failed","Gagal")
+                    null -> if (testing) t.tr("Testing…","Menguji…") else if (device.enabled) t.connected else t.tr("Paused","Dijeda")
+                }
+                StatusLine("${device.icon} ${device.name}",status,ok ?: (!testing && device.enabled))
+            }
+            Button({
+                testing=true
+                results=emptyMap()
+                scope.launch {
+                    try {
+                        coroutineScope {
+                            devices.forEach { d ->
+                                launch {
+                                    val success = withContext(Dispatchers.IO) { runCatching { Push.refresh(d) }.isSuccess }
+                                    results = results + (d.id to success)
+                                }
+                            }
+                        }
+                    } finally { testing=false }
+                }
+            },Modifier.fillMaxWidth(),enabled=!testing) {
+                if (testing) {
+                    CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(if(testing) t.tr("Testing Workers…","Menguji Worker…") else t.tr("Test Workers","Uji Worker"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationPreview(s: AppSettings, json: String, parsed: JSONObject) {
+    val t = LocalStrings.current
+    val options = alertOptions(s,parsed,"Playground",java.time.LocalTime.now().hour)
+    val accent = Color(NotificationHelper.parseColor(options.ledColor))
+    val palette = MaterialTheme.colorScheme
+    Text(t.tr("Live preview","Pratinjau langsung"),style=MaterialTheme.typography.labelLarge,color=palette.onSurfaceVariant)
+    Surface(Modifier.fillMaxWidth(),color=palette.background,shape=MaterialTheme.shapes.large,shadowElevation=2.dp) {
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                Box(Modifier.size(28.dp).background(accent,CircleShape),contentAlignment=Alignment.Center) {
+                    Glyph(NotificationHelper.iconRes(options.icon),17,accent.foreground())
+                }
+                Text("Notify",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                Text(t.tr("Now","Sekarang"),style=MaterialTheme.typography.labelMedium,color=palette.onSurfaceVariant)
+            }
+            Text(Template.renderTitle(s.titleTemplate,json,"Playground"),style=MaterialTheme.typography.titleMedium,
+                maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text(Template.renderBody(s.bodyTemplate,json,"Playground"),style=MaterialTheme.typography.bodyMedium,
+                maxLines=5,overflow=TextOverflow.Ellipsis,color=palette.onSurfaceVariant)
+            parsed.optJSONObject("progress")?.let { progress ->
+                val max = progress.optInt("max",100).coerceAtLeast(1)
+                val n = progress.optInt("current").coerceIn(0,max)
+                if (progress.optBoolean("indeterminate")) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    LinearProgressIndicator({ n.toFloat()/max },Modifier.weight(1f),color=palette.primary)
+                    Text("${100L*n/max}%",style=MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (s.actions) parsed.optJSONArray("actions")?.let { actions ->
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                    for (i in 0 until minOf(actions.length(),3)) Text(actions.optJSONObject(i)?.optString("label").orEmpty(),
+                        style=MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DeveloperTools(s: AppSettings) {
     val c = LocalContext.current
     val t = LocalStrings.current
@@ -67,36 +190,27 @@ internal fun DeveloperTools(s: AppSettings) {
     val endpoints = listOf(lan) + devices.map { it.webhook }
     var destination by remember { mutableStateOf(0) }
     val url = endpoints.getOrElse(destination) { lan }
-    var json by remember { mutableStateOf("""{"title":"Notify","message":"Hello","id":"demo","progress":{"current":75,"max":100}}""") }
+    var json by remember { mutableStateOf(JSONObject("""{"title":"Notify","message":"Hello","id":"demo","progress":{"current":75,"max":100}}""").toString(2)) }
     var language by remember { mutableStateOf("cURL") }
-    var status by remember { mutableStateOf("") }
     val parsed = remember(json) { runCatching { JSONObject(json) }.getOrNull() }
     Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Panel(t.tr("Diagnostics","Diagnostik")) {
-            Text("Android · " + if (c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) "✓" else "✕")
-            Text("LAN · " + if (active) t.running else t.stopped)
-            Text("Firebase · " + (FirebaseConfig.project.value ?: "—"))
-            Text("FCM · ${devices.count { it.enabled }}/${devices.size}")
-            Text(t.tr("Saved results","Hasil tersimpan")+"   ✓ ${history.count { it.delivered }}   × ${history.count { !it.delivered }}")
-            if (devices.isNotEmpty()) OutlinedButton({
-                status="…"
-                scope.launch {
-                    status=withContext(Dispatchers.IO) {
-                        devices.joinToString("\n") { d ->
-                            d.name + if (runCatching { Push.refresh(d) }.isSuccess) " ✓" else " ✕"
-                        }
-                    }
-                }
-            }) { Text(t.tr("Test Workers","Uji Worker")) }
-            if (status.isNotEmpty()) Text(status)
-        }
+        Diagnostics(devices,active,history)
         Panel("Payload Playground") {
-            OutlinedTextField(json,{ if (it.length <= 16000) json=it },Modifier.fillMaxWidth(),minLines=4,maxLines=10,
-                colors=notifyFieldColors(),label={Text("JSON")},isError=parsed==null)
+            val inputColors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor=editorBackground,unfocusedContainerColor=editorBackground,errorContainerColor=editorBackground,
+                focusedBorderColor=Color.Transparent,unfocusedBorderColor=Color.Transparent,cursorColor=Color.White)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("payload.json",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                Text(if (parsed == null) t.tr("Invalid JSON","JSON tidak valid") else "✓ JSON",
+                    color=if (parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style=MaterialTheme.typography.labelMedium)
+            }
+            OutlinedTextField(json,{ if (it.length <= 16000) json=it },Modifier.fillMaxWidth(),minLines=4,maxLines=9,
+                colors=inputColors,textStyle=codeStyle,visualTransformation=JsonColors,
+                shape=MaterialTheme.shapes.medium,isError=parsed==null)
             if (parsed == null) Text(t.tr("Expected a JSON object","Masukkan objek JSON"),color=MaterialTheme.colorScheme.error)
             else {
-                Text(Template.renderTitle(s.titleTemplate,json,"Playground"),style=MaterialTheme.typography.titleMedium)
-                Text(Template.renderBody(s.bodyTemplate,json,"Playground"),maxLines=5)
+                NotificationPreview(s,json,parsed)
                 Row {
                     TextButton({ json=parsed.toString(2) }) { Text("Format") }
                     TextButton({ copyText(c,"JSON",json) }) { Text(t.copy) }
@@ -114,14 +228,17 @@ internal fun DeveloperTools(s: AppSettings) {
                 "Kirim objek JSON dengan POST. Ganti YOUR_TOKEN dengan token LAN atau WEBHOOK_TOKEN Worker. Data FCM maksimal 4 KB."))
             Text(t.tr("Same id updates a notification. timeout uses seconds. schedule accepts UTC ISO 8601 or Unix time. Enable optional features in Settings first.",
                 "ID sama memperbarui notifikasi. timeout dalam detik. schedule menerima ISO 8601 UTC atau waktu Unix. Aktifkan fitur opsional di Pengaturan."))
-            Text("title · message · id · group · icon · color · priority · sound · vibrate · timeout · persistent · progress · schedule · image · actions · tts · receipt",style=MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text(t.tr("Endpoint","Alamat tujuan"), style=MaterialTheme.typography.labelLarge)
             val names = listOf("LAN") + devices.mapIndexed { i,d -> "${i+1} · ${d.name}" }
             Chips(names,names.getOrElse(destination){ "LAN" }) { destination=names.indexOf(it) }
             TextButton({ copyText(c,"URL",url) }) { Text(url) }
             Chips(listOf("cURL","JavaScript","Python","PHP","Go"),language) { language=it }
             val sample = sampleRequest(language,url,json)
-            Text(sample,style=MaterialTheme.typography.bodySmall)
-            OutlinedButton({ copyText(c,language,sample) },enabled=parsed!=null) { Text(t.copy) }
+            CodeEditor(language,sample,parsed!=null)
+            Text(t.tr("Payload fields","Kolom payload"),style=MaterialTheme.typography.labelLarge)
+            Text("title · message · id · group · icon · color · priority · sound · vibrate · timeout · persistent · progress · schedule · image · actions · tts · receipt",
+                color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
         }
     }
 }

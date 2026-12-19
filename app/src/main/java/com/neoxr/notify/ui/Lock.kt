@@ -3,7 +3,6 @@ package com.neoxr.notify.ui
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.Intent
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
@@ -12,6 +11,22 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,13 +44,19 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.*
 
+internal const val DEFAULT_LOCK_SECONDS = 300
+internal val lockDelays = listOf(0,30,60,300,900,1800)
+internal fun validPin(value: String) = value.length == 6 && value.all { it in '0'..'9' }
+
 internal class AppLock(private val context: Context) {
     private val prefs = context.getSharedPreferences("local-lock",Context.MODE_PRIVATE)
     var mode by mutableStateOf(prefs.getString("mode","off") ?: "off")
         private set
-    var delay by mutableIntStateOf(prefs.getInt("delay",0))
+    var delay by mutableIntStateOf(prefs.getInt("delay",DEFAULT_LOCK_SECONDS)
+        .takeIf { it in lockDelays && mode != "off" } ?: DEFAULT_LOCK_SECONDS)
         private set
     var locked by mutableStateOf(mode != "off")
+    val legacyPin get() = mode == "pin" && !prefs.getBoolean("sixDigits",false)
     private var left: Long? = null
     fun stopped() { left = SystemClock.elapsedRealtime() }
     fun started() {
@@ -43,24 +64,44 @@ internal class AppLock(private val context: Context) {
         left = null
         if (elapsed != null && elapsed >= delay * 1000L && mode != "off") locked = true
     }
+    fun changeDelay(seconds: Int) {
+        require(seconds in lockDelays)
+        prefs.edit().putInt("delay",seconds).apply()
+        delay = seconds
+    }
 
     private fun hash(code: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(code.toCharArray(),salt,600000,256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
             finally { spec.clearPassword() }
     }
-    suspend fun configure(kind: String, code: String, seconds: Int) {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val digest = withContext(Dispatchers.Default) { hash(code,salt) }
-        val encoder = Base64.getEncoder()
-        prefs.edit().clear().putString("mode",kind).putInt("delay",seconds)
-            .putString("salt",encoder.encodeToString(salt)).putString("hash",encoder.encodeToString(digest)).apply()
+
+    suspend fun configure(kind: String, code: String) {
+        val editor = prefs.edit().clear()
+        if (kind in setOf("pin","pattern","password")) {
+            require(when (kind) {
+                "pin" -> validPin(code)
+                "pattern" -> code.length in 4..9 && code.toSet().size == code.length && code.all { it in '1'..'9' }
+                else -> code.length in 8..128 && code.isNotBlank()
+            })
+            val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val digest = withContext(Dispatchers.Default) { hash(code,salt) }
+            val encoder = Base64.getEncoder()
+            editor.putString("salt",encoder.encodeToString(salt)).putString("hash",encoder.encodeToString(digest))
+                .putBoolean("sixDigits", kind == "pin")
+        } else require(kind in setOf("off","bio","device"))
+        if (kind == "off") {
+            delay = DEFAULT_LOCK_SECONDS
+            locked = false
+            left = null
+        }
+        editor.putString("mode",kind).putInt("delay",delay).apply()
         mode = kind
-        delay = seconds
         com.neoxr.notify.notify.NotifyWidget.refresh(context)
     }
+
     suspend fun verify(code: String): Boolean {
-        if (prefs.getLong("blocked",0) > System.currentTimeMillis()) return false
+        if (code.isEmpty() || prefs.getLong("blocked",0) > System.currentTimeMillis()) return false
         val decoder = Base64.getDecoder()
         val salt = decoder.decode(prefs.getString("salt",""))
         val expected = decoder.decode(prefs.getString("hash",""))
@@ -74,22 +115,114 @@ internal class AppLock(private val context: Context) {
 internal val LocalLock = staticCompositionLocalOf<AppLock> { error("Lock unavailable") }
 
 @Composable
-private fun Code(kind: String, label: String, value: String, update: (String) -> Unit) {
-    if (kind == "pattern") {
-        Text(label)
-        Column(Modifier.fillMaxWidth(),horizontalAlignment = Alignment.CenterHorizontally) {
-            repeat(3) { row ->
-                Row { repeat(3) { col ->
-                    val n = (row*3+col+1).toString()
-                    TextButton({ if (!value.contains(n)) update(value+n) }, Modifier.size(54.dp)) {
-                        Text(if (value.contains(n)) "●" else "○",style = MaterialTheme.typography.titleLarge)
-                    }
-                } }
-            }
-            TextButton({ update("") }) { Text(LocalStrings.current.tr("Reset","Ulangi")) }
+private fun LockBadge() {
+    val palette = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp),contentAlignment = Alignment.Center) {
+        Surface(shape = CircleShape,color = palette.tertiary,contentColor = palette.onTertiary) {
+            Icon(Icons.Default.Lock,null,Modifier.size(64.dp).padding(17.dp))
         }
-    } else {
-        OutlinedTextField(value,{ if (it.length <= 128 && (kind != "pin" || it.all(Char::isDigit))) update(it) },
+    }
+}
+
+@Composable
+private fun PinInput(label: String, value: String, update: (String)->Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val palette = MaterialTheme.colorScheme
+    Text(label,style = MaterialTheme.typography.labelLarge)
+    BasicTextField(value = value,onValueChange = { next ->
+        if (next.all { it in '0'..'9' }) update(next.take(6))
+    },singleLine = true,modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        interactionSource = interaction,visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        textStyle = androidx.compose.ui.text.TextStyle(color = Color.Transparent),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+        decorationBox = { inner ->
+            Box {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    repeat(6) { n ->
+                        val focus = focused && n == value.length.coerceAtMost(5)
+                        Box(Modifier.weight(1f).height(50.dp)
+                            .background(palette.surfaceVariant,MaterialTheme.shapes.small)
+                            .border(1.dp, if (focus) palette.primary else palette.outlineVariant, MaterialTheme.shapes.small),
+                            contentAlignment = Alignment.Center) {
+                            if (n < value.length) Box(Modifier.size(10.dp).background(palette.primary,CircleShape))
+                        }
+                    }
+                }
+                Box(Modifier.matchParentSize()) { inner() }
+            }
+        })
+}
+
+@Composable
+private fun PatternInput(value: String, update: (String)->Unit) {
+    val palette = MaterialTheme.colorScheme
+    val latestUpdate by rememberUpdatedState(update)
+    var path by remember { mutableStateOf("") }
+    var tip by remember { mutableStateOf<Offset?>(null) }
+    val hint = LocalStrings.current.tr("Draw a pattern through at least four dots","Geser melewati minimal empat titik")
+    Text(hint,style = MaterialTheme.typography.bodyMedium)
+    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+        Canvas(Modifier.widthIn(max=248.dp).fillMaxWidth().aspectRatio(1f)
+            .background(palette.surfaceVariant,MaterialTheme.shapes.large)
+            .semantics { contentDescription = hint }
+            .pointerInput(Unit) {
+                val step = size.width / 3f
+                fun addPoint(position: Offset) {
+                    val x = (position.x / step).toInt()
+                    val y = (position.y / step).toInt()
+                    if (x !in 0..2 || y !in 0..2) return
+                    val center = Offset((x+.5f)*step,(y+.5f)*step)
+                    val dot = ('1'.code + y*3+x).toChar()
+                    if ((center-position).getDistance() < step*.32f && dot !in path) path += dot
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    path = ""
+                    var previous = down.position
+                    tip = previous
+                    addPoint(previous)
+                    try {
+                        while (true) {
+                            val point = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val delta = point.position - previous
+                            val samples = (delta.getDistance() / (step*.15f)).toInt().coerceIn(0,48)+1
+                            for (n in 1..samples) addPoint(previous + delta * (n.toFloat()/samples))
+                            previous = point.position
+                            tip = previous
+                            point.consume()
+                            if (!point.pressed) {
+                                latestUpdate(path)
+                                break
+                            }
+                        }
+                    } finally { tip = null; path = "" }
+                }
+            }) {
+            val shown = if (tip == null) value else path
+            val cell = size.width/3f
+            fun center(c: Char): Offset {
+                val n = c-'1'
+                return Offset((n%3+.5f)*cell,(n/3+.5f)*cell)
+            }
+            shown.zipWithNext { a,b -> drawLine(palette.primary,center(a),center(b),3.dp.toPx()) }
+            if (shown.isNotEmpty()) tip?.let { drawLine(palette.primary,center(shown.last()),it,3.dp.toPx()) }
+            for (dot in '1'..'9') {
+                if (dot in shown) drawCircle(palette.tertiary,16.dp.toPx(),center(dot))
+                drawCircle(if (dot in shown) palette.onTertiary else palette.onSurfaceVariant,5.dp.toPx(),center(dot))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Code(kind: String, label: String, value: String, fixedPin: Boolean, update: (String) -> Unit) {
+    when {
+        kind == "pin" && fixedPin -> PinInput(label,value,update)
+        kind == "pattern" -> PatternInput(value,update)
+        else -> OutlinedTextField(value,{ if (it.length <= 128 && (kind != "pin" || it.all(Char::isDigit))) update(it) },
             Modifier.fillMaxWidth(),singleLine = true,label = { Text(label) },
             keyboardOptions = KeyboardOptions(keyboardType = if (kind=="pin") KeyboardType.NumberPassword else KeyboardType.Password),
             visualTransformation = PasswordVisualTransformation(),colors = notifyFieldColors())
@@ -107,7 +240,7 @@ internal fun LockControls(setup: Boolean) {
         "pattern" to t.tr("Pattern","Pola"),"device" to t.tr("Device credential","Kunci perangkat"))
     if (Build.VERSION.SDK_INT >= 28) modes["bio"] = t.tr("Biometric","Biometrik")
     var kind by remember { mutableStateOf(lock.mode) }
-    var seconds by remember { mutableIntStateOf(lock.delay) }
+    var repeating by remember(kind) { mutableStateOf(false) }
     var first by remember(kind) { mutableStateOf("") }
     var confirm by remember(kind) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -118,9 +251,13 @@ internal fun LockControls(setup: Boolean) {
         if (setup) {
             busy = true
             scope.launch {
-                lock.configure(kind,first,seconds)
-                first = ""; confirm = ""; busy = false
-                Toast.makeText(c,t.tr("Saved","Disimpan"),Toast.LENGTH_SHORT).show()
+                try {
+                    lock.configure(kind, first)
+                    first = ""; confirm = ""; repeating = false
+                    Toast.makeText(c,t.tr("Saved","Disimpan"),Toast.LENGTH_SHORT).show()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error() }
+                finally { busy = false }
             }
         } else lock.locked = false
     }
@@ -132,25 +269,51 @@ internal fun LockControls(setup: Boolean) {
         if (intent != null) credential.launch(intent) else error()
     }
     val secret = kind in setOf("pin","pattern","password")
+    LockBadge()
+    val fixed = setup || !lock.legacyPin
     if (setup) {
-        Text(t.tr("Current","Saat ini") + " · " + modes[lock.mode])
-        Chips(modes.values.toList(),modes[kind].orEmpty()) { name -> kind = modes.entries.first { it.value == name }.key }
-        if (kind != "off") {
+        Text(t.tr("Current","Saat ini") + " · " + modes[lock.mode],style=MaterialTheme.typography.titleMedium)
+        Chips(modes.values.toList(),modes[kind].orEmpty()) { name ->
+            if (!busy) kind = modes.entries.first { it.value == name }.key
+        }
+        if (kind != "off" || lock.mode != "off") {
             Text(t.tr("Lock after leaving Notify","Kunci setelah meninggalkan Notify"))
             val choices = listOf(t.tr("Immediately","Langsung"),"30 s","1 min","5 min","15 min","30 min")
-            val values = listOf(0,30,60,300,900,1800)
-            Chips(choices,choices[values.indexOf(seconds)]) { seconds = values[choices.indexOf(it)] }
+            Chips(choices,choices[lockDelays.indexOf(lock.delay)]) { lock.changeDelay(lockDelays[choices.indexOf(it)]) }
+            Text(t.tr("Delay changes are saved immediately.","Perubahan waktu langsung disimpan."),
+                style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    } else {
+        Text(t.tr("Unlock Notify","Buka Notify"),style=MaterialTheme.typography.headlineSmall)
     }
     if (secret) {
-        if (setup) Text(t.tr("PIN: 6+ digits. Password: 8+ characters. Pattern: tap 4+ distinct dots in order. Forgotten codes cannot be recovered.",
-            "PIN minimal 6 angka, sandi 8 karakter, pola ketuk 4 titik berbeda secara berurutan. Kode yang lupa tidak dapat dipulihkan."))
-        Code(kind,modes[kind].orEmpty(),first) { first = it }
-        if (setup) Code(kind,t.tr("Repeat","Ulangi"),confirm) { confirm = it }
+        if (setup && kind != "pattern") Text(if (kind=="pin") t.tr("Enter exactly six digits.","Masukkan tepat enam angka.")
+            else t.tr("Use at least eight characters.","Gunakan minimal delapan karakter."))
+        if (kind == "pattern" && setup) {
+            Text(if (repeating) t.tr("Repeat pattern","Ulangi pola") else modes.getValue(kind))
+            key(repeating) {
+                PatternInput(if (repeating) confirm else first) {
+                    if (repeating) confirm = it else first = it
+                }
+            }
+            if (repeating) TextButton({ first=""; confirm=""; repeating=false }) { Text(t.tr("Start over","Mulai ulang")) }
+        } else {
+            Code(kind,modes[kind].orEmpty(),first,fixed) { first = it }
+            if (setup) Code(kind,t.tr("Repeat","Ulangi"),confirm,true) { confirm = it }
+        }
+        if (setup && confirm.isNotEmpty() && confirm != first) Text(t.tr("Does not match","Tidak cocok"),
+            color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     }
-    val minimum = when(kind) { "pin" -> 6; "pattern" -> 4; else -> 8 }
+    val valid = when (kind) {
+        "pin" -> if (fixed) validPin(first) else first.length >= 6
+        "pattern" -> first.length >= 4
+        "password" -> first.length >= 8 && first.isNotBlank()
+        else -> true
+    }
+    val nextPattern = setup && kind == "pattern" && !repeating
     Button({
         when {
+            nextPattern -> repeating = true
             kind == "device" -> device()
             kind == "bio" && Build.VERSION.SDK_INT >= 28 -> {
                 val builder = BiometricPrompt.Builder(c).setTitle(label)
@@ -164,13 +327,21 @@ internal fun LockControls(setup: Boolean) {
             else -> {
                 busy = true
                 scope.launch {
-                    if (lock.verify(first)) accept() else error()
-                    first = ""; busy = false
+                    try {
+                        if (lock.verify(first)) accept() else error()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { error() }
+                    finally { first = ""; busy = false }
                 }
             }
         }
-    },Modifier.fillMaxWidth(),enabled = !busy && (!secret || (first.isNotBlank() && (!setup || (first.length >= minimum && first == confirm))))) {
-        Text(if (setup) t.tr("Save lock","Simpan kunci") else t.tr("Unlock","Buka kunci"))
+    },Modifier.fillMaxWidth(),enabled = !busy && valid && (!setup || !secret || nextPattern || first == confirm)) {
+        Text(when {
+            nextPattern -> t.tr("Continue","Lanjut")
+            !setup -> t.tr("Unlock","Buka kunci")
+            kind == "off" -> t.tr("Disable lock","Nonaktifkan kunci")
+            else -> t.tr("Save lock","Simpan kunci")
+        })
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (!setup && kind == "bio") OutlinedButton({ device() }) { Text(modes.getValue("device")) }
@@ -180,7 +351,6 @@ internal fun LockControls(setup: Boolean) {
 internal fun LockedScreen() {
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp,Alignment.CenterVertically)) {
-        Text("Notify",style = MaterialTheme.typography.headlineMedium)
         LockControls(false)
     }
 }

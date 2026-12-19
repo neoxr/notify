@@ -51,3 +51,10 @@ internal fun spoken(s: AppSettings, data: JSONObject, title: String, body: Strin
     return (custom ?: listOfNotNull(title.takeIf { s.speakTitle }, body.takeIf { s.speakBody })
         .joinToString(". ")).take(1000)
 }
+
+internal fun AppSettings.resetSpeech(): AppSettings {
+    val defaults = AppSettings()
+    return copy(tts = defaults.tts, speechLang = defaults.speechLang, voice = defaults.voice,
+        speed = defaults.speed, pitch = defaults.pitch, volume = defaults.volume,
+        speakTitle = defaults.speakTitle, speakBody = defaults.speakBody, headset = defaults.headset)
+}

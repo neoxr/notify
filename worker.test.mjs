@@ -130,3 +130,27 @@ test('the shared D1 template contains no deployment ID', () => {
   assert.match(template, /^database_id\s*=\s*""\s*$/m)
   assert.match(template, /^binding\s*=\s*"DB"\s*$/m)
 })
+
+test('receipt writes require a device key and reads require the sender token', async () => {
+  const { call, env, device } = fixture()
+  await call('register', env.REGISTER_TOKEN, device)
+  const route = 'receipt/' + device.id + '/' + crypto.randomUUID()
+  assert.equal((await call(route+'?state=opened', env.WEBHOOK_TOKEN)).status, 401)
+  assert.equal((await call(route+'?state=opened', device.key)).status, 204)
+  assert.equal((await call(route+'?state=received', device.key)).status, 204)
+  assert.equal((await call(route, device.key, undefined, 'GET')).status, 401)
+  const result = await (await call(route, env.WEBHOOK_TOKEN, undefined, 'GET')).json()
+  assert.ok(result.received && result.opened)
+})
+
+test('optional sender IP filtering and per-device rate limits', async () => {
+  const { call, env, device } = fixture()
+  await call('register', env.REGISTER_TOKEN, device)
+  const send = () => call('webhook/' + device.id,env.WEBHOOK_TOKEN,{})
+  env.ALLOWED_IPS = '192.0.2.1'
+  assert.equal((await send()).status,403)
+  env.ALLOWED_IPS = ''
+  env.REQUESTS_PER_MINUTE = '1'
+  assert.equal((await send()).status,503)
+  assert.equal((await send()).status,429)
+})

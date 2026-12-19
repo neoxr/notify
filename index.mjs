@@ -44,6 +44,7 @@ async function accessToken(account) {
 
 async function deliver(env, id, device, payload) {
   const data = { device: id, payload: JSON.stringify(payload), source: 'FCM' }
+  if (payload.receipt === true) data.event = crypto.randomUUID()
   if (bytes(JSON.stringify(data)).length > 4000) return error(413, 'Payload exceeds FCM limit')
   let account
   try {
@@ -69,11 +70,39 @@ async function deliver(env, id, device, payload) {
     return error(410, 'Device token expired')
   }
   if (!response.ok) return error(response.status === 429 ? 429 : 502, 'FCM rejected notification')
-  return Response.json({ accepted: true, id: result.name }, { status: 202 })
+  return Response.json({ accepted: true, id: result.name, event: data.event }, { status: 202 })
 }
 
 async function handle(request, env) {
   const path = new URL(request.url).pathname
+  if (path === '/health' && request.method === 'GET') return Response.json({ ok: true, receipts: true })
+  const receipt = path.match(/^\/api\/receipt\/([^/]+)\/([^/]+)$/)
+  if (receipt && uuid.test(receipt[1]) && uuid.test(receipt[2])) {
+    const [, device, event] = receipt
+    const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
+    if (!token) return error(401, 'Unauthorized')
+    const read = request.method === 'GET'
+    if (read) {
+      if (token !== env.WEBHOOK_TOKEN) return error(401, 'Unauthorized')
+    } else {
+      if (request.method !== 'POST') return error(405, 'Method not allowed')
+      const row = await env.DB.prepare('SELECT key_hash FROM devices WHERE id=?').bind(device).first()
+      if (!row || await digest(token) !== row.key_hash) return error(401, 'Unauthorized')
+    }
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS receipts(device TEXT,event TEXT,received INTEGER,opened INTEGER,PRIMARY KEY(device,event))').bind().run()
+    if (read) {
+      const result = await env.DB.prepare('SELECT received,opened FROM receipts WHERE device=? AND event=? AND received>?')
+        .bind(device,event,Date.now()-7*86400000).first()
+      return Response.json(result || { received: null, opened: null })
+    }
+    const state = new URL(request.url).searchParams.get('state')
+    if (!['received','opened'].includes(state)) return error(400, 'Invalid receipt')
+    const now = Date.now()
+    await env.DB.prepare('DELETE FROM receipts WHERE received<?').bind(now-7*86400000).run()
+    await env.DB.prepare('INSERT INTO receipts VALUES(?,?,?,?) ON CONFLICT(device,event) DO UPDATE SET opened=coalesce(receipts.opened,excluded.opened)')
+      .bind(device,event,now,state === 'opened' ? now : null).run()
+    return done()
+  }
   const registration = path === '/api/register' && request.method === 'POST'
   const [, type, id] = path.match(/^\/api\/(webhook|device)\/([^/]+)$/) || []
   const send = type === 'webhook' && request.method === 'POST'
@@ -101,6 +130,16 @@ async function handle(request, env) {
   try { body = JSON.parse(raw) } catch { return error(400, 'Invalid JSON') }
   if (!body || Array.isArray(body) || typeof body !== 'object') return error(400, 'Expected JSON object')
   if (send) {
+    const allowed = (env.ALLOWED_IPS || '').split(',').map(ip => ip.trim()).filter(Boolean)
+    const ip = request.headers.get('CF-Connecting-IP')
+    if (allowed.length && !allowed.includes(ip)) return error(403, 'IP denied')
+    const limit = Number(env.REQUESTS_PER_MINUTE)
+    if (Number.isInteger(limit) && limit > 0) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS limits(device TEXT PRIMARY KEY,minute INTEGER,hits INTEGER)').bind().run()
+      const row = await env.DB.prepare('INSERT INTO limits VALUES(?,?,1) ON CONFLICT(device) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN limits.minute=excluded.minute THEN hits+1 ELSE 1 END RETURNING hits')
+        .bind(id,Math.floor(Date.now()/60000)).first()
+      if (row.hits > limit) return error(429, 'Rate limited')
+    }
     try { return await deliver(env, id, device, body) }
     catch { return error(502, 'FCM request failed') }
   }

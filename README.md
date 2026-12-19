@@ -39,3 +39,13 @@ Nilai `database_id` pada templat dikosongkan. Worker membaca ID proyek Firebase 
 Aplikasi Android menangani pendaftaran, pembaruan token dan pemutusan koneksi. Kirim objek JSON berisi `title` dan `message`. Batas data FCM setelah dikemas adalah 4.000 byte termasuk metadata. HTTP 202 berarti FCM menerima permintaan. Cek Riwayat di ponsel untuk memastikan pesan sampai.
 
 Jalankan `node worker.test.mjs` dengan Node.js 24. Tes menggunakan SQLite di memori dan simulasi respons Google sehingga bisa dijalankan tanpa akun cloud.
+
+## Notify 1.3
+
+Optional Worker variables: `ALLOWED_IPS` (comma-separated exact sender IPs) and `REQUESTS_PER_MINUTE` (positive integer per device). Tables for these features are created on first use. Use a separate D1 database per Worker. GET /health returns availability without credentials.
+
+Enable receipts on Android and include `"receipt":true` in the webhook. Save the returned `event` UUID. GET `/api/receipt/{device}/{event}` with the same WEBHOOK_TOKEN bearer credential returns received/opened Unix milliseconds or null. These are device reports, not proof that a human read a message. Records are available for seven days. No polling is required by Notify.
+
+## Bahasa Indonesia
+
+Variabel opsional `ALLOWED_IPS` berisi IP pengirim dipisahkan koma dan `REQUESTS_PER_MINUTE` membatasi kiriman per perangkat. Gunakan D1 terpisah untuk setiap Worker. Aktifkan laporan penerimaan di Android dan kirim `"receipt":true`. Gunakan nilai `event` dari respons untuk GET `/api/receipt/{device}/{event}` dengan Bearer WEBHOOK_TOKEN. Waktu diterima dan dibuka dilaporkan perangkat dalam milidetik Unix, atau null bila belum dilaporkan. Laporan tersedia tujuh hari.

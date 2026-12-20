@@ -9,7 +9,7 @@ env:
   SHA256: 77d1a69cf4346bb4e6fdd23d81d5d1ebd159ec630e1cd784626235f57ab40d7f
   PREVIOUS: 12fd15c227e71f5a9845e3bc6656b5a5048bffb4e5e7a173098e7dcd8c8d8e6d
   SIGNING_CERT_SHA256: 49645934d8835ac46d1dba8e22e7fc62c14f2cd4d93e85e2cbb93ce576aaef84
-  TARGET: 7de6da968d6d28cf4bf5c76370cd4120916fbff0
+  TARGET: d039dc1f03c3c2f190c017ff147e55ee31244998
 jobs:
   device:
     runs-on: ubuntu-latest
@@ -59,8 +59,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           echo "$SHA256  $APK" | sha256sum -c -
-          gh run watch 50618078634 --exit-status --interval 15 >/dev/null
-          test "$(gh run view 50618078634 --json headSha --jq .headSha)" = "$TARGET"
+          gh run watch 50619070584 --exit-status --interval 15 >/dev/null
+          test "$(gh run view 50619070584 --json headSha --jq .headSha)" = "$TARGET"
           if gh release view v1.5.1 >/dev/null 2>&1; then exit 0; fi
           printf '\nAPK SHA-256 `%s`\n' "$SHA256" >> release-notes.md
           printf '\nSigning certificate: %s.\n' "$SIGNING_CERT_SHA256" >> release-notes.md

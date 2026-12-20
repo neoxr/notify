@@ -10,9 +10,9 @@ class SharingTest {
             999950 to "1M",1250000 to "1,3M",Int.MAX_VALUE to "2,1B")) assertEquals(label,compactCount(n))
     }
     @Test fun pairingInput() {
-        assertEquals("ABCDEFGHJKLM2345",pairingCode("abcd efgh-jklm 2345"))
-        assertTrue(validCode("ABCDEFGHJKLM2345"))
-        for (bad in listOf("ABCD","ABCD0FGHJKLM2345","ABCD1FGHJKLM2345","ABCDEFGHJKLM23456"))
+        assertEquals("ABCD2345",pairingCode("abcd-2345"))
+        assertTrue(validCode("ABCD2345"))
+        for (bad in listOf("ABCD","ABCD0F23","ABCD1F23","ABCD23456"))
             assertFalse(validCode(bad))
     }
     @Test fun sameWebhookSeparateCredentials() {

@@ -6,6 +6,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +38,7 @@ import org.json.JSONObject
 
 private fun pairingError(e:Exception,t:AppStrings)=when((e as? PushHttpError)?.status) {
     404 -> t.tr("Update the Worker to 1.5.1.","Perbarui Worker ke 1.5.1.")
+    429 -> t.tr("Too many attempts. Try again in a minute.","Terlalu banyak percobaan. Coba lagi dalam satu menit.")
     410 -> t.tr("Code expired or invalid. Request a new one.","Kode kedaluwarsa atau salah. Buat kode baru.")
     409 -> t.tr("Already connected or device limit reached.","Sudah terhubung atau batas perangkat tercapai.")
     401,403 -> t.tr("Only the primary phone can share.","Hanya HP utama yang dapat berbagi.")
@@ -55,6 +67,8 @@ internal fun JoinPanel(legacy:(String,String,String)->Unit) {
     val c=LocalContext.current
     val t=LocalStrings.current
     val scope=rememberCoroutineScope()
+    val activeProject by FirebaseConfig.project.collectAsStateWithLifecycle()
+    val connected by Push.devices.collectAsStateWithLifecycle()
     var scanning by remember {mutableStateOf(false)}
     var expanded by remember {mutableStateOf(false)}
     var url by remember {mutableStateOf("")}
@@ -79,7 +93,7 @@ internal fun JoinPanel(legacy:(String,String,String)->Unit) {
                 profile=null
                 expanded=true
             } else {
-                require(FirebaseConfig.project.value!=null)
+                require(activeProject!=null)
                 legacy(origin,data.optString("name").take(40),data.optString("registration"))
                 status=t.tr("Check Add Worker below.","Periksa Tambah Worker di bawah.")
             }
@@ -117,7 +131,7 @@ internal fun JoinPanel(legacy:(String,String,String)->Unit) {
             val info=profile
             if(info==null) {
                 Field("Worker URL",url){url=it.take(512)}
-                Field(t.tr("Pairing code","Kode pairing"),code){code=pairingCode(it).take(16)}
+                PairingInput(code) {code=it;status=""}
                 Text(t.tr("Only continue if you trust this Worker.","Lanjutkan hanya jika Worker ini tepercaya."),style=MaterialTheme.typography.bodySmall)
                 Button({
                     busy=true
@@ -135,8 +149,8 @@ internal fun JoinPanel(legacy:(String,String,String)->Unit) {
                 },Modifier.fillMaxWidth(),enabled=origin!=null && validCode(code)) { Text(t.tr("Review connection","Periksa koneksi")) }
             } else {
                 val project=info.getJSONObject("client").getString("project")
-                val same=FirebaseConfig.project.value?.let {it==project} ?: true
-                val duplicate=Push.devices.value.any { it.url==origin }
+                val same=activeProject?.let {it==project} ?: true
+                val duplicate=connected.any { it.url==origin }
                 Text(info.optString("name"),style=MaterialTheme.typography.titleMedium)
                 Text("$origin\nFirebase · $project",style=MaterialTheme.typography.bodySmall)
                 if(!same || duplicate) Text(if(duplicate) t.tr("Worker already connected.","Worker sudah terhubung.")
@@ -251,8 +265,7 @@ internal fun SharePhone(d:Device) {
                     }
                 }
                 Image(bitmap,"QR",Modifier.fillMaxWidth().aspectRatio(1f))
-                Text(code.chunked(4).joinToString(" "),fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.titleMedium,
-                    modifier=Modifier.align(Alignment.CenterHorizontally))
+                CodeCells(code,false)
                 Text(t.tr("One use","Sekali pakai")+" · %d:%02d".format(seconds/60,seconds%60),modifier=Modifier.align(Alignment.CenterHorizontally))
                 OutlinedButton({save.launch("Notify-pairing.png")},Modifier.fillMaxWidth(),enabled=!busy) {
                     Text(t.tr("Save QR image","Simpan gambar QR"))
@@ -280,4 +293,46 @@ internal fun SharePhone(d:Device) {
             confirmButton={TextButton({request("remove",row.getString("child"));remove=null}) {Text(t.tr("Unlink","Lepas"))}},
             dismissButton={TextButton({remove=null}) {Text(t.cancelColor)}})
     }
+}
+
+@Composable
+private fun CodeCells(code:String,focused:Boolean) {
+    val colors=MaterialTheme.colorScheme
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        repeat(8) { index ->
+            if(index==4) Spacer(Modifier.width(3.dp))
+            val active=focused && index==code.length.coerceAtMost(7)
+            Box(Modifier.weight(1f).height(46.dp)
+                .background(colors.surfaceVariant,shape)
+                .border(1.dp,colors.onSurface.copy(alpha=if(active) .26f else .07f),shape),
+                contentAlignment=Alignment.Center) {
+                Text(code.getOrNull(index)?.toString().orEmpty(),style=MaterialTheme.typography.titleMedium,
+                    fontFamily=FontFamily.Monospace,maxLines=1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PairingInput(code:String,update:(String)->Unit) {
+    val t=LocalStrings.current
+    val label=t.tr("Pairing code · 8 characters","Kode pairing · 8 karakter")
+    val interaction=remember {MutableInteractionSource()}
+    val focused by interaction.collectIsFocusedAsState()
+    Text(label,style=MaterialTheme.typography.labelLarge)
+    BasicTextField(code,{ value ->
+        val next=pairingCode(value)
+        if(next.length<=8 && next.all {it in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"}) update(next)
+    },Modifier.fillMaxWidth().semantics {contentDescription=label},
+        singleLine=true,interactionSource=interaction,
+        keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Characters,keyboardType=KeyboardType.Ascii),
+        textStyle=androidx.compose.ui.text.TextStyle(color=Color.Transparent),
+        cursorBrush=SolidColor(Color.Transparent),
+        decorationBox={inner ->
+            Box {
+                CodeCells(code,focused)
+                Box(Modifier.matchParentSize()) {inner()}
+            }
+        })
 }

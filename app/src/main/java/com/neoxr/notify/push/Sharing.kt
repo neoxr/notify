@@ -6,7 +6,7 @@ import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 internal fun pairingCode(raw:String):String = raw.filterNot { it.isWhitespace() || it=='-' }.uppercase(Locale.ROOT)
-internal fun validCode(code:String)=code.matches(Regex("[A-HJ-NP-Z2-9]{16}"))
+internal fun validCode(code:String)=code.matches(Regex("[A-HJ-NP-Z2-9]{8}"))
 
 internal fun shareRequest(origin:String, secret:String, body:JSONObject):JSONObject {
     val http=URI(workerOrigin(origin)+"/api/share").toURL().openConnection() as HttpsURLConnection

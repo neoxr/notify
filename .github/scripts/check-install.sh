@@ -114,6 +114,10 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 35 ]]; then
 fi
 screen qr-image "Read QR image" scroll
 screen pairing "Pairing code" scroll
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 35 ]]; then
+  tap pairing "Pairing code"
+  screen pairing-input "8 characters" scroll
+fi
 screen admin "Manage Worker" scroll
 tap fcm Home
 screen test-home "Send test notification"

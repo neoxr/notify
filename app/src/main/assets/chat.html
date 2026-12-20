@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Notify · Chat LAN</title>
+<link rel="stylesheet" href="/plyr/plyr.css">
 <style>
 @font-face{font-family:Jakarta;src:url(/regular.ttf);font-weight:400;font-display:swap}
 @font-face{font-family:Jakarta;src:url(/bold.ttf);font-weight:600 900;font-display:swap}
@@ -25,7 +26,7 @@ button:disabled{opacity:.45;cursor:default}
 button:active:enabled{transform:scale(.95)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--muted)}
 input,textarea{outline:0}
-input:not(#code):focus,.composer:focus-within{box-shadow:0 0 0 2px color-mix(in srgb,var(--action) 60%,transparent),0 0 0 6px color-mix(in srgb,var(--action) 10%,transparent)}
+input:not(#code):not([type=checkbox]):focus,.composer:focus-within{background:color-mix(in srgb,var(--action) 11%,var(--bg))}
 .pin{position:relative;display:flex;gap:7px;border-radius:12px}
 .pin span{flex:1;display:grid;place-items:center;background:var(--bg);border-radius:12px;height:54px;font-size:21px;font-weight:650}
 .pin input{position:absolute;inset:0;opacity:0;cursor:text}
@@ -36,11 +37,17 @@ header{padding:14px 20px;border-bottom:1px solid var(--line)}
 .tools{margin-left:auto;gap:4px}
 .soft,.edit{color:var(--ink);background:transparent;padding:10px 14px;font-size:14px}
 .soft:hover:enabled,.edit:hover:enabled{background:var(--hover)}
-#log{overflow:auto;overscroll-behavior:contain;padding:20px;scrollbar-width:thin;background-color:var(--bg);background-size:22px 22px}
-#log[data-pattern=dots]{background-image:radial-gradient(var(--dots) 1px, transparent 1.2px)}
-#log[data-pattern=grid]{background-image:linear-gradient(var(--dots) 1px, transparent 1px),linear-gradient(90deg,var(--dots) 1px,transparent 1px)}
-article{max-width:78%;width:fit-content;min-width:95px;margin:6px 0 12px;background:var(--paper);border-radius:19px 19px 19px 4px;padding:9px 15px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 1px 3px #1314130d}
-.mine{background:var(--action);color:var(--on);border-radius:19px 19px 4px 19px;margin-left:auto}
+#room{width:100%;height:100dvh;max-height:100dvh;border-radius:0;box-shadow:none}
+#room>*{padding-inline:max(16px,calc((100vw - 880px)/2))}
+#log{overflow:auto;overscroll-behavior:contain;padding-block:14px;scrollbar-width:thin}
+article{max-width:78%;width:fit-content;margin:6px 0 14px;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
+.mine{margin-left:auto}
+.bubble,.attachment{background:var(--bg);border-radius:19px 19px 19px 5px;padding:10px 15px;white-space:pre-wrap;width:fit-content;max-width:100%}
+.mine .bubble,.mine .attachment{background:var(--action);color:var(--on);border-radius:19px 19px 5px 19px;margin-left:auto}
+article>small{display:inline-block;margin-inline:4px}
+article>.meta{display:inline-flex;color:var(--muted);margin-inline:4px}
+.mine:has(>.meta){text-align:right}
+.bubble{text-align:start}
 small{display:block;font-size:12px;margin-bottom:3px;font-weight:600}
 .system{text-align:center;margin:14px auto;overflow-wrap:anywhere;background:var(--paper);padding:5px 13px;border-radius:18px;width:fit-content}
 .meta{justify-content:flex-end;font-size:11px;gap:5px;margin-top:3px;opacity:.75}
@@ -54,7 +61,7 @@ i{display:inline-block;width:5px;height:5px;border-radius:50%;background:current
 i+i{animation-delay:.15s}i+i+i{animation-delay:.3s}
 @keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-5px);opacity:1}}
 footer{padding:0 18px max(15px,env(safe-area-inset-bottom))}
-.composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:6px;box-shadow:0 0 0 1px var(--line)}
+.composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:6px;}
 textarea{flex:1;resize:none;max-height:110px;padding:9px 0;background:none;line-height:1.5}
 #attach,#send,#options{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%}
 #toast{position:fixed;bottom:112px;pointer-events:none;max-width:90vw;background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
@@ -69,14 +76,49 @@ dialog button{margin-top:20px}
 .person input,#allow{width:auto;accent-color:var(--action)}
 #actions>button{display:block;width:100%;text-align:left;margin:0}
 #people{overflow-wrap:anywhere;margin-bottom:16px}
-#people button,.reactions button{margin:0;padding:7px}
-.person{padding:8px 0;border-bottom:1px solid var(--line)}
-.person b{margin-right:6px}
-.reactions{display:flex;flex-wrap:wrap;margin:10px 0}
-.reactions button{font-size:20px}
+#people button{margin:0;padding:8px 12px}
+.person,.doc,.statline,.tabs,.tileRow,#uploadPanel label{display:flex;align-items:center;gap:10px}
+.person{padding:14px 0;border-bottom:1px solid var(--line)}
+.person>div,.statline span,.doc>div,.tabs button,.tile{flex:1;min-width:0}
+.avatar,.badge{flex:none;display:grid;place-items:center;background:var(--paper);width:40px;height:44px;border-radius:9px;font-size:11px;font-weight:750;color:var(--ink)}
+.avatar{background:var(--bg);height:40px;border-radius:50%;font-size:16px}
+.tabs{background:var(--bg);border-radius:16px;padding:4px;gap:3px;margin-bottom:18px}
+.tabs button{margin:0;padding:10px 4px;color:inherit;background:none;font-size:13px}
+.tabs button.active{background:var(--paper);border-radius:13px}
+.tile{background:var(--bg);padding:11px;border-radius:14px;font-size:12px}
+.tile b{display:block;font-size:16px}
+.statline{margin-top:12px;font-size:13px}
+#people progress{width:100%;height:6px;display:block;margin-top:4px}
+#people h4{margin-bottom:6px}
+#files{margin:16px 0;max-height:36dvh;overflow:auto}
+#files .doc{background:var(--bg);margin-bottom:6px}
+#uploadPanel label{justify-content:space-between;font-size:15px}
+#allow,.person input{appearance:none;cursor:pointer;width:38px;height:23px;padding:3px;background:var(--line);vertical-align:middle}
+#allow:checked,.person input:checked{background:var(--action)}
+#allow:before,.person input:before{content:'';display:block;width:17px;height:17px;background:var(--ink);border-radius:50%;transition:transform .2s}
+#allow:checked:before,.person input:checked:before{transform:translateX(15px);background:var(--on)}
+article .attachment{position:relative;padding:4px;width:min(308px,73vw);border-radius:15px 15px 15px 4px;white-space:normal}
+.mine .attachment{border-radius:15px 15px 4px 15px}
+.doc{padding:12px;background:#80808022;border-radius:12px;overflow-wrap:anywhere;font-size:14px}
+.doc span{display:block;font-size:12px;opacity:.78}
+.attachment .meta{padding:2px 8px 3px;margin:0}
+.stage{position:relative;background:#151619;border-radius:12px;overflow:hidden;display:grid;place-items:center;min-height:164px;color:white}
+.stage>img{width:100%;max-height:340px;object-fit:cover}
+.stage>img.full{object-fit:contain}
+.stage>.meta{position:absolute;inset:auto 0 0;opacity:1;background:linear-gradient(transparent,#000a);padding:28px 10px 7px;pointer-events:none}
+.stage .size{margin-right:auto}
+.doc button,.stage>.file,.save{display:grid;place-items:center;width:40px;height:40px;flex:none;background:#80808022;padding:0;color:inherit;border-radius:50%}
+.stage>.file,.stage>.save{position:absolute;background:#0009;color:white}
+.stage>.file{width:54px;height:54px}
+.stage>.save{right:9px;top:9px}
+.attachment audio,.plyr{width:100%;--plyr-color-main:#407db4;--plyr-control-spacing:6px}
+.plyr input{padding:0}
+.attachment .spin svg{display:none}
+.attachment .spin:before{margin:0}
 .snippet{max-height:200px;overflow:auto;font:13px/1.5 monospace;white-space:pre-wrap}
-blockquote,.attachment{background:#80808022;border-radius:12px;margin:5px 0;padding:10px}
+blockquote{background:#80808022;border-radius:12px;margin:5px 0;padding:10px}
 blockquote{border-left:3px solid currentColor;font-size:13px}
+article:focus:not(:focus-visible){outline:none}
 article{touch-action:pan-y;transition:transform .12s}
 .system{background:color-mix(in srgb,var(--action) 20%,var(--paper));color:var(--ink);font-weight:600}
 .file{padding:7px 0}
@@ -100,7 +142,7 @@ article{touch-action:pan-y;transition:transform .12s}
 <header><div class="logo"></div><div><strong id="heading">Chat LAN</strong><div id="count">Menghubungkan…</div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
-<div id="log" role="log" aria-live="polite" data-pattern="dots"></div>
+<div id="log" role="log" aria-live="polite"></div>
 <div id="typing"></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
 <div id="transfer" hidden><progress max="100"></progress><span></span></div>
@@ -110,17 +152,17 @@ article{touch-action:pan-y;transition:transform .12s}
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
 <dialog id="settings">
+<div class="tabs"><button id="participants"></button><button id="stats"></button></div>
 <section id="people"></section>
-<label for="pattern">Latar chat</label>
-<select id="pattern"><option value="dots">Titik</option><option value="grid">Kotak</option><option value="plain">Polos</option></select>
 <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
 </dialog>
 <dialog id="actions"></dialog>
-<dialog id="uploadPanel"><strong id="summary"></strong>
-<label><input type="checkbox" id="allow" checked> <span id="allowLabel">Izinkan unduhan</span></label>
+<dialog id="uploadPanel"><strong id="summary"></strong><div id="files"></div>
+<label><span id="allowLabel">Izinkan unduhan</span><input type="checkbox" id="allow" checked></label>
 <p id="restrict"></p><button id="skip" class="soft">Batal</button> <button id="uploadNow">Kirim</button></dialog>
 <template id="pencil"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"/></svg></template>
 <div id="toast" role="status" hidden></div>
+<script src="/plyr/plyr.min.js"></script>
 <script>
 'use strict'
 const $=id=>document.getElementById(id), field=$('message')
@@ -152,8 +194,8 @@ const me=()=>members.find(person=>person.id===user?.id)
 const hue=person=>['#2172b9','#b34d26','#984db7','#098265','#b93169','#926220','#5356b8'][person.color]||'#287ac1'
 const nameColor=p=>'color-mix(in srgb,'+hue(p)+' 64%, var(--ink))'
 const find=id=>rows.find(row=>row.id===id)
-async function action(op,id='',value=false,emoji=''){
-  try{await post('action',{op,id,value,emoji})}
+async function action(op,id='',value=false){
+  try{await post('action',{op,id,value})}
   catch(e){if(!['ping','read'].includes(op))toast(failure(e))}
 }
 function button(el,label,handler){
@@ -161,30 +203,46 @@ function button(el,label,handler){
   b.onclick=handler
   return b
 }
+let stats=false,panelKey=''
+$('participants').onclick=()=>{stats=false;panel()}
+$('stats').onclick=()=>{stats=true;panel()}
 function panel(){
+  const key=JSON.stringify([stats,locked,members.map(p=>[p.id,p.muted,p.admin]),rows.map(r=>r.id)])
+  if(key===panelKey)return
+  panelKey=key
+  $('participants').textContent=tr('Peserta','Participants')+' · '+members.length
+  $('stats').textContent=tr('Statistik riwayat','History statistics')
+  $('participants').classList.toggle('active',!stats)
+  $('stats').classList.toggle('active',stats)
   const box=$('people')
   box.replaceChildren()
-  add(box,'strong',tr('Peserta','Participants'))
-  if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
-  for(const p of members){
-    const line=add(box,'div','','person')
-    add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
-    if(p.id!==user.id){
-      const label=add(line,'label','')
-      const check=add(label,'input','')
-      check.type='checkbox'
-      check.checked=automatic.has(p.id)
-      check.onchange=()=>check.checked?automatic.add(p.id):automatic.delete(p.id)
-      label.append(' '+tr('Unduh otomatis file baru','Auto-download new files'))
+  if(!stats){
+    if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
+    for(const p of members){
+      const item=add(box,'div','','person')
+      add(item,'span',Array.from(p.name)[0],'avatar').style.color=nameColor(p)
+      const line=add(item,'div','')
+      add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
+      if(p.id!==user.id){
+        const label=add(line,'label','')
+        const check=add(label,'input','')
+        check.type='checkbox'
+        check.checked=automatic.has(p.id)
+        check.onchange=()=>check.checked?automatic.add(p.id):automatic.delete(p.id)
+        label.append(' '+tr('Unduh otomatis file baru','Auto-download new files'))
+      }
+      if(me()?.admin&&!p.admin){
+        button(line,p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
+        button(line,tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
+      }
     }
-    if(me()?.admin&&!p.admin){
-      button(line,p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
-      button(line,tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
-    }
+    return
   }
   const files=rows.filter(r=>r.file), msgs=rows.filter(r=>!r.kind)
-  add(box,'strong',tr('Statistik riwayat','History statistics'))
-  add(box,'p',msgs.length+tr(' pesan',' messages')+' · '+files.length+tr(' file',' files')+' · '+(files.reduce((n,r)=>n+r.size,0)/1048576).toFixed(2)+' MiB')
+  const grid=add(box,'div','','tileRow')
+  for(const [title,value] of [[tr('Pesan','Message'),msgs.length],[tr('File','Files'),files.length],['MiB',(files.reduce((n,r)=>n+r.size,0)/1048576).toFixed(2)]]){
+    add(add(grid,'div',title,'tile'),'b',value)
+  }
   const people=new Map(),extensions=new Map()
   for(const m of msgs){
     people.set(m.name,(people.get(m.name)||0)+1)
@@ -193,7 +251,18 @@ function panel(){
       extensions.set(ext,(extensions.get(ext)||0)+1)
     }
   }
-  for(const data of [people,extensions])add(box,'p',[...data].map(([k,n])=>k+' × '+n).join(' · '))
+  for(const data of [people,extensions]){
+    if(!data.size)continue
+    add(box,'h4',data===people?tr('Peserta','Participants'):tr('File','Files'))
+    for(const [key,value] of [...data].sort((a,b)=>b[1]-a[1])){
+      const line=add(box,'div','','statline')
+      add(line,'span',key)
+      add(line,'b',value)
+      const bar=add(box,'progress','')
+      bar.max=data===people?msgs.length:files.length
+      bar.value=value
+    }
+  }
 }
 function acknowledge(){
   const id=rows.at(-1)?.id
@@ -228,8 +297,6 @@ function menu(row){
     button(target,label,()=>{dialog.close();fn()})
   }
   if(writable){
-    const bar=add(dialog,'div','','reactions')
-    for(const emoji of ['👍','❤️','😂','😮','😢','🙏'])option(emoji,()=>action('react',row.id,false,emoji),bar)
     option(tr('Balas','Reply'),()=>beginReply(row))
     if(row.sender===user.id&&row.text)option(local('Edit'),()=>{
       if(!editing)draft=field.value
@@ -255,7 +322,7 @@ function gestures(el,id){
   el.onkeydown=e=>{if(e.target===el&&e.key==='Enter')show()}
   let timer,x,y
   el.onpointerdown=e=>{
-    if(e.target.closest('a,button,video,audio'))return
+    if(e.target.closest('a,button,video,audio,.plyr'))return
     x=e.clientX;y=e.clientY
     el.setPointerCapture(e.pointerId)
     timer=setTimeout(()=>{x=null;show()},530)
@@ -284,13 +351,10 @@ function decorate(el,row){
   let ref=el.querySelector('blockquote')
   const source=find(row.quote)
   if(source){
-    if(!ref){ref=document.createElement('blockquote');el.prepend(ref)}
+    if(!ref){ref=document.createElement('blockquote');el.querySelector('.bubble,.attachment').prepend(ref)}
     ref.textContent=source.name+' · '+(source.text||source.file).slice(0,110)
   }else ref?.remove()
   const meta=el.querySelector('.meta')
-  let reactions=el.querySelector('.votes')
-  if(!reactions){reactions=add(el,'div','','votes');meta.before(reactions)}
-  reactions.textContent=Object.values(row.reactions||{}).join(' ')
   if(mine){
     const seen=members.some(p=>p.id!==user.id&&p.read>=row.seq)
     const dot=meta.querySelector('.dot')||add(meta,'span','','dot')
@@ -435,10 +499,14 @@ const languages={
   "ファイルが大きすぎます",
   "파일이 너무 큽니다"
  ],
- "Room storage full": [
-  "空き容量がありません",
-  "저장 공간 부족"
- ],
+ "Host device storage full":["ホストの空き容量がありません","호스트 저장 공간이 부족합니다"],
+ "Room quota reached (200 MiB). Remove older files.":["ルームの上限 (200 MiB) です。古いファイルを削除してください。","방 한도(200 MiB)에 도달했습니다. 이전 파일을 삭제하세요."],
+ "Upload expired. Send again.":["アップロード期限切れ。再送してください。","업로드가 만료되었습니다. 다시 보내세요."],
+ "Files":["ファイル","파일"],
+ "Host could not write the file":["ホストが保存できません","호스트가 저장할 수 없습니다"],
+ "Upload timed out":["タイムアウト","업로드 시간 초과"],
+ "Room busy. Try again.":["しばらくしてから再試行してください","잠시 후 다시 시도하세요"],
+ "Empty or oversized file":["空または大きすぎるファイル","파일이 비어 있거나 너무 큽니다"],
  "Rejoin the room": [
   "再参加してください",
   "채팅방에 다시 참여하세요"
@@ -559,22 +627,6 @@ const languages={
   "退出",
   "나가기"
  ],
- "Chat background": [
-  "背景",
-  "채팅 배경"
- ],
- "Dots": [
-  "ドット",
-  "점"
- ],
- "Grid": [
-  "グリッド",
-  "격자"
- ],
- "Plain": [
-  "無地",
-  "단색"
- ],
  "Done": [
   "完了",
   "완료"
@@ -621,7 +673,7 @@ async function configure(){
       '[for=name]':'Display name','[for=code]':'Invitation code','#enter':'Join room',
       '#welcome p:last-child':'Use trusted Wi-Fi. Local HTTP is unencrypted. Everyone in the room can read its history and download files.',
       '#heading':'LAN chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
-      '[for=pattern]':'Chat background','[value=dots]':'Dots','[value=grid]':'Grid','[value=plain]':'Plain','#clear':'Clear chat','#done':'Done'}
+      '#clear':'Clear chat','#done':'Done'}
     for(const [selector,label] of Object.entries(labels))document.querySelector(selector).textContent=local(label)
     $('name').placeholder=local('Your name')
     field.placeholder=local('Write a message…')
@@ -630,14 +682,14 @@ async function configure(){
   document.querySelector('header .logo').append(document.querySelector('.brand svg').cloneNode(true))
   document.body.hidden=false
 }
-configure().catch(()=>document.body.hidden=false)
+configure().catch(()=>document.body.hidden=false).then(()=>{
+  try{
+    const saved=JSON.parse(sessionStorage.getItem('lanSession'))
+    if(!user&&saved?.token&&saved.id&&!$('code').value)enterSession(saved)
+  }catch{}
+})
 $('options').onclick=()=>{panel();$('settings').showModal()}
 $('done').onclick=()=>$('settings').close()
-$('pattern').onchange=()=>{
-  $('log').dataset.pattern=$('pattern').value
-  try{localStorage.setItem('pattern',$('pattern').value)}catch{}
-}
-try{$('pattern').value=localStorage.getItem('pattern')||'dots';$('pattern').onchange()}catch{}
 $('clear').onclick=async()=>{
   if(!confirm(tr('Sembunyikan riwayat chat untuk sesi ini saja? Peserta lain tetap bisa membacanya.','Clear this session’s chat? Other participants keep their history.')))return
   try{await post('clear',{all:false});$('settings').close()}
@@ -659,9 +711,10 @@ $('cancel').onclick=cancelEdit
 function renderText(el,row,mine){
   el.replaceChildren()
   if(!mine)add(el,'small',row.name)
-  add(el,'div',row.text)
+  add(el,'div',row.text,'bubble')
   el.version=row.text
   const meta=add(el,'div',(row.edited?tr('Diedit · ','Edited · '):'')+time(row),'meta')
+  el.querySelector('.bubble').before(meta)
   if(mine){
     const edit=add(meta,'button','','edit')
     edit.ariaLabel=tr('Opsi pesan','Message options')
@@ -699,34 +752,45 @@ async function upload(file,signal,allow){
   const report=n=>{progress.value=Math.floor(n/file.size*100);label.textContent=tr('Mengirim ','Sending ')+progress.value+'%'}
   report(0)
   $('transfer').hidden=false
-  for(let offset=0;offset<file.size;offset+=524288){
-    if(signal.aborted)throw new DOMException('','AbortError')
-    let body
-    try{body=await file.slice(offset,offset+524288).arrayBuffer()}
-    catch{throw Error(tr('File tidak terbaca. Simpan di perangkat lalu pilih ulang.','Cannot read this file. Save it locally and select it again.'))}
-    const meta={'X-File-Name':encodeURIComponent(file.name),'Content-Type':file.type||'application/octet-stream',
-      'X-Download':allow?'1':'0','X-Upload':key,'X-Size':String(file.size),'X-Offset':String(offset)}
-    for(let attempt=0;;attempt++){
+  try{
+    for(let offset=0;offset<file.size;offset+=524288){
       if(signal.aborted)throw new DOMException('','AbortError')
-      const chunk=new AbortController()
-      const cancel=()=>chunk.abort()
-      signal.addEventListener('abort',cancel)
-      const timer=setTimeout(cancel,60000)
-      let res
-      try{
-        res=await fetch('/file',{method:'POST',headers:{...headers(),...meta},body,signal:chunk.signal})
-      }catch(err){if(attempt===2||signal.aborted)throw err}
-      finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
-      if(res?.ok)break
-      if(res?.status===415)throw Error(tr('Lihat saja memerlukan format media yang didukung','View only requires supported media'))
-      if(res?.status===413)throw Error(tr('File terlalu besar','File too large'))
-      if(res?.status===507)throw Error(tr('Penyimpanan ruang penuh','Room storage full'))
-      if(res?.status===401)throw Error(tr('Gabung ulang ke ruang','Rejoin the room'))
-      if((res&&res.status!==503)||attempt===2)throw Error(tr('Unggahan gagal. Pilih ulang file.','Upload failed. Select the file again.'))
-      label.textContent=tr('Mencoba lagi…','Retrying…')
-      await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
+      let body
+      try{body=await file.slice(offset,offset+524288).arrayBuffer()}
+      catch{throw Error(tr('File tidak terbaca. Simpan di perangkat lalu pilih ulang.','Cannot read this file. Save it locally and select it again.'))}
+      const meta={'X-File-Name':encodeURIComponent(file.name),'Content-Type':file.type||'application/octet-stream',
+        'X-Download':allow?'1':'0','X-Upload':key,'X-Size':String(file.size),'X-Offset':String(offset)}
+      for(let attempt=0;;attempt++){
+        if(signal.aborted)throw new DOMException('','AbortError')
+        const chunk=new AbortController()
+        const cancel=()=>chunk.abort()
+        signal.addEventListener('abort',cancel)
+        const timer=setTimeout(cancel,60000)
+        let res
+        try{
+          res=await fetch('/file',{method:'POST',headers:{...headers(),...meta},body,signal:chunk.signal})
+        }catch(err){if(attempt===2||signal.aborted)throw err}
+        finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
+        if(res?.ok)break
+        if(res?.status===415)throw Error(tr('Lihat saja memerlukan format media yang didukung','View only requires supported media'))
+        if(res?.status===413)throw Error(tr('File terlalu besar','File too large'))
+        if(res?.status===412)throw Error(tr('Kuota ruang 200 MiB tercapai. Hapus file lama.','Room quota reached (200 MiB). Remove older files.'))
+        if(res?.status===507)throw Error(tr('Penyimpanan perangkat admin penuh','Host device storage full'))
+        if(res?.status===500)throw Error(tr('Perangkat admin gagal menyimpan file','Host could not write the file'))
+        if(res?.status===403)throw Error(tr('Hanya baca','Read only'))
+        if(res?.status===409)throw Error(tr('Unggahan kedaluwarsa. Kirim ulang.','Upload expired. Send again.'))
+        if(attempt===2&&res?.status===503)throw Error(tr('Ruang sibuk. Coba lagi.','Room busy. Try again.'))
+        if(attempt===2&&res?.status===408)throw Error(tr('Waktu unggah habis','Upload timed out'))
+        if(res?.status===401)throw Error(tr('Gabung ulang ke ruang','Rejoin the room'))
+        if((res&&![408,503].includes(res.status))||attempt===2)throw Error(tr('Unggahan gagal. Pilih ulang file.','Upload failed. Select the file again.'))
+        label.textContent=tr('Mencoba lagi…','Retrying…')
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
+      }
+      report(offset+body.byteLength)
     }
-    report(offset+body.byteLength)
+  }catch(error){
+    if(!signal.aborted)post('action',{op:'cancelUpload',id:key}).catch(()=>{})
+    throw error
   }
 }
 $('join').onsubmit=async e=>{
@@ -734,13 +798,7 @@ $('join').onsubmit=async e=>{
   if(user)return
   $('enter').disabled=true
   try{
-    user=await post('join',{code:$('code').value,name:$('name').value.trim()})
-    $('code').value=''
-    $('welcome').hidden=true
-    $('room').hidden=false
-    stream=new AbortController()
-    listen(stream.signal)
-    ping()
+    enterSession(await post('join',{code:$('code').value,name:$('name').value.trim()}))
   }catch(err){toast(failure(err))}
   finally{validate()}
 }
@@ -751,45 +809,108 @@ function add(parent,tag,text,cls){
   parent.append(el)
   return el
 }
+function sizeText(bytes){
+  return bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.ceil(bytes/1024)+' KB'
+}
+function documentRow(parent,name,bytes){
+  const row=add(parent,'div','','doc')
+  const extension=name.includes('.')?name.split('.').pop().toUpperCase().slice(0,5):'FILE'
+  add(row,'b',extension,'badge')
+  const text=add(row,'div',name)
+  add(text,'span',sizeText(bytes)+' · '+extension)
+  return row
+}
+function iconButton(parent,cls,title,play){
+  const b=add(parent,'button','',cls)
+  b.ariaLabel=b.title=title
+  const path=play?'M8 5l11 7-11 7z':'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'
+  b.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="'+(play?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'
+  return b
+}
+let thumbs=Promise.resolve()
+const visible=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries)if(isIntersecting){
+    visible.unobserve(target)
+    thumbs=thumbs.then(()=>target.loadThumb()).catch(()=>{})
+  }
+},{root:$('log'),rootMargin:'160px'})
 function attachment(el,row){
   el.className='attachment'
-  const open=add(el,'button',(row.type.startsWith('application/')&&row.download!==false?'↓ ':'▷ ')+row.file+' · '+Math.ceil(row.size/1024)+' KB','file')
+  const kind=row.type.split('/')[0], visual=['image','video'].includes(kind)
+  const media=visual||kind==='audio', allowed=row.download!==false
+  const box=visual?add(el,'div','','stage'):documentRow(el,row.file,row.size)
+  const open=iconButton(box,'file',row.file,kind==='video'||kind==='audio')
+  const meta=add(visual?box:el,'div',time(row),'meta')
+  if(visual){
+    const size=add(meta,'span',sizeText(row.size),'size')
+    meta.prepend(size)
+    el.loadThumb=async()=>{
+      if(!el.isConnected||el.blob)return
+      const res=await fetch('/thumb/'+row.id,{headers:headers(),signal:stream.signal})
+      if(!res.ok)return
+      const blob=await res.blob()
+      if(!el.isConnected||el.blob)return
+      const img=add(box,'img','')
+      img.alt=row.file
+      img.src=el.thumb=URL.createObjectURL(blob)
+      box.prepend(img)
+    }
+    visible.observe(el)
+  }
+  if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
   open.onclick=async()=>{
     open.disabled=true
     open.classList.add('spin')
     try{
-      const res=await fetch((row.download===false?'/preview/':'/file/')+row.id,{headers:headers()})
+      const res=await fetch((allowed?'/file/':'/preview/')+row.id,{headers:headers(),signal:stream.signal})
       if(!res.ok)throw Error()
-      if(row.download===false&&row.type==='application/octet-stream'){
+      if(!allowed&&!media){
         add(el,'div',await res.text(),'snippet')
         open.remove()
         return
       }
-      const url=URL.createObjectURL(await res.blob())
-      if(!el.isConnected){URL.revokeObjectURL(url);return}
-      el.blob=url
-      const kind=row.type.split('/')[0]
-      if(['image','video','audio'].includes(kind)){
-        const preview=add(el,kind==='image'?'img':kind,'')
-        preview.controls=true
-        if(row.download===false){
-          preview.setAttribute('controlsList','nodownload')
-          preview.oncontextmenu=e=>e.preventDefault()
-          preview.draggable=false
-        }
-        preview.src=url
-        preview.onload=preview.onloadedmetadata=()=>el.scrollIntoView({block:'nearest'})
+      const blob=await res.blob()
+      if(!el.isConnected)return
+      const url=el.blob=URL.createObjectURL(blob)
+      const save=()=>{
+        const a=document.createElement('a')
+        a.href=url
+        a.download=row.file
+        a.click()
       }
-      if(row.download===false){open.remove();add(el,'small',tr('Lihat saja','View only'));return}
-      const link=add(el,'a',tr('Simpan · ','Save · ')+row.file)
-      link.href=url
-      link.download=row.file
+      if(!media){open.onclick=save;save();return}
+      box.querySelector('img')?.remove()
+      if(el.thumb)URL.revokeObjectURL(el.thumb)
       open.remove()
-      if(kind==='application')link.click()
-    }catch{toast(tr('Gagal membuka file','Cannot open file'));open.disabled=false;open.classList.remove('spin')}
+      const preview=add(visual?box:el,kind==='image'?'img':kind,'','full')
+      if(kind!=='image'){preview.controls=true;el.append(meta)}
+      if(kind==='audio')meta.before(preview)
+      if(!allowed){
+        preview.setAttribute('controlsList','nodownload')
+        preview.oncontextmenu=e=>e.preventDefault()
+        preview.draggable=false
+      }
+      preview.playsInline=true
+      preview.src=url
+      if(kind==='video'&&window.Plyr){
+        try{el.player=new Plyr(preview,{iconUrl:'/plyr/plyr.svg',blankVideo:'',storage:{enabled:false},controls:['play-large','play','progress','current-time','mute','fullscreen'],settings:[]})}catch{}
+      }
+      if(allowed)iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false).onclick=save
+      if(kind!=='image')preview.play().catch(()=>{})
+    }catch{if(el.isConnected)toast(tr('Gagal membuka file','Cannot open file'))}
+    finally{open.disabled=false;open.classList.remove('spin')}
   }
 }
-function remove(el){for(const item of el.children)if(item.blob)URL.revokeObjectURL(item.blob);el.remove()}
+function remove(el){
+  const item=el.querySelector('.attachment')
+  if(item){
+    visible.unobserve(item)
+    item.player?.destroy()
+    if(item.blob)URL.revokeObjectURL(item.blob)
+    if(item.thumb)URL.revokeObjectURL(item.thumb)
+  }
+  el.remove()
+}
 function display(data){
   members=data.members
   locked=data.locked
@@ -824,7 +945,6 @@ function display(data){
       if(row.file){
         if(!mine)add(el,'small',row.name)
         attachment(add(el,'div',''),row)
-        add(el,'div',time(row),'meta')
       }else renderText(el,row,mine)
       gestures(el,row.id)
       decorate(el,row)
@@ -832,7 +952,7 @@ function display(data){
     if(!mine&&!initial){
       autoSave(row)
       if(document.hidden)document.title='('+(++unread)+') '+title
-      toast(event)
+      if(!bottom&&!row.kind)toast(event)
     }
     if(mine)bottom=true
   }
@@ -841,36 +961,61 @@ function display(data){
   acknowledge()
 }
 document.onvisibilitychange=()=>{if(!document.hidden){acknowledge();ping();document.title=title;unread=0}}
+function enterSession(session){
+  user=session
+  try{sessionStorage.setItem('lanSession',JSON.stringify(user))}catch{}
+  $('code').value=''
+  $('welcome').hidden=true
+  $('room').hidden=false
+  stream=new AbortController()
+  listen(stream.signal)
+  ping()
+}
 async function listen(signal){
-  let failures=0
+  let failures=0,lastPacket=Date.now()
   while(!signal.aborted){
+    const attempt=new AbortController()
+    const stop=()=>attempt.abort()
+    signal.addEventListener('abort',stop)
+    let watchdog=setTimeout(stop,45000)
     try{
-      const res=await fetch('/events',{headers:headers(),signal})
+      const res=await fetch('/events',{headers:headers(),signal:attempt.signal})
       if(res.status===401)break
       if(!res.ok)throw Error()
       const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
       let buf=''
       while(true){
         const {value,done}=await reader.read()
-        if(done)break
+        if(done||signal.aborted)break
+        clearTimeout(watchdog)
+        watchdog=setTimeout(stop,45000)
+        lastPacket=Date.now()
+        failures=0
         buf+=value
         let lines=buf.split('\n')
         buf=lines.pop()
         for(const line of lines)if(line){display(JSON.parse(line));failures=0}
       }
-    }catch{}
+    }catch{}finally{
+      clearTimeout(watchdog)
+      signal.removeEventListener('abort',stop)
+      stop()
+    }
     if(signal.aborted)return
-    if(++failures>=20)break
+    if(Date.now()-lastPacket>=1800000)break
     $('count').textContent=tr('Menghubungkan ulang…','Reconnecting…')
     $('typing').textContent=''
-    await new Promise(resolve=>setTimeout(resolve,3000))
+    await new Promise(resolve=>setTimeout(resolve,1000*2**Math.min(4,failures++)))
   }
-  if(!signal.aborted){leave();toast(tr('Ruang terputus','Disconnected'))}
+  if(!signal.aborted){leave(false);toast(tr('Ruang terputus','Disconnected'))}
 }
-function leave(){
+function leave(explicit=true){
   if(!user)return
   stream.abort()
-  post('leave',{}).catch(()=>{})
+  try{sessionStorage.removeItem('lanSession')}catch{}
+  if(explicit)post('leave',{}).catch(()=>{})
+  panelKey=''
+  stats=false
   automatic.clear()
   user=null
   read='';rows=[];members=[];latency=0
@@ -886,10 +1031,13 @@ function leave(){
   controls()
 }
 $('leave').onclick=leave
-window.addEventListener('pagehide',leave)
+window.addEventListener('pagehide',()=>stream?.abort())
+window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
 function controls(){
   $('send').disabled=!writable||busy||!field.value.trim()
   $('attach').disabled=!writable||busy||!!editing
+  if(field.measured===field.value)return
+  field.measured=field.value
   field.style.height='auto'
   field.style.height=field.scrollHeight+'px'
 }
@@ -909,7 +1057,7 @@ async function send(file,allow=true){
   controls()
   const current=stream
   try{
-    if(file){await upload(file,current.signal,allow);toast(tr('File terkirim','File sent'))}
+    if(file)await upload(file,current.signal,allow)
     else if(editing){await post('edit',{id:editing,text});cancelEdit()}
     else{await post('message',{text,quote});cancelEdit();if(field.value===text)field.value='';last=0}
   }catch(err){if(!current.signal.aborted)toast(failure(err))}
@@ -923,6 +1071,10 @@ function selectFiles(list){
   if(!user||busy||!writable||editing||!list.length)return
   selection=Array.from(list)
   $('summary').textContent=selection.length+tr(' file',' files')+' · '+limit+' MiB / file'
+  $('files').replaceChildren()
+  for(const file of selection)documentRow($('files'),file.name,file.size)
+  $('uploadNow').disabled=selection.some(f=>!f.size||f.size>limit*1048576)
+  if($('uploadNow').disabled)add($('files'),'p',tr('File kosong atau terlalu besar','Empty or oversized file'))
   $('allow').checked=true
   $('allowLabel').textContent=tr('Izinkan unduhan','Allow downloads')
   $('restrict').textContent=tr('Mode lihat saja masih memungkinkan perekaman pratinjau.','Preview-only media can still be captured.')
@@ -932,15 +1084,17 @@ function selectFiles(list){
 }
 $('uploadNow').onclick=async()=>{
   const active=user, allow=$('allow').checked
+  const batch=selection
   $('uploadPanel').close()
-  for(const file of selection){
+  for(const file of batch){
     if(user!==active)break
     await send(file,allow)
   }
   selection=[]
   $('pick').value=''
 }
-$('skip').onclick=()=>{$('uploadPanel').close();selection=[];$('pick').value=''}
+$('skip').onclick=()=>$('uploadPanel').close()
+$('uploadPanel').onclose=()=>{selection=[];$('pick').value=''}
 $('pick').onchange=e=>selectFiles(e.target.files)
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();selectFiles(e.dataTransfer.files)}

@@ -11,6 +11,13 @@ import java.util.UUID
 import java.util.concurrent.Semaphore
 
 internal const val FILE_LIMIT=200*1024*1024
+internal const val SESSION_GRACE_MS=30*60_000L
+internal const val CHUNK_SIZE=512*1024
+internal fun writeStatus(error:IOException):Int =
+    if(generateSequence<Throwable>(error){it.cause}.any {
+        it.message.orEmpty().contains("ENOSPC") || it.message.orEmpty().contains("No space left on device",true)
+    }) 507 else 500
+
 internal const val ROOM_LIMIT=200L*1024*1024
 internal const val ROOM_ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 internal fun localAddress(ip:String):Boolean {
@@ -31,6 +38,13 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private val sessions=mutableMapOf<String,Pair<String,String>>()
     private val attempts=mutableMapOf<String,Pair<Long,Int>>()
     var font: (String)->ByteArray = {byteArrayOf()}
+    internal var quotaBytes=ROOM_LIMIT
+    var thumbnail:(File,String)->ByteArray? = {_,_->null}
+    private val previews=object:LinkedHashMap<String,ByteArray>(12,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,ByteArray>?)=size>12
+    }
+    var resource: (String)->ByteArray = {byteArrayOf()}
+    var clock:()->Long = {System.nanoTime()/1_000_000L}
     var style: ()->String = {"{}"}
     private var serial=0L
     private var contentVersion=0L
@@ -38,7 +52,15 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private data class Partial(val key:String,val file:File,val size:Int,var touched:Long)
     private val partials=mutableMapOf<String,Partial>()
     private fun discard(token:String) {
-        partials.remove(token)?.let {total-=it.size;it.file.delete()}
+        partials.remove(token)?.file?.delete()
+    }
+    // Unfinished uploads are not delivered files. Account only for bytes already staged.
+    private fun fits(size:Int,except:String?=null):Boolean =
+        total + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
+    private fun expireIdle(){
+        val now=clock()
+        partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
+        lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
     }
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
@@ -101,25 +123,19 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     else -> if(enabled){admins.add(key);muted.remove(key)}else admins.remove(key)
                 }
             }
-            "delete","hide","react" -> {
+            "cancelUpload" -> {
+                if(partials[token]?.key==key) discard(token)
+                return 200
+            }
+            "delete","hide" -> {
                 val msg=history.find {it.getString("id")==key && !it.has("kind")} ?: return 404
-                when(op){
-                    "hide" -> hidden.getOrPut(token){mutableSetOf()}.add(key)
-                    "delete" -> {
-                        if(msg.getString("sender")!=actor && actor !in admins) return 403
-                        history.remove(msg)
-                        if(msg.has("size")){
-                            total-=msg.getLong("size")
-                            File(folder,key).delete()
-                        }
-                    }
-                    else -> {
-                        if(!canPost(actor))return 403
-                        val emoji=data.optString("emoji")
-                        if(emoji !in setOf("👍","❤️","😂","😮","😢","🙏"))return 400
-                        val reactions=msg.optJSONObject("reactions") ?: JSONObject()
-                        if(reactions.optString(actor)==emoji) reactions.remove(actor) else reactions.put(actor,emoji)
-                        msg.put("reactions",reactions)
+                if(op=="hide") hidden.getOrPut(token){mutableSetOf()}.add(key)
+                else {
+                    if(msg.getString("sender")!=actor && actor !in admins) return 403
+                    history.remove(msg)
+                    if(msg.has("size")){
+                        total-=msg.getLong("size")
+                        File(folder,key).delete()
                     }
                 }
             }
@@ -193,6 +209,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
 
     private fun join(ip:String,data:JSONObject):Pair<Int,String> = synchronized(monitor) {
         val now=System.currentTimeMillis()
+        expireIdle()
         if(ip in blocked)return 403 to "{}"
         attempts.entries.removeAll {now-it.value.first>=60000}
         val previous=attempts[ip] ?: (now to 0)
@@ -209,7 +226,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         palette[id]=(1..6).first {it !in palette.values}
         sessions[token]=id to name
         code=""
-        lastSeen[token]=now
+        lastSeen[token]=clock()
         presence(id to name,"join")
         200 to JSONObject().put("token",token).put("id",id).toString()
     }
@@ -223,9 +240,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(seen==revision) monitor.wait(if(typing.isEmpty()) 15000L else 1800L)
                 if(stopped) return
                 val now=System.currentTimeMillis()
-                if(token!=host && token in sessions) lastSeen[token]=now
-                partials.filterValues {now-it.touched>120000}.keys.forEach(::discard)
-                lastSeen.filterValues {now-it>75000}.keys.forEach(::leave)
+                if(token!=host && token in sessions) lastSeen[token]=clock()
+                expireIdle()
                 if(typing.entries.removeAll {it.value<=now}) changed()
                 if(code.isNotBlank() && expires<=now){code="";changed()}
                 if(stopped || token !in sessions) return
@@ -251,7 +267,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         fun header(status:Int,length:Long,type:String,extra:String="") {
             val text="HTTP/1.1 $status ${if(status==200) "OK" else "Error"}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
                 "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"+
-                "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
+                "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
                 extra+"Connection: close\r\n\r\n"
             out.write(text.toByteArray())
         }
@@ -275,6 +291,18 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             out.write(bytes)
             return
         }
+        if(method=="GET" && path in setOf("/plyr/plyr.min.js","/plyr/plyr.css","/plyr/plyr.svg","/plyr/LICENSE.md")){
+            val bytes=resource(path.drop(1))
+            val type=when(path.substringAfterLast('.')){
+                "js" -> "application/javascript"
+                "css" -> "text/css"
+                "svg" -> "image/svg+xml"
+                else -> "text/plain"
+            }
+            header(200,bytes.size.toLong(),type)
+            out.write(bytes)
+            return
+        }
         val length=h["content-length"]?.toIntOrNull() ?: 0
         if(length !in 0..FILE_LIMIT) return reply(413)
         fun json():JSONObject?=runCatching {
@@ -287,8 +315,18 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             val result=join(remote,json() ?: return reply(400))
             return reply(result.first,result.second)
         }
+        // Consume bounded request bodies even when the transfer queue is busy. Closing a
+        // socket with an unread body can reset the connection before the client sees HTTP status.
+        val chunk=if(path=="/file" && method=="POST" && h.containsKey("x-upload")){
+            if(length !in 1..CHUNK_SIZE)return reply(413)
+            socket.soTimeout=60000
+            ByteArray(length).also {DataInputStream(input).readFully(it)}
+        } else null
         val token=h["authorization"]?.removePrefix("Bearer ") ?: return reply(401)
-        val user=synchronized(monitor){sessions[token]} ?: return reply(401)
+        val user=synchronized(monitor){
+            expireIdle()
+            sessions[token]?.also { if(token!=host)lastSeen[token]=clock() }
+        } ?: return reply(401)
         if(path=="/events" && method=="GET") {
             if(!streams.tryAcquire()) return reply(503)
             try {events(token,out)} finally {streams.release()}
@@ -311,6 +349,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                             total-=it.getLong("size")
                         }
                     }
+                    previews.clear()
                     history.clear()
                     hidden.clear()
                     partials.keys.toList().forEach(::discard)
@@ -370,20 +409,18 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 row.put("download",h["x-download"]!="0")
                 val mime=h["content-type"]?.substringBefore(';')?.lowercase()
                 val type=mime?.takeIf { it in setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav","audio/x-wav","audio/webm","audio/aac","audio/flac","audio/x-m4a","video/quicktime","video/3gpp","image/avif") } ?: "application/octet-stream"
-                if(h.containsKey("x-upload")){
+                if(chunk!=null){
                     val key=h.getValue("x-upload")
                     val offset=h["x-offset"]?.toIntOrNull() ?: return reply(400)
                     val size=h["x-size"]?.toIntOrNull() ?: return reply(400)
                     if(size>limit*1048576)return reply(413)
                     if(!key.matches(Regex("[a-f0-9]{32}")) || size !in 1..FILE_LIMIT || length>524288 || offset !in 0..(size-length)) return reply(400)
-                    val bytes=ByteArray(length)
-                    socket.soTimeout=60000
-                    DataInputStream(input).readFully(bytes)
-                    val result=appendPart(token,user.first,key,offset,size,bytes,row.put("file",name).put("type",type))
+                    val result=appendPart(token,user.first,key,offset,size,chunk,row.put("file",name).put("type",type))
                     return reply(result)
                 }
                 synchronized(monitor) {
-                    if(stopped || total+length>ROOM_LIMIT) return reply(507)
+                    if(stopped)return reply(503)
+                    if(!fits(length)) return reply(412)
                     total+=length
                 }
                 val file=File(folder,id)
@@ -406,9 +443,29 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     }
                     saved=true
                     return reply(200)
+                } catch(e:java.net.SocketTimeoutException){
+                    return reply(408)
+                } catch(e:IOException){
+                    if(saved || e is EOFException || e is java.net.SocketException)throw e
+                    return reply(writeStatus(e))
                 } finally {
                     if(!saved) { file.delete(); synchronized(monitor) {total-=length} }
                 }
+            }
+            if(path.startsWith("/thumb/") && method=="GET"){
+                val key=path.removePrefix("/thumb/")
+                val entry=synchronized(monitor){history.find {it.has("size") && it.getString("id")==key}} ?: return reply(404)
+                val mime=entry.optString("type")
+                if(!mime.startsWith("image/") && !mime.startsWith("video/"))return reply(404)
+                val bytes=synchronized(monitor){previews[key]}
+                    ?: runCatching {thumbnail(File(folder,key),mime)}.getOrNull() ?: return reply(404)
+                synchronized(monitor){
+                    if(entry !in history)return reply(404)
+                    previews[key]=bytes
+                }
+                header(200,bytes.size.toLong(),"image/jpeg")
+                out.write(bytes)
+                return
             }
             if((path.startsWith("/file/") || path.startsWith("/preview/")) && method=="GET") {
                 val key=path.substringAfter("/file/").removePrefix("/preview/")
@@ -442,16 +499,16 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(stopped || token !in sessions) return 401
             if(!canPost(sender)) return 403
             if(history.any {it.optString("upload")==key && it.getString("sender")==sender}) return 200
-            val now=System.currentTimeMillis()
+            val now=clock()
             if(partials[token]?.key!=key){
                 if(offset!=0) return 409
                 discard(token)
-                if(total+size>ROOM_LIMIT) return 507
+                if(!fits(size)) return 412
                 partials[token]=Partial(key,File(folder,UUID.randomUUID().toString()),size,now)
-                total+=size
             }
             val part=partials.getValue(token)
             if(part.size!=size) return 409
+            if(!fits(size,token)){discard(token);return 412}
             part.touched=now
             val written=part.file.length()
             if(written>=offset+bytes.size) return 200
@@ -460,10 +517,11 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 FileOutputStream(part.file,true).use {it.write(bytes)}
             } catch(e:IOException){
                 discard(token)
-                return 507
+                return writeStatus(e)
             }
             if(part.file.length()==size.toLong()){
                 partials.remove(token)
+                total+=size
                 record(row.put("id",part.file.name).put("upload",key).put("size",size))
             }
             200

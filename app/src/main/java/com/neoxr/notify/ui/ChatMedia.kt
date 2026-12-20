@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.io.File
 
 @Composable
-internal fun ChatMedia(row:JSONObject,client:RoomClient) {
+internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String) {
     val t=LocalStrings.current
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -81,41 +81,93 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient) {
         }
     }
     val photoType=mime.startsWith("image/")
-    val playable=mime.startsWith("video/") || mime.startsWith("audio/")
     val saveAllowed=row.optBoolean("download",true)
-    Column(Modifier.widthIn(max=238.dp).background(ink.copy(alpha=.07f),MaterialTheme.shapes.medium).padding(10.dp),
-        verticalArrangement=Arrangement.spacedBy(5.dp)){
-        Text(name,style=MaterialTheme.typography.labelLarge,maxLines=3)
-        Text(android.text.format.Formatter.formatFileSize(c,row.getLong("size")),style=MaterialTheme.typography.labelSmall)
-        photo?.let {Image(it.asImageBitmap(),name,Modifier.clip(MaterialTheme.shapes.medium).heightIn(max=220.dp))}
-        media?.let {
-            var player by remember {mutableStateOf<VideoView?>(null)}
-            AndroidView(factory={ctx->VideoView(ctx).apply {
-                player=this
-                setMediaController(MediaController(ctx))
-                setOnErrorListener {_,_,_-> message=t.tr("Preview unavailable","Pratinjau tidak tersedia");true}
-                setVideoPath(file.path)
-                setOnPreparedListener {start()}
-            }},modifier=Modifier.width(212.dp).height(if(mime.startsWith("audio"))50.dp else 155.dp).clip(MaterialTheme.shapes.medium))
-            LifecycleResumeEffect(Unit){onPauseOrDispose {player?.pause()}}
-            DisposableEffect(Unit){onDispose{player?.stopPlayback()}}
-            TextButton({player?.let {if(it.isPlaying)it.pause() else it.start()}},colors=ButtonDefaults.textButtonColors(contentColor=ink)){
-                Text(t.tr("Play / pause","Putar / jeda"))
+    val video=mime.startsWith("video/")
+    val audio=mime.startsWith("audio/")
+    val visual=photoType || video
+    val size=android.text.format.Formatter.formatFileSize(c,row.getLong("size"))
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
+    var thumb by remember {mutableStateOf<android.graphics.Bitmap?>(null)}
+    if(visual)LaunchedEffect(id){
+        thumb=withContext(Dispatchers.IO){
+            runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
+        }
+    }
+    val image=photo ?: thumb
+    @Composable
+    fun SaveIcon(modifier:Modifier=Modifier,tint:androidx.compose.ui.graphics.Color=ink){
+        IconButton({if(tree(c)!=null)save(null) else picker.launch(name)},modifier,enabled=!saving){
+            if(saving)CircularProgressIndicator(Modifier.size(20.dp),color=tint,strokeWidth=2.dp)
+            else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
+        }
+    }
+    Column(Modifier.width(254.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        if(visual){
+            Box(Modifier.fillMaxWidth().aspectRatio(if(image==null)1.55f else (image.width.toFloat()/image.height).coerceIn(.9f,1.85f))
+                .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))){
+                if(image!=null)Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                if(video || photo==null)IconButton({preview()},Modifier.align(Alignment.Center).size(46.dp)
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.52f),androidx.compose.foundation.shape.CircleShape),enabled=!opening){
+                    if(opening) CircularProgressIndicator(Modifier.size(21.dp),strokeWidth=2.dp,color=androidx.compose.ui.graphics.Color.White)
+                    else Icon(androidx.compose.ui.res.painterResource(if(video)R.drawable.chat_play else R.drawable.line_picture),
+                        t.tr("Preview","Pratinjau"),modifier=Modifier.size(24.dp),tint=androidx.compose.ui.graphics.Color.White)
+                }
+                if(saveAllowed)SaveIcon(Modifier.align(Alignment.TopEnd).padding(7.dp).size(40.dp)
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.5f),androidx.compose.foundation.shape.CircleShape),
+                    androidx.compose.ui.graphics.Color.White)
+                Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f))))
+                    .padding(start=10.dp,end=8.dp,top=17.dp,bottom=7.dp),horizontalArrangement=Arrangement.SpaceBetween){
+                    Text(if(saveAllowed)size else size+" · "+t.tr("View only","Lihat saja"),color=androidx.compose.ui.graphics.Color.White,style=MaterialTheme.typography.labelSmall)
+                    Text(stamp,color=androidx.compose.ui.graphics.Color.White,style=MaterialTheme.typography.labelSmall)
+                }
             }
         }
-        Row(verticalAlignment=Alignment.CenterVertically){
-            if((photoType || playable || !saveAllowed) && photo==null && media==null && snippet.isEmpty())
-                TextButton({preview()},enabled=!opening,colors=ButtonDefaults.textButtonColors(contentColor=ink)){
-                    if(opening)CircularProgressIndicator(Modifier.size(16.dp),color=ink,strokeWidth=2.dp)
-                    else Text(t.tr("Preview","Pratinjau"))
-                }
-            if(saveAllowed) TextButton({if(tree(c)!=null)save(null) else picker.launch(name)},enabled=!saving,
-                colors=ButtonDefaults.textButtonColors(contentColor=ink)){
-                if(saving)CircularProgressIndicator(Modifier.size(16.dp),color=ink,strokeWidth=2.dp)
-                else {Glyph(R.drawable.ic_notify_download,16);Text(" "+t.tr("Save","Simpan"))}
-            } else Text(t.tr("View only","Lihat saja"),style=MaterialTheme.typography.labelSmall)
+        if(!visual)Row(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),shape)
+            .padding(start=10.dp,end=4.dp,top=4.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            val ext=name.substringAfterLast('.',"FILE").uppercase().take(4)
+            Box(Modifier.size(42.dp).background(ink.copy(alpha=.12f),MaterialTheme.shapes.small),contentAlignment=Alignment.Center){
+                if(audio || !saveAllowed) IconButton({preview()},enabled=!opening){
+                    if(opening)CircularProgressIndicator(Modifier.size(17.dp),strokeWidth=2.dp,color=ink)
+                    else Icon(androidx.compose.ui.res.painterResource(if(audio)R.drawable.chat_play else R.drawable.line_logs),t.tr("Preview","Pratinjau"))
+                } else Text(ext,style=MaterialTheme.typography.labelSmall)
+            }
+            Column(Modifier.weight(1f)){
+                Text(name,style=MaterialTheme.typography.labelLarge,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(size+" · "+name.substringAfterLast('.',"FILE").uppercase().take(8),style=MaterialTheme.typography.labelSmall)
+                if(!saveAllowed)Text(t.tr("View only","Lihat saja"),style=MaterialTheme.typography.labelSmall)
+            }
+            if(saveAllowed) SaveIcon()
         }
+        if(!visual)Text(stamp,Modifier.align(Alignment.End).padding(end=10.dp,bottom=3.dp),style=MaterialTheme.typography.labelSmall,color=ink.copy(alpha=.72f))
         if(snippet.isNotEmpty()) Text(snippet,style=MaterialTheme.typography.bodySmall,maxLines=10)
-        if(message.isNotEmpty())Text(message,style=MaterialTheme.typography.bodySmall)
+        if(message.isNotEmpty())Text(message,Modifier.padding(6.dp),style=MaterialTheme.typography.bodySmall)
+    }
+    if(media!=null || photo!=null)androidx.compose.ui.window.Dialog(onDismissRequest={media=null;photo=null},
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(color=androidx.compose.ui.graphics.Color.Black,contentColor=androidx.compose.ui.graphics.Color.White) {
+            Column(Modifier.fillMaxSize().systemBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally){
+                Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(name,Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    TextButton({media=null;photo=null},colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.Color.White)){Text(t.tr("Done","Selesai"))}
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
+                    photo?.let {Image(it.asImageBitmap(),name,Modifier.fillMaxSize())}
+                    media?.let {
+                        var player by remember {mutableStateOf<VideoView?>(null)}
+                        AndroidView(factory={ctx->VideoView(ctx).apply {
+                            player=this
+                            val controls=MediaController(ctx)
+                            setMediaController(controls)
+                            setOnErrorListener {_,_,_->message=t.tr("Preview unavailable","Pratinjau tidak tersedia");media=null;true}
+                            setVideoPath(file.path)
+                            setOnPreparedListener {start();controls.show(if(audio)0 else 3000)}
+                        }},modifier=if(audio)Modifier.fillMaxWidth().height(100.dp) else Modifier.fillMaxSize())
+                        LifecycleResumeEffect(Unit){onPauseOrDispose {player?.pause()}}
+                        DisposableEffect(Unit){onDispose {player?.stopPlayback()}}
+                    }
+                }
+            }
+        }
     }
 }

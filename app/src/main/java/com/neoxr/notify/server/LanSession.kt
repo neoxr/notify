@@ -67,12 +67,15 @@ internal object LanSession {
         events=scope.launch {
             var seen:Set<String>?=null
             var failures=0
+            var offlineSince=0L
             while(isActive && client.value===next){
+                var rejected=false
                 try {
                     next.events {data->
                         synchronized(this@LanSession){
                             if(client.value!==next) return@events
                             failures=0
+                            offlineSince=0L
                             val items=data.optJSONArray("messages")
                             val rows=if(items==null) state.value.rows else List(items.length()){items.getJSONObject(it)}
                             if(items!=null){
@@ -90,18 +93,21 @@ internal object LanSession {
                         }
                     }
                 } catch(e:Exception) {
-                    if(e is RoomError && e.status==401) failures=20
+                    rejected=e is RoomError && e.status==401
                 }
                 synchronized(this@LanSession){
                     if(client.value!==next) return@launch
                     state.value=state.value.copy(connected=false,typing="")
-                    if(++failures>=20 && next.id!="host"){
+                    val now=android.os.SystemClock.elapsedRealtime()
+                    if(offlineSince==0L)offlineSince=now
+                    if((rejected || now-offlineSince>SESSION_GRACE_MS) && next.id!="host"){
                         drop(next)
                         alert(c,"ended")
                         return@launch
                     }
                 }
-                delay(3000)
+                delay(1000L shl failures.coerceAtMost(4))
+                failures++
             }
         }
     }
@@ -124,6 +130,8 @@ internal object LanSession {
         if(port==SettingsRepository.get(c).settings.value.port) throw java.net.BindException()
         val folder=File(c.cacheDir,"chat-${UUID.randomUUID()}")
         val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port)
+        next.thumbnail=::chatThumbnail
+        next.resource={path->c.assets.open(path).use {it.readBytes()}}
         next.font={path->
             when(path){
                 "/OFL.txt" -> c.assets.open("plusjakartasans-OFL.txt")

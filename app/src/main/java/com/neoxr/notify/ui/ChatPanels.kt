@@ -50,38 +50,70 @@ import org.json.JSONObject
                     val id=person.getString("id")
                     val elevated=person.optBoolean("admin")
                     val silenced=person.optBoolean("muted")
-                    HorizontalDivider()
-                    Text(person.getString("name")+(if(elevated)" · Admin" else if(silenced)t.tr(" · Muted"," · Dibisukan") else ""),color=memberColor(person))
-                    if(id!=client.id)Row(verticalAlignment=Alignment.CenterVertically){
-                        Checkbox(id in automatic,{enable->
-                            if(enable && tree(c)==null){pending=id;picker.launch(null)}
-                            else LanSession.autoSave(id,enable)
-                        })
-                        Text(t.tr("Auto-download new files","Unduh otomatis file baru"),style=MaterialTheme.typography.bodySmall)
-                    }
-                    if(denied && pending==id)Text(t.tr("Folder access denied","Akses folder ditolak"),color=MaterialTheme.colorScheme.error)
-                    if(id!=client.id && id!="host" && (host || admin && !elevated)){
-                        if(!elevated)TextButton({run {client.action("mute",id,!silenced)}}){
-                            Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))
+                    var menu by remember(id){mutableStateOf(false)}
+                    val color=memberColor(person)
+                    val name=person.getString("name")
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background,MaterialTheme.shapes.large).padding(horizontal=12.dp,vertical=10.dp)){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Box(Modifier.size(36.dp).background(color.copy(alpha=.13f),androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){
+                                Text(name.take(1).uppercase(),color=color,style=MaterialTheme.typography.titleMedium)
+                            }
+                            Column(Modifier.weight(1f)){
+                                Text(name,style=MaterialTheme.typography.titleSmall,maxLines=2)
+                                if(elevated || silenced)Text(if(elevated)"Admin" else t.tr("Mute","Bisukan"),style=MaterialTheme.typography.labelSmall,color=color)
+                            }
+                            if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
+                                IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(com.neoxr.notify.R.drawable.chat_options),name)}
+                                DropdownMenu(menu,{menu=false}){
+                                    if(!elevated)DropdownMenuItem(text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
+                                        onClick={menu=false;run {client.action("mute",id,!silenced)}})
+                                    if(host)DropdownMenuItem(text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
+                                        onClick={menu=false;run {client.action("promote",id,!elevated)}})
+                                    DropdownMenuItem(text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
+                                }
+                            }
                         }
-                        if(host)TextButton({run {client.action("promote",id,!elevated)}}){
-                            Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))
+                        if(id!=client.id)Row(verticalAlignment=Alignment.CenterVertically){
+                            Text(t.tr("Auto-download new files","Unduh otomatis file baru"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                            Switch(id in automatic,{enable->
+                                if(enable && tree(c)==null){pending=id;picker.launch(null)}
+                                else LanSession.autoSave(id,enable)
+                            })
                         }
-                        TextButton({kick=person}){Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)}
+                        if(denied && pending==id)Text(t.tr("Folder access denied","Akses folder ditolak"),color=MaterialTheme.colorScheme.error)
                     }
                 }
                 "limit" -> Field("1–200 MiB",mb){mb=it.filter(Char::isDigit).take(3)}
                 else -> {
                     val msgs=state.rows.filterNot {it.has("kind")}
                     val files=msgs.filter {it.has("file")}
-                    Text(t.tr("Current history","Riwayat saat ini"))
-                    Text(t.tr("Messages","Pesan")+" · "+msgs.size)
-                    Text("File · "+files.size+" · "+android.text.format.Formatter.formatFileSize(c,files.sumOf {it.optLong("size")}))
-                    HorizontalDivider()
-                    msgs.groupBy {it.getString("sender")}.values.forEach {
-                        Text(it.first().getString("name")+" · "+it.size,color=memberColor(it.first()))
+                    val colors=MaterialTheme.colorScheme
+                    Text(t.tr("Current history","Riwayat saat ini"),style=MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf(t.tr("Messages","Pesan") to msgs.size,"File" to files.size).forEach {(label,n)->
+                            Column(Modifier.weight(1f).background(colors.background,MaterialTheme.shapes.medium).padding(12.dp)){
+                                Text(n.toString(),style=MaterialTheme.typography.titleLarge)
+                                Text(label,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                            }
+                        }
                     }
-                    files.groupingBy {it.getString("file").substringAfterLast('.',"—").lowercase()}.eachCount().forEach {(ext,n)->Text("$ext · $n")}
+                    Text(android.text.format.Formatter.formatFileSize(c,files.sumOf {it.optLong("size")})+" · "+t.tr("File size limit","Batas ukuran file")+" ${state.limit} MiB",style=MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    Text(t.tr("Participants","Peserta"),style=MaterialTheme.typography.titleSmall)
+                    state.members.forEach {person->
+                        val n=msgs.count {it.getString("sender")==person.getString("id")}
+                        Row{
+                            Text(person.getString("name"),Modifier.weight(1f),color=memberColor(person))
+                            Text(n.toString(),style=MaterialTheme.typography.labelLarge)
+                        }
+                        Box(Modifier.fillMaxWidth().height(4.dp).background(colors.outlineVariant,MaterialTheme.shapes.small)){
+                            Box(Modifier.fillMaxWidth(n.toFloat()/msgs.size.coerceAtLeast(1)).fillMaxHeight().background(memberColor(person),MaterialTheme.shapes.small))
+                        }
+                    }
+                    if(files.isNotEmpty())HorizontalDivider()
+                    files.groupingBy {it.getString("file").substringAfterLast('.',"—").uppercase()}.eachCount().forEach {(ext,n)->
+                        Row{Text(ext,Modifier.weight(1f),style=MaterialTheme.typography.labelLarge);Text("× $n")}
+                    }
                 }
             }
         }
@@ -95,4 +127,42 @@ import org.json.JSONObject
             confirmButton={TextButton({run {client.action("kick",who.getString("id"))};kick=null}){Text(t.tr("Kick","Keluarkan"))}},
             dismissButton={TextButton({kick=null}){Text(t.cancelColor)}})
     }
+}
+
+@Composable internal fun SendFiles(uris:List<android.net.Uri>,limit:Int,allow:Boolean,
+    update:(Boolean)->Unit,close:()->Unit,send:()->Unit){
+    val c=LocalContext.current
+    val t=LocalStrings.current
+    val colors=MaterialTheme.colorScheme
+    var files by remember(uris){mutableStateOf(emptyList<AttachmentInfo>())}
+    LaunchedEffect(uris){
+        files=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){uris.map {attachmentInfo(c,it)}}
+    }
+    val tooBig=files.any {(it.bytes ?: 0)>limit*1048576L}
+    AlertDialog(onDismissRequest=close,containerColor=colors.surface,
+        title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Glyph(com.neoxr.notify.R.drawable.chat_clip,22)
+            Text(t.tr("Send files","Kirim file")+" · "+uris.size,style=MaterialTheme.typography.titleLarge)
+        }},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Column(Modifier.heightIn(max=218.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                files.forEach {file->
+                    Row(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.medium).padding(12.dp),
+                        horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                        Glyph(if(file.mime.startsWith("image/"))com.neoxr.notify.R.drawable.line_picture else if(file.mime.startsWith("video/"))com.neoxr.notify.R.drawable.chat_play else com.neoxr.notify.R.drawable.line_logs)
+                        Column(Modifier.weight(1f)){
+                            Text(file.name,style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            file.bytes?.let {Text(android.text.format.Formatter.formatFileSize(c,it),style=MaterialTheme.typography.bodySmall,
+                                color=if(it>limit*1048576L)colors.error else colors.onSurfaceVariant)}
+                        }
+                    }
+                }
+            }
+            Text(t.tr("File size limit","Batas ukuran file")+" · $limit MiB",color=if(tooBig)colors.error else colors.onSurfaceVariant)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(t.tr("Allow downloads","Izinkan unduhan"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+                Switch(allow,update)
+            }
+            if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={Button(send,enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
+        dismissButton={TextButton(close){Text(t.cancelColor)}})
 }

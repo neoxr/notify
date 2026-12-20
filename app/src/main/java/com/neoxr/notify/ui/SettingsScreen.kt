@@ -294,7 +294,10 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         if (current == "alerts") item { AlertControls(settings,repo) }
         if (current == "speech") item { VoiceControls(settings,repo) }
         if (current == "security") item { SecurityControls(settings,repo) }
-        if (current == "storage") item { StorageControls(settings,repo); DownloadFolder() }
+        if (current == "storage") {
+            item { StorageControls(settings,repo) }
+            item { androidx.compose.foundation.layout.Box(Modifier.padding(top=8.dp)){DownloadFolder()} }
+        }
         if (current == "tools") item { DeveloperTools(settings) }
     }
     }

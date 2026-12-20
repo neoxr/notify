@@ -6,6 +6,9 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.net.URLEncoder
+import java.util.UUID
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 internal fun roomOrigin(raw:String):String {
     val uri=URI(raw.trim().trimEnd('/'))
@@ -13,6 +16,11 @@ internal fun roomOrigin(raw:String):String {
     require(uri.userInfo==null && uri.query==null && uri.fragment==null && uri.path.isEmpty())
     return "http://${uri.host}:${uri.port}"
 }
+
+private val uploadTimeouts=ScheduledThreadPoolExecutor(1) { task->
+    Thread(task,"notify-upload-timeout").apply {isDaemon=true}
+}.apply {removeOnCancelPolicy=true;setKeepAliveTime(10,TimeUnit.SECONDS);allowCoreThreadTimeOut(true)}
+private data class Slice(val key:String,val offset:Int,val size:Int,val bytes:ByteArray,val length:Int)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
 internal class RoomClient(val origin:String,val token:String="",val id:String="") {
@@ -23,28 +31,32 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         require(token.isEmpty() || token.matches(Regex("[0-9a-f-]{36}")))
     }
 
-    private fun <T> request(path:String,json:JSONObject?=null,file:File?=null,filename:String="",mime:String="",allowSave:Boolean=true,
+    private fun <T> request(path:String,json:JSONObject?=null,part:Slice?=null,filename:String="",mime:String="",allowSave:Boolean=true,
                             read:(InputStream,Long)->T):T {
         val payload=json?.toString()?.toByteArray()
-        val length=file?.length() ?: payload?.size?.toLong() ?: 0L
+        val length=part?.length?.toLong() ?: payload?.size?.toLong() ?: 0L
         require(length in 0..FILE_LIMIT.toLong())
-        val type=if(file==null) "application/json" else mime.takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
-        val method=if(file!=null || payload!=null) "POST" else "GET"
+        val type=if(part==null) "application/json" else mime.takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
+        val method=if(part!=null || payload!=null) "POST" else "GET"
         val head=buildString {
             append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
             if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
             if(!allowSave) append("X-Download: 0\r\n")
-            if(file!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
+            if(part!=null) append("X-Upload: ${part.key}\r\nX-Offset: ${part.offset}\r\nX-Size: ${part.size}\r\n")
+            if(part!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
             append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
         }
         return Socket().use {socket->
             if(path=="/events") stream=socket
             socket.connect(InetSocketAddress(uri.host,uri.port),5000)
-            socket.soTimeout=35000
+            socket.soTimeout=if(part!=null)60000 else 45000
             val out=socket.getOutputStream()
             out.write(head.toByteArray())
             if(payload!=null) out.write(payload)
-            if(file!=null) file.inputStream().use {it.copyTo(out,65536)}
+            if(part!=null){
+                val alarm=uploadTimeouts.schedule({runCatching {socket.close()};Unit},60,TimeUnit.SECONDS)
+                try {out.write(part.bytes,0,part.length)} finally {alarm.cancel(false)}
+            }
             out.flush()
             val input=socket.getInputStream().buffered()
             val headers=StringBuilder()
@@ -90,11 +102,56 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
     fun edit(key:String,text:String)=request("/edit",JSONObject().put("id",key).put("text",text)){_,_->Unit}
     fun clear(all:Boolean)=request("/clear",JSONObject().put("all",all)){_,_->Unit}
     fun typing(active:Boolean)=request("/typing",JSONObject().put("active",active)){_,_->Unit}
-    fun action(op:String,key:String="",value:Boolean=false,emoji:String="")=request("/action",JSONObject()
-        .put("op",op).put("id",key).put("value",value).put("emoji",emoji)){_,_->Unit}
+    fun action(op:String,key:String="",value:Boolean=false)=request("/action",JSONObject()
+        .put("op",op).put("id",key).put("value",value)){_,_->Unit}
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
-    fun upload(file:File,name:String,mime:String,save:Boolean=true)=request("/file",file=file,filename=name,mime=mime,allowSave=save){_,_->Unit}
+    fun upload(file:File,name:String,mime:String,save:Boolean=true) {
+        val length=file.length()
+        if(length==0L)throw RoomError(400)
+        if(length>FILE_LIMIT)throw RoomError(413)
+        file.inputStream().use {upload(it,length.toInt(),name,mime,save)}
+    }
+
+    fun upload(input:InputStream,size:Int,name:String,mime:String,save:Boolean) {
+        require(size in 1..FILE_LIMIT)
+        val key=UUID.randomUUID().toString().replace("-","")
+        val buffer=ByteArray(minOf(CHUNK_SIZE,size))
+        val source=DataInputStream(input)
+        var offset=0
+        try {
+            while(offset<size){
+                val count=minOf(buffer.size,size-offset)
+                try {
+                    source.readFully(buffer,0,count)
+                    if(offset+count==size && source.read()!=-1)throw RoomError(416)
+                }catch(e:RoomError){throw e}
+                catch(_:IOException){throw RoomError(416)}
+                val slice=Slice(key,offset,size,buffer,count)
+                var attempt=0
+                while(true){
+                    try {
+                        request("/file",part=slice,filename=name,mime=mime,allowSave=save){_,_->Unit}
+                        break
+                    } catch(e:IOException) {
+                        if(attempt>=3 || e is RoomError && e.status !in listOf(408,503))throw e
+                        Thread.sleep(400L shl attempt++)
+                    }
+                }
+                offset+=count
+            }
+        } catch(e:Exception) {
+            runCatching {action("cancelUpload",key)}
+            throw e
+        }
+    }
+    fun thumbnail(key:String):ByteArray{
+        require(key.matches(Regex("[0-9a-f-]{36}")))
+        return request("/thumb/$key"){input,n->
+            require(n in 1..1048576)
+            ByteArray(n.toInt()).also {DataInputStream(input).readFully(it)}
+        }
+    }
     fun download(key:String,destination:OutputStream,preview:Boolean=false) {
         require(key.matches(Regex("[0-9a-f-]{36}")))
         request(if(preview) "/preview/$key" else "/file/$key") {input,size->

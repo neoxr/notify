@@ -57,7 +57,7 @@ internal fun HistoryPicture(item: HistoryItem?, source: String) {
         val image = picture
         when {
             loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            image != null -> { Image(image.asImageBitmap(), t.tr("Notification image","Gambar notifikasi"),
+            image != null -> Column(Modifier.fillMaxWidth().padding(top=10.dp),horizontalAlignment=Alignment.CenterHorizontally) { Image(image.asImageBitmap(), t.tr("Notification image","Gambar notifikasi"),
                 Modifier.heightIn(max=320.dp).clip(MaterialTheme.shapes.large),
                 contentScale = ContentScale.Fit)
                 SaveImage(image)

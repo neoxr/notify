@@ -83,7 +83,7 @@ class LanRoomTest {
         }
     }
 
-    @Test fun editReceiptReactionReplyAndClear(){
+    @Test fun editReceiptReplyAndClear(){
         val dir=Files.createTempDirectory("messages").toFile()
         LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
             room.start("Host")
@@ -102,8 +102,6 @@ class LanRoomTest {
             assertEquals("Updated",messages().getJSONObject(1).getString("text"))
             guest.action("read",id)
             assertEquals(2L,next().getJSONArray("members").getJSONObject(1).getLong("read"))
-            guest.action("react",id,emoji="👍")
-            assertEquals("👍",messages().getJSONObject(1).getJSONObject("reactions").getString(guest.id))
             guest.send("Reply",id)
             assertEquals(id,messages().getJSONObject(2).getString("quote"))
             host.action("delete",id)
@@ -165,6 +163,58 @@ class LanRoomTest {
             room.start("Host")
             assertEquals("http://127.0.0.1:$chosen",room.url)
             RoomClient(room.url).join(room.code,"Sam")
+        }
+    }
+
+    @Test fun reconnectIdleGuestAndExpireOnlyAfterGrace(){
+        val dir=Files.createTempDirectory("heartbeat").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            var now=0L
+            room.clock={now}
+            room.start("Host")
+            val guest=RoomClient(room.url).join(room.code,"Sam")
+            now+=180000
+            guest.action("ping")
+            now+=SESSION_GRACE_MS-1
+            guest.send("still here")
+            now+=SESSION_GRACE_MS+1
+            denied(401){guest.action("ping")}
+        }
+    }
+
+    @Test fun slicedUploadAndFailedReadsLeaveNoResidue(){
+        val dir=Files.createTempDirectory("chunks").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val guest=RoomClient(room.url).join(room.code,"Sam")
+            val payload=ByteArray(CHUNK_SIZE*3+111){it.toByte()}
+            denied(416){guest.upload(payload.inputStream(),payload.size+1,"short.bin","application/octet-stream",true)}
+            assertTrue(dir.listFiles()!!.isEmpty())
+            guest.upload(payload.inputStream(),payload.size,"test.bin","application/octet-stream",true)
+            val result=dir.listFiles()!!.single()
+            assertArrayEquals(payload,result.readBytes())
+            val original=room.url
+            val host=RoomClient(original,room.host,"host")
+            host.action("limit","1")
+            denied(413){guest.upload(payload.inputStream(),payload.size,"large.bin","application/octet-stream",true)}
+            assertEquals(1,dir.listFiles()!!.size)
+        }
+    }
+
+    @Test fun diskErrorsAreNotReportedAsQuota(){
+        assertEquals(500,writeStatus(IOException("Permission denied")))
+        assertEquals(507,writeStatus(IOException("ENOSPC")))
+        val dir=Files.createTempDirectory("write-error").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val guest=RoomClient(room.url).join(room.code,"Sam")
+            assertTrue(dir.delete())
+            denied(500){guest.upload(byteArrayOf(1).inputStream(),1,"test.bin","application/octet-stream",true)}
+            assertTrue(dir.mkdir())
+            room.quotaBytes=1
+            guest.upload(byteArrayOf(1).inputStream(),1,"test.bin","application/octet-stream",true)
+            denied(412){guest.upload(byteArrayOf(2).inputStream(),1,"other.bin","application/octet-stream",true)}
+            assertEquals(1,dir.listFiles()!!.size)
         }
     }
 }

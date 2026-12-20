@@ -138,6 +138,7 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
         if (mode != 8) TextButton({ selecting = !selecting; chosen=emptySet() }) { Text(if (selecting) t.cancelColor else t.tr("Select","Pilih")) }
         }
         if (filters) Column(Modifier.padding(horizontal=20.dp)) {
+            Toggle(t.tr("Compact mode","Mode ringkas"),settings.compact){v->SettingsRepository.get(context).update {it.copy(compact=v)}}
             Field(t.tr("Title, message, source or YYYY-MM-DD","Judul, pesan, sumber atau YYYY-MM-DD"),query) { query=it }
             Chips(labels,labels[mode]) { mode=labels.indexOf(it); selecting=false; chosen=emptySet() }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -362,8 +363,8 @@ private fun HistoryCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.animateContentSize(androidx.compose.animation.core.tween(235)).padding(if (compact) 10.dp else 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.animateContentSize(androidx.compose.animation.core.tween(235)).padding(if (compact && !expanded) 10.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if(compact && !expanded) 3.dp else 6.dp)
         ) {
             if (highlighted) {
                 Surface(color = colors.tertiary, contentColor = colors.onTertiary, shape = MaterialTheme.shapes.small) {
@@ -373,9 +374,10 @@ private fun HistoryCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (selected != null) Checkbox(selected,null)
+                if(compact && !expanded && image!=null) Glyph(com.neoxr.notify.R.drawable.line_picture,16,colors.onSurfaceVariant)
                 Text(
                     text = (if (item.pinned) "★ " else "") + (if (!item.read) "● " else "") + (if (item.bookmarked) "🔖 " else "") + conceal(item.title,masked),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if(compact && !expanded)MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -389,11 +391,11 @@ private fun HistoryCard(
             }
             Text(
                 text = conceal(item.message,masked),
-                style = MaterialTheme.typography.bodyMedium,
+                style = if(compact && !expanded)MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) Int.MAX_VALUE else if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if(!compact || expanded || item.error.isNotEmpty() || !item.delivered) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (image != null) {
                     Glyph(com.neoxr.notify.R.drawable.line_picture, 16, colors.onSurfaceVariant)
                     Text(t.tr("Image","Gambar"),Modifier.padding(start=4.dp,end=10.dp),

@@ -105,6 +105,15 @@ screen after-network "Receive notifications"
 if grep -Fq 'Polling' preview/home.xml; then exit 1; fi
 tap after-network FCM
 screen fcm "Firebase Cloud Messaging"
+screen scan "Scan QR" scroll
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 35 ]]; then
+  tap scan "Scan QR"
+  screen camera-dialog "Cancel"
+  grep -Eq 'Center the QR code|Allow camera access' preview/camera-dialog.xml
+  tap camera-dialog Cancel
+fi
+screen qr-image "Read QR image" scroll
+screen pairing "Pairing code" scroll
 screen admin "Manage Worker" scroll
 tap fcm Home
 screen test-home "Send test notification"
@@ -133,7 +142,11 @@ tap_notification
 screen warm-highlight "Selected notification"
 tap warm-highlight Home
 screen second-home "Send test notification"
-tap second-home "Send test notification"
+screen activity-window "Last 15 minutes" scroll
+# Return to the top if the small emulator had to scroll to the chart.
+adb shell input swipe 50 390 50 1450 450
+screen second-ready "Send test notification"
+tap second-ready "Send test notification"
 sleep 8
 adb shell input keyevent KEYCODE_HOME
 sleep 3

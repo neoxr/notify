@@ -386,7 +386,7 @@ private fun ActivityCard(history: List<HistoryItem>, masked:Boolean, open: (Long
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Glyph(R.drawable.line_logs, 20)
                 Text(t.activity, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Surface(shape = CircleShape, color = colors.tertiary, contentColor = colors.onTertiary) {
+                Surface(shape = CircleShape, color = Color.White.copy(.10f), contentColor = Color.White) {
                     Text(t.savedCount(history.size), Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelMedium)
                 }
@@ -395,9 +395,6 @@ private fun ActivityCard(history: List<HistoryItem>, masked:Boolean, open: (Long
             androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .14f))
             if (latest != null) {
                 LiveActivity(history)
-                val success = history.count { it.delivered }
-                Text(t.tr("$success delivered · ${history.size-success} failed","${success} terkirim · ${history.size-success} gagal"),
-                    style = MaterialTheme.typography.labelMedium, color = muted)
             }
             if (latest == null) {
                 Text(t.emptyActivity, style = MaterialTheme.typography.bodyMedium, color = muted)

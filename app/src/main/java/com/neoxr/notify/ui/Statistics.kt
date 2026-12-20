@@ -42,9 +42,9 @@ import java.time.LocalDate
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text(date.toString(),style=MaterialTheme.typography.labelMedium)
                     Box(Modifier.weight(1f).height(10.dp).background(MaterialTheme.colorScheme.surfaceVariant,MaterialTheme.shapes.small)) {
-                        Box(Modifier.fillMaxWidth(sums[i].toFloat()/peak).fillMaxHeight().background(MaterialTheme.colorScheme.tertiary,MaterialTheme.shapes.small))
+                        Box(Modifier.fillMaxWidth(sums[i].toFloat()/peak).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface.copy(.72f),MaterialTheme.shapes.small))
                     }
-                    Text(sums[i].toString(),style=MaterialTheme.typography.labelLarge)
+                    Text(compactCount(sums[i]),style=MaterialTheme.typography.labelLarge)
                 }
             }
             SummaryTiles(data)
@@ -58,7 +58,7 @@ import java.time.LocalDate
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f), style=MaterialTheme.typography.titleSmall)
-                    Text(list.sumOf { it.ok+it.failed+it.duplicates }.toString(), style=MaterialTheme.typography.titleMedium)
+                    Text(compactCount(list.sumOf { it.ok+it.failed+it.duplicates }), style=MaterialTheme.typography.titleMedium)
                 }
                 SummaryTiles(list, true)
             }
@@ -90,7 +90,7 @@ private fun SummaryTiles(rows:List<Count>, compact:Boolean=false) {
                 horizontalAlignment=Alignment.CenterHorizontally) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                     Spacer(Modifier.size(7.dp).background(colors[i],androidx.compose.foundation.shape.CircleShape))
-                    Text(n.toString(),style=if(compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall)
+                    Text(compactCount(n),style=if(compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall)
                 }
                 Text(labels[i],style=MaterialTheme.typography.labelSmall,color=palette.onSurfaceVariant)
             }
@@ -119,13 +119,40 @@ internal fun LiveActivity(items:List<com.neoxr.notify.data.HistoryItem>) {
             }
         }
     }
-    Text(t.tr("Live · last 15 min","Langsung · 15 menit terakhir")+"   "+counts.sum(),
-        style=MaterialTheme.typography.labelMedium,color=Color(0xFFBFC0C5))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text(t.tr("Last 15 minutes","15 menit terakhir"),Modifier.weight(1f),
+            style=MaterialTheme.typography.labelMedium,color=Color(0xFFBDBDBD))
+        val total=counts.sum()
+        Text(t.tr(if(total==1) "1 notification" else "${compactCount(total)} notifications",
+            "${compactCount(total)} notifikasi"),style=MaterialTheme.typography.labelLarge,color=Color.White)
+    }
     val peak=counts.maxOrNull()?.coerceAtLeast(1) ?: 1
-    Row(Modifier.fillMaxWidth().height(34.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.Bottom) {
-        counts.forEach { n ->
-            Spacer(Modifier.weight(1f).height((3+31*n/peak).dp).background(
-                if(n==0) Color.White.copy(.14f) else Color(0xFF61D5B1),MaterialTheme.shapes.small))
+    Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.Bottom) {
+            counts.forEach { n ->
+                val fraction=n.toFloat()/peak
+                Spacer(Modifier.weight(1f).height((3+35*fraction).dp).background(
+                    Color.White.copy(if(n==0) .15f else .48f+.46f*fraction), MaterialTheme.shapes.small))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+            for(label in listOf(t.tr("15 min ago","15 menit lalu"),t.tr("Now","Sekarang"))) {
+                Text(label,style=MaterialTheme.typography.labelSmall,color=Color(0xFFAAAAAA))
+            }
         }
     }
+}
+
+internal fun compactCount(n:Int):String {
+    if(n<1000) return n.toString()
+    var unit=1000L
+    for(suffix in listOf("K","M","B")) {
+        val tenths=(n*10L+unit/2)/unit
+        if(tenths<10000) {
+            val decimal=if(tenths%10==0L) "" else ",${tenths%10}"
+            return "${tenths/10}$decimal$suffix"
+        }
+        unit*=1000
+    }
+    return n.toString()
 }

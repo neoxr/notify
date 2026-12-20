@@ -15,6 +15,8 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 | **Network** | Local scripts and trusted Wi-Fi | The Android app and a local token |
 | **FCM** | Internet alerts with the phone server off | Google Play services, your Firebase project and a Cloudflare Worker with D1 |
 
+[Share one webhook across phones](docs/SHARING.md#english)
+
 ### Install and update
 
 [Download the latest stable APK](https://github.com/neoxr/notify/releases/latest). Each user can use a separate Firebase project and Cloudflare Worker with this one APK. Register `com.neoxr.notify` in Firebase, download the **Android client** file, then open **Home → FCM → Import google-services.json**. Enter your Worker URL and registration token. Keep the Admin SDK private key on Cloudflare only.
@@ -73,6 +75,8 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 | --- | --- | --- |
 | **Jaringan** | Skrip lokal di Wi-Fi tepercaya | Aplikasi Android dan token lokal |
 | **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
+
+[Bagikan satu webhook ke beberapa HP](docs/SHARING.md#bahasa-indonesia)
 
 ### Instalasi dan pembaruan
 

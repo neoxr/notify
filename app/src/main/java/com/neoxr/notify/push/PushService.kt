@@ -23,10 +23,10 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
 internal data class Device(val url: String, val id: String, val key: String,
-    val name: String = "FCM", val icon: String = "☁", val enabled: Boolean = true, val audio:String="", val topics:String="", val pending:String="") {
+    val name: String = "FCM", val icon: String = "☁", val enabled: Boolean = true, val audio:String="", val topics:String="", val pending:String="",val owner:String="") {
     fun profile(): JSONObject = JSONObject().put("url",url).put("name",name).put("icon",icon)
-    fun encode(): JSONObject = profile().put("id",id).put("key",key).put("enabled",enabled).put("audio",audio).put("topics",topics).put("pending",pending)
-    val webhook get() = "$url/api/webhook/$id"
+    fun encode(): JSONObject = profile().put("id",id).put("key",key).put("enabled",enabled).put("audio",audio).put("topics",topics).put("pending",pending).put("owner",owner)
+    val webhook get() = "$url/api/webhook/${owner.ifEmpty { id }}"
 }
 
 internal fun workerOrigin(value: String): String {
@@ -51,7 +51,7 @@ internal object Push {
             (0 until rows.length()).map { index ->
                 val json = rows.getJSONObject(index)
                 Device(workerOrigin(json.getString("url")), json.getString("id"), json.getString("key"),
-                    json.optString("name","FCM"),json.optString("icon","☁"),json.optBoolean("enabled",true),json.optString("audio"),json.optString("topics"),json.optString("pending"))
+                    json.optString("name","FCM"),json.optString("icon","☁"),json.optBoolean("enabled",true),json.optString("audio"),json.optString("topics"),json.optString("pending"),json.optString("owner"))
             }
         }.getOrDefault(emptyList())
         devices.value = list
@@ -133,6 +133,25 @@ internal object Push {
             JSONObject().put("id",d.id).put("key",d.key).put("token", token()))
         save(context, listOf(d) + devices.value)
         FirebaseMessaging.getInstance().isAutoInitEnabled = true
+    }
+
+    @Synchronized
+    fun join(context:Context, origin:String, code:String, profile:JSONObject, label:String) {
+        val url=workerOrigin(origin)
+        require(devices.value.none { it.url==url } && devices.value.size<16)
+        val client=FirebaseClient.decode(profile.getJSONObject("client").toString().toByteArray())
+        val current=FirebaseConfig.current()
+        if(current==null) FirebaseConfig.applyClient(context,client)
+        else require(current.project==client.project && current.sender==client.sender)
+        val id=UUID.randomUUID().toString()
+        val key=UUID.randomUUID().toString()
+        val result=shareRequest(url,code,JSONObject().put("action","join").put("id",id).put("key",key)
+            .put("token",token()).put("label",label.trim().take(40)))
+        val owner=UUID.fromString(result.getString("owner")).toString()
+        val device=Device(url,id,key,profile.optString("name").take(40).ifBlank { "FCM" },
+            profile.optString("icon").takeIf(Emoji::valid) ?: "☁",owner=owner)
+        save(context,listOf(device)+devices.value)
+        FirebaseMessaging.getInstance().isAutoInitEnabled=true
     }
 
     @Synchronized

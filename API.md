@@ -79,3 +79,11 @@ Simpan secret **ADMIN_TOKEN** acak minimal 32 karakter yang berbeda dari semua s
 - Pilih pair untuk membuat QR sekali pakai selama lima menit. Impor google-services.json dari proyek yang sama di HP tujuan lalu pindai QR, cek domain dan sambungkan. Buat QR baru jika pendaftaran gagal.
 - Untuk statistik harian UTC, isi CF_ACCOUNT_ID, CF_DATABASE_ID, CF_SCRIPT_NAME dan secret CF_ANALYTICS_TOKEN dengan izin baca analitik akun. Data bisa terlambat dan tidak menunjukkan sisa kuota seluruh akun.
 - Buat kunci Base64 acak 32 byte di pengirim tepercaya dengan perintah Node.js di atas. Simpan sebagai NOTIFY_KEY di pengirim dan masukkan di Keamanan dan privasi → Pengiriman aman. Uji dulu, lalu aktifkan Wajib terenkripsi. Simpan cadangan privat di luar HP. Jangan kirim kunci ke Worker atau Firebase. ID, waktu, ukuran pesan dan permintaan tanda terima di luar amplop tetap terlihat. Lindungi juga hasil ekspor, gambar, clipboard, dan callback. Pesan terenkripsi tetap dapat dikirim ulang.
+
+## 1.5.1 · Linked phones / HP tertaut
+
+[Pairing instructions](https://github.com/neoxr/notify/blob/master/docs/SHARING.md#english) · [Panduan pairing](https://github.com/neoxr/notify/blob/master/docs/SHARING.md#bahasa-indonesia)
+
+Keep the active D1 binding and existing secrets. GET /health reports sharing support. Notify manages invitations through POST /api/share. The primary phone uses its own device credential for invite, list, cancel and remove. Preview and join use the same short-lived pairing code. Only a successful claim consumes the code. New direct webhook messages are copied to up to eight linked phones. The primary response status is preserved. The linked field reports total and accepted copies. FCM acceptance does not guarantee display on the phone.
+
+Pertahankan binding D1 aktif dan secret yang sudah ada. Cek dukungan sharing melalui GET /health. Aplikasi mengelola undangan lewat POST /api/share. HP utama memakai kunci perangkat sendiri. Kode berlaku sekali selama lima menit. Pesan webhook langsung diteruskan ke maksimal delapan HP tambahan. Status HTTP mengikuti hasil HP utama. Kolom linked melaporkan jumlah HP tambahan dan jumlah pengiriman yang diterima FCM.

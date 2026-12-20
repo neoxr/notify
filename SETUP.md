@@ -49,7 +49,7 @@ npx wrangler@4 d1 create notify-push
 cp wrangler.toml wrangler.local.toml
 ```
 
-Copy the returned D1 UUID into `database_id = ""` in **wrangler.local.toml**. Keep `binding = "DB"`. If the database already exists, use `npx wrangler@4 d1 list` to locate its ID. Choose a unique Worker `name` if needed to avoid overwriting an existing deployment. The local file is ignored by Git. Leave the tracked template blank.
+Copy the returned D1 UUID into `database_id` in **wrangler.local.toml**. Keep `binding = "DB"`. If the database already exists, use `npx wrangler@4 d1 list` to locate its ID. Choose a unique Worker `name` if needed to avoid overwriting an existing deployment. The local file is ignored by Git. Keep the existing deployment configuration for this Worker.
 
 ```bash
 npx wrangler@4 d1 execute notify-push --config wrangler.local.toml --remote --file schema.sql
@@ -208,7 +208,7 @@ npx wrangler@4 d1 create notify-push
 cp wrangler.toml wrangler.local.toml
 ```
 
-Salin UUID database D1 hasil perintah tadi ke bagian `database_id = ""` di **wrangler.local.toml**. Pertahankan `binding = "DB"`. Jika database sudah ada, cek ID dengan `npx wrangler@4 d1 list`. Ganti nilai `name` Worker jika namanya sudah dipakai agar deployment lama tidak tertimpa. Git mengabaikan file lokal ini. Biarkan ID pada templat `wrangler.toml` kosong.
+Salin UUID database D1 hasil perintah tadi ke bagian `database_id` di **wrangler.local.toml**. Pertahankan `binding = "DB"`. Jika database sudah ada, cek ID dengan `npx wrangler@4 d1 list`. Ganti nilai `name` Worker jika namanya sudah dipakai agar deployment lama tidak tertimpa. Git mengabaikan file lokal ini. Pertahankan konfigurasi yang sudah ada untuk Worker ini.
 
 ```bash
 npx wrangler@4 d1 execute notify-push --config wrangler.local.toml --remote --file schema.sql

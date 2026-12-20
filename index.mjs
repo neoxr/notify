@@ -17,7 +17,16 @@ async function postGoogle(url, options) {
   return response
 }
 
+let refreshing
 async function accessToken(account) {
+  if (refreshing && refreshing.id===account.private_key_id) return refreshing.task
+  const entry={id:account.private_key_id,task:requestToken(account)}
+  refreshing=entry
+  try { return await entry.task }
+  finally { if (refreshing===entry) refreshing=undefined }
+}
+
+async function requestToken(account) {
   const now = Math.floor(Date.now() / 1000)
   if (cached?.key === account.private_key_id && cached?.expires > now) return cached.token
   const pem = account.private_key.replace(/-----[^-]+-----|\s/g, '')
@@ -178,7 +187,9 @@ async function admin(request,env) {
   if (body.action === 'revoke') await q('DELETE FROM grants WHERE id=?',body.id).run()
   else if (body.action === 'disconnect') {
     await prepare(env)
-    await env.DB.batch([q('DELETE FROM devices WHERE id=?',body.id),q('DELETE FROM grants WHERE device=?',body.id),
+    await ensureSharing(env)
+    await env.DB.batch([q('DELETE FROM devices WHERE id IN (SELECT child FROM links WHERE owner=?)',body.id),
+      q('DELETE FROM devices WHERE id=?',body.id),q('DELETE FROM grants WHERE device=?',body.id),
       q('DELETE FROM subscriptions WHERE device=?',body.id),q('DELETE FROM monitors WHERE device=?',body.id)])
   } else return error(400,'Unknown action')
   return reply({ok:true})
@@ -283,9 +294,87 @@ async function checkHeartbeats(env) {
   }
 }
 
+let sharedDB
+async function ensureSharing(env) {
+  if (sharedDB===env.DB) return
+  for (const sql of [
+    'CREATE TABLE IF NOT EXISTS invites(owner TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, hash TEXT UNIQUE, expires INTEGER, profile TEXT)',
+    'CREATE TABLE IF NOT EXISTS links(child TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, owner TEXT REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, label TEXT, created INTEGER)',
+    'CREATE INDEX IF NOT EXISTS links_owner ON links(owner)'
+  ]) await env.DB.prepare(sql).bind().run()
+  sharedDB=env.DB
+}
+
+async function pairing(request,env) {
+  const auth=request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
+  if (!auth) return error(401,'Unauthorized')
+  if (request.method!=='POST' || !request.headers.get('Content-Type')?.startsWith('application/json')) return error(400,'POST JSON required')
+  if (Number(request.headers.get('Content-Length'))>8192) return error(413,'Too large')
+  const body=await request.json().catch(()=>null)
+  if (!body || bytes(JSON.stringify(body)).length>8192) return error(400,'Invalid request')
+  const q=(sql,...params)=>env.DB.prepare(sql).bind(...params)
+  const reply=data=>Response.json(data,{headers:{'Cache-Control':'no-store'}})
+  const now=Date.now()
+  const {action,id}=body
+  await ensureSharing(env)
+  if (action==='preview' || action==='join') {
+    const hash=await digest(auth)
+    const invite=await q('SELECT owner,profile FROM invites WHERE hash=? AND expires>?',hash,now).first()
+    if (!invite) return error(410,'Invalid or expired code')
+    if (action==='preview') return reply(JSON.parse(invite.profile))
+    if (!uuid.test(id) || !uuid.test(body.key) || typeof body.token!=='string' || !/^\S{1,4096}$/.test(body.token))
+      return error(400,'Invalid device')
+    if (await q('SELECT id FROM devices WHERE token=? OR id=?',body.token,id).first()) return error(409,'Already registered')
+    // The atomic claim also rejects a second simultaneous redemption.
+    const claim=await q('DELETE FROM invites WHERE hash=? AND expires>? RETURNING owner',hash,now).first()
+    if (!claim) return error(410,'Already used')
+    await env.DB.batch([
+      q('INSERT INTO devices VALUES(?,?,?,?)',id,await digest(body.key),body.token,now),
+      q('INSERT INTO links VALUES(?,?,?,?)',id,claim.owner,String(body.label||'Android').slice(0,40),now)
+    ])
+    return reply({owner:claim.owner})
+  }
+  if (!uuid.test(id) || !await q('SELECT id FROM devices WHERE id=? AND key_hash=?',id,await digest(auth)).first())
+    return error(401,'Unauthorized')
+  if (await q('SELECT child FROM links WHERE child=?',id).first()) return error(403,'Only the primary phone can share')
+  if (action==='list') return reply({active:!!await q('SELECT owner FROM invites WHERE owner=? AND expires>?',id,now).first(),phones:(await q('SELECT child,label,created FROM links WHERE owner=? ORDER BY created DESC',id).all()).results})
+  if (action==='cancel') {
+    await q('DELETE FROM invites WHERE owner=?',id).run()
+    return reply({ok:true})
+  }
+  if (action==='remove' && uuid.test(body.child)) {
+    await q('DELETE FROM devices WHERE id=? AND EXISTS(SELECT 1 FROM links WHERE child=? AND owner=?)',body.child,body.child,id).run()
+    return reply({ok:true})
+  }
+  if (action!=='invite') return error(400,'Unknown operation')
+  const {project,sender,appId,apiKey}=body.client || {}
+  if (![project,sender,appId,apiKey].every(v=>typeof v==='string') || !/^\d+$/.test(sender) ||
+    !appId.startsWith('1:'+sender+':android:') || !/^A[\w-]{38}$/.test(apiKey) ||
+    project!==JSON.parse(env.FIREBASE_SERVICE_ACCOUNT).project_id) return error(400,'Check Firebase client')
+  const count=await q('SELECT count(*) AS n FROM links WHERE owner=?',id).first()
+  if (count.n>=8) return error(409,'Device limit')
+  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>alphabet[v%32]).join('')
+  const profile={client:{project,sender,appId,apiKey},name:String(body.name||'FCM').slice(0,40),icon:String(body.icon||'☁').slice(0,64)}
+  await q('DELETE FROM invites WHERE expires<=?',now).run()
+  await q('INSERT OR REPLACE INTO invites VALUES(?,?,?,?)',id,await digest(code),now+300000,JSON.stringify(profile)).run()
+  return reply({code,expires:now+300000})
+}
+
+async function sendLinked(env,id,device,body) {
+  await ensureSharing(env)
+  const phones=(await env.DB.prepare('SELECT devices.id,devices.token FROM links JOIN devices ON devices.id=links.child WHERE owner=? LIMIT 8').bind(id).all()).results
+  if (!phones.length) return sendOne(env,id,device,body)
+  const [main,...others]=await Promise.all([sendOne(env,id,device,body), ...phones.map(p=>sendOne(env,p.id,p,body))])
+  const accepted=others.filter(r=>r.status===202).length
+  const result=await main.json()
+  return Response.json({...result,linked:{total:phones.length,accepted}}, {status:main.status})
+}
+
 async function handle(request, env) {
   const path = new URL(request.url).pathname
-  if (path === '/health' && request.method === 'GET') return Response.json({ ok: true, receipts: true })
+  if (path === '/health' && request.method === 'GET') return Response.json({ ok: true, receipts: true, sharing: true })
+  if (path === '/api/share') return pairing(request,env)
   if (path === '/api/admin') return admin(request,env)
   const extension = await extra(request,env,path)
   if (extension) return extension
@@ -334,7 +423,11 @@ async function handle(request, env) {
       await prepare(env)
       await env.DB.prepare('DELETE FROM subscriptions WHERE device=?').bind(id).run()
       await env.DB.prepare('DELETE FROM monitors WHERE device=?').bind(id).run()
-      await env.DB.prepare('DELETE FROM devices WHERE id=? AND key_hash=?').bind(id, device.key_hash).run()
+      await ensureSharing(env)
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM devices WHERE id IN (SELECT child FROM links WHERE owner=?) AND EXISTS(SELECT 1 FROM devices WHERE id=? AND key_hash=?)').bind(id,id,device.key_hash),
+        env.DB.prepare('DELETE FROM devices WHERE id=? AND key_hash=?').bind(id,device.key_hash)
+      ])
       return done()
     }
   }
@@ -348,7 +441,7 @@ async function handle(request, env) {
   if (send) {
     const blocked = await senderGuard(request,env,id)
     if (blocked) { await logDelivery(env,id,blocked.status).catch(()=>{}); return blocked }
-    return sendOne(env,id,device,body)
+    return sendLinked(env,id,device,body)
   }
   if (typeof body.token !== 'string' || !/^\S{1,4096}$/.test(body.token)) return error(400, 'Invalid device token')
   if (registration) {

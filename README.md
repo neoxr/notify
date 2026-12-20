@@ -10,7 +10,7 @@ This branch contains the Cloudflare Worker for Notify. A sender posts JSON to a 
 
 **[Set up Firebase, D1, the Worker and Android](SETUP.md#english)**
 
-The template leaves `database_id` empty. The Worker reads the Firebase project ID from the service account. Store the full service account JSON in `FIREBASE_SERVICE_ACCOUNT`. Use different random secrets for registration and sending. Anyone with the sending secret can send to any known device ID in this deployment.
+This deployment uses its configured D1 binding. For a fork, set the database name and ID to match your own D1 instance. The Worker reads the Firebase project ID from the service account. Store the full service account JSON in `FIREBASE_SERVICE_ACCOUNT`. Use different random secrets for registration and sending. Anyone with the sending secret can send to any known device ID in this deployment.
 
 | Endpoint | Bearer credential | Success |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Branch ini berisi Cloudflare Worker untuk Notify. Pengirim mengirim JSON ke webh
 
 **[Siapkan Firebase, D1, Worker dan Android](SETUP.md#bahasa-indonesia)**
 
-Nilai `database_id` pada templat dikosongkan. Worker membaca ID proyek Firebase dari akun layanan. Simpan seluruh JSON akun layanan di `FIREBASE_SERVICE_ACCOUNT`. Gunakan dua token acak yang berbeda untuk pendaftaran dan pengiriman. Pemegang token pengirim bisa mengirim ke semua ID perangkat yang diketahuinya pada Worker ini.
+Deployment ini memakai konfigurasi D1 yang sudah disetel. Untuk fork, sesuaikan nama dan ID database dengan D1 sendiri. Worker membaca ID proyek Firebase dari akun layanan. Simpan seluruh JSON akun layanan di `FIREBASE_SERVICE_ACCOUNT`. Gunakan dua token acak yang berbeda untuk pendaftaran dan pengiriman. Pemegang token pengirim bisa mengirim ke semua ID perangkat yang diketahuinya pada Worker ini.
 
 | Endpoint | Kredensial Bearer | Berhasil |
 | --- | --- | --- |

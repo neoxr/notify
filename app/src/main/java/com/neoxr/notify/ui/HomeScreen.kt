@@ -84,6 +84,7 @@ internal fun HomeScreen(settings: AppSettings, repo: SettingsRepository, channel
 
 @Composable
 private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel: Channel?, openHistory: (Long?) -> Unit, select: (Channel?) -> Unit) {
+    if(channel==Channel.Chat) { LanChat { select(it) }; return }
     val context = LocalContext.current
     val t = LocalStrings.current
     val running by ServerState.running.collectAsStateWithLifecycle()
@@ -199,6 +200,8 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             OutlinedButton(onClick = sendTest, modifier = Modifier.fillMaxWidth()) {
                 Text(t.sendTestNotification)
             }
+            val session by com.neoxr.notify.server.LanSession.client.collectAsStateWithLifecycle()
+            ChannelCard(Channel.Chat, if(session!=null) t.tr("Open room","Buka ruang") else if(running) t.tr("Ready to host","Siap membuat ruang") else t.tr("Enable Network to host","Aktifkan Jaringan untuk membuat ruang"),session!=null) { select(Channel.Chat) }
             val history by HistoryStore.get(context).items.collectAsStateWithLifecycle()
             ActivityCard(history, settings.maskSensitive, openHistory)
             return@Column

@@ -1,0 +1,107 @@
+package com.neoxr.notify.server
+
+import org.json.JSONObject
+import java.io.*
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
+import java.net.URLEncoder
+
+internal fun roomOrigin(raw:String):String {
+    val uri=URI(raw.trim().trimEnd('/'))
+    require(uri.scheme=="http" && uri.host!=null && localAddress(uri.host) && uri.port in 1024..65535)
+    require(uri.userInfo==null && uri.query==null && uri.fragment==null && uri.path.isEmpty())
+    return "http://${uri.host}:${uri.port}"
+}
+
+internal class RoomError(val status:Int):IOException("HTTP $status")
+internal class RoomClient(val origin:String,val token:String="",val id:String="") {
+    private val uri=URI(origin)
+    @Volatile private var stream:Socket?=null
+    init {
+        require(origin=="http://127.0.0.1:${uri.port}" || roomOrigin(origin)==origin)
+        require(token.isEmpty() || token.matches(Regex("[0-9a-f-]{36}")))
+    }
+
+    private fun <T> request(path:String,json:JSONObject?=null,file:File?=null,filename:String="",mime:String="",
+                            read:(InputStream,Long)->T):T {
+        val payload=json?.toString()?.toByteArray()
+        val length=file?.length() ?: payload?.size?.toLong() ?: 0L
+        require(length in 0..FILE_LIMIT.toLong())
+        val type=if(file==null) "application/json" else mime.takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
+        val method=if(file!=null || payload!=null) "POST" else "GET"
+        val head=buildString {
+            append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
+            if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
+            if(file!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
+            append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
+        }
+        return Socket().use {socket->
+            if(path=="/events") stream=socket
+            socket.connect(InetSocketAddress(uri.host,uri.port),5000)
+            socket.soTimeout=35000
+            val out=socket.getOutputStream()
+            out.write(head.toByteArray())
+            if(payload!=null) out.write(payload)
+            if(file!=null) file.inputStream().use {it.copyTo(out,65536)}
+            out.flush()
+            val input=socket.getInputStream().buffered()
+            val headers=StringBuilder()
+            while(!headers.endsWith("\r\n\r\n")) {
+                val byte=input.read()
+                if(byte<0 || headers.length>=16384) throw IOException()
+                headers.append(byte.toChar())
+            }
+            val status=headers.toString().substringBefore("\r\n").split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException()
+            if(status!=200) throw RoomError(status)
+            val size=headers.lines().firstOrNull {it.startsWith("Content-Length:",true)}?.substringAfter(':')?.trim()?.toLongOrNull() ?: -1L
+            read(input,size)
+        }
+    }
+
+    fun join(code:String,name:String):RoomClient=request("/join",JSONObject().put("code",code).put("name",name)) {input,n->
+        require(n in 1..4096)
+        val bytes=ByteArray(n.toInt())
+        DataInputStream(input).readFully(bytes)
+        val data=JSONObject(bytes.decodeToString())
+        RoomClient(origin,data.getString("token"),data.getString("id"))
+    }
+    fun stopEvents() { runCatching { stream?.close() } }
+    fun events(onData:(JSONObject)->Unit) {
+        request("/events") {input,_->
+            val line=ByteArrayOutputStream()
+            val buffer=ByteArray(16384)
+            while(true) {
+                val n=input.read(buffer)
+                if(n<0) break
+                for(i in 0 until n) {
+                    if(buffer[i].toInt()==10) {
+                        if(line.size()>0) onData(JSONObject(line.toString("UTF-8")))
+                        line.reset()
+                    } else {
+                        require(line.size()<3*1024*1024)
+                        line.write(buffer[i].toInt())
+                    }
+                }
+            }
+        }
+    }
+    fun typing(active:Boolean)=request("/typing",JSONObject().put("active",active)){_,_->Unit}
+    fun send(text:String)=request("/message",JSONObject().put("text",text)){_,_->Unit}
+    fun leave()=request("/leave",JSONObject()){_,_->Unit}
+    fun upload(file:File,name:String,mime:String)=request("/file",file=file,filename=name,mime=mime){_,_->Unit}
+    fun download(key:String,destination:OutputStream) {
+        require(key.matches(Regex("[0-9a-f-]{36}")))
+        request("/file/$key") {input,size->
+            require(size in 1..FILE_LIMIT.toLong())
+            var remaining=size.toInt()
+            val buf=ByteArray(65536)
+            while(remaining>0) {
+                val n=input.read(buf,0,minOf(buf.size,remaining))
+                if(n<=0) throw EOFException()
+                destination.write(buf,0,n)
+                remaining-=n
+            }
+        }
+    }
+}

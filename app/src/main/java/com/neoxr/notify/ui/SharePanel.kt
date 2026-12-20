@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -46,7 +47,7 @@ private fun pairingError(e:Exception,t:AppStrings)=when((e as? PushHttpError)?.s
 }
 
 @Composable
-private fun ShareAction(icon:Int,title:String,detail:String,click:()->Unit) {
+internal fun ShareAction(icon:Int,title:String,detail:String,click:()->Unit) {
     val colors=MaterialTheme.colorScheme
     Surface(onClick=click,shape=MaterialTheme.shapes.medium,color=colors.surfaceVariant) {
         Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -183,6 +184,8 @@ internal fun SharePhone(d:Device) {
         return
     }
     val scope=rememberCoroutineScope()
+    var linked by remember {mutableStateOf(false)}
+    var qrMode by remember {mutableStateOf(false)}
     var open by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf("")}
@@ -198,7 +201,7 @@ internal fun SharePhone(d:Device) {
             try {
                 val response=withContext(Dispatchers.IO) {
                     val data=JSONObject().put("action",action).put("id",d.id)
-                    if(action=="invite") data.put("client",JSONObject(requireNotNull(FirebaseConfig.current()).encode().decodeToString()))
+                    if(action=="invite") data.put("digits",6).put("client",JSONObject(requireNotNull(FirebaseConfig.current()).encode().decodeToString()))
                         .put("name",d.name).put("icon",d.icon)
                     if(action=="remove") data.put("child",child)
                     shareRequest(d.url,d.key,data)
@@ -209,7 +212,12 @@ internal fun SharePhone(d:Device) {
                         pending=response.optBoolean("active")
                         if(!pending) code=""
                     }
-                    "invite" -> {pending=true;seconds=300;code=response.getString("code")}
+                    "invite" -> {
+                        pending=true
+                        val key=response.getString("code")
+                        if(validCode(key)){seconds=300;code=key}
+                        else error=t.tr("Update the Worker to enable six-character pairing.","Perbarui Worker untuk memakai kode enam karakter.")
+                    }
                     "cancel" -> {pending=false;code=""}
                     "remove" -> phones=phones.filter { it.getString("child")!=child }
                 }
@@ -217,10 +225,13 @@ internal fun SharePhone(d:Device) {
             finally {busy=false}
         }
     }
-    OutlinedButton({open=true;request("list")},Modifier.fillMaxWidth(),enabled=!busy) {
+    OutlinedButton({linked=false;open=true;request("list")},Modifier.fillMaxWidth(),enabled=!busy) {
         Glyph(R.drawable.line_scan,18)
         Spacer(Modifier.width(8.dp))
         Text(t.tr("Share connection","Bagikan koneksi"))
+    }
+    ShareAction(R.drawable.line_phones,t.tr("Linked phones","HP tertaut"),t.tr("Review or revoke access","Lihat atau cabut akses")) {
+        if(!busy) {linked=true;open=true;request("list")}
     }
     if(!open) return
     LaunchedEffect(code) {
@@ -235,56 +246,47 @@ internal fun SharePhone(d:Device) {
     }
     fun close(){open=false;code="";phones=emptyList()}
     AlertDialog(onDismissRequest={if(!busy)close()},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
-        title={Text(t.tr("Share connection","Bagikan koneksi"))},
+        title={Text(if(linked) t.tr("Linked phones","HP tertaut") else t.tr("Share connection","Bagikan koneksi"))},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(d.url,style=MaterialTheme.typography.bodySmall)
-            if(code.isEmpty()) {
-                Text(t.tr("Linked phones receive future webhook messages. Share only with trusted people.",
-                    "HP tertaut akan menerima pesan webhook berikutnya. Bagikan hanya kepada orang tepercaya."))
-                if(pending) TextButton({request("cancel")},enabled=!busy) {
-                    Text(t.tr("Cancel pending code","Batalkan kode aktif"))
-                }
-                Button({request("invite")},Modifier.fillMaxWidth(),enabled=!busy && phones.size<8) {Text(t.tr("Create QR & code","Buat QR dan kode"))}
-            } else {
-                val bitmap=remember(code) {
-                    val value=JSONObject().put("url",d.url).put("code",code).toString()
-                    val grid=QRCodeWriter().encode(value,BarcodeFormat.QR_CODE,640,640)
-                    Bitmap.createBitmap(IntArray(640*640){if(grid[it%640,it/640]) -16777216 else -1},640,640,Bitmap.Config.ARGB_8888).asImageBitmap()
-                }
-                val c=LocalContext.current
-                val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-                    if(uri!=null) scope.launch {
-                        val ok=withContext(Dispatchers.IO) {
-                            runCatching {
-                                requireNotNull(c.contentResolver.openOutputStream(uri,"wt")).use {
-                                    bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)
-                                }
-                            }.getOrDefault(false)
+            EndpointRow(d.url)
+            if(linked) {
+                Text(t.tr("Connected devices","Perangkat terhubung")+" · ${phones.size}/8",style=MaterialTheme.typography.labelMedium)
+                if(phones.isEmpty() && !busy && error.isEmpty()) Text(t.tr("No phones linked yet.","Belum ada HP tertaut."))
+                phones.forEach { row ->
+                    Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large) {
+                        Row(Modifier.fillMaxWidth().padding(start=12.dp,end=4.dp,top=10.dp,bottom=10.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Glyph(R.drawable.line_phones,22)
+                            Column(Modifier.weight(1f)) {
+                                Text(row.optString("label"),style=MaterialTheme.typography.titleSmall)
+                                Text(formatTimestamp(row.getLong("created")),style=MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton({remove=row},enabled=!busy){Text(t.tr("Unlink","Lepas"),color=MaterialTheme.colorScheme.error)}
                         }
-                        android.widget.Toast.makeText(c,if(ok) t.tr("QR saved","QR disimpan") else t.tr("Save failed","Gagal menyimpan"),android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
-                Image(bitmap,"QR",Modifier.fillMaxWidth().aspectRatio(1f))
-                CodeCells(code,false)
+            } else if(code.isEmpty()) {
+                Text(t.tr("Only link phones you trust. Each invitation works once for five minutes.",
+                    "Tautkan hanya HP tepercaya. Undangan berlaku sekali selama lima menit."))
+                if(pending) TextButton({request("cancel")},enabled=!busy) {Text(t.tr("Cancel pending code","Batalkan kode aktif"))}
+                if(!busy && phones.size<8) {
+                    ShareAction(R.drawable.line_scan,t.tr("QR code","Kode QR"),t.tr("Scan or save an image","Pindai atau simpan gambar")) {
+                        qrMode=true;request("invite")
+                    }
+                    ShareAction(R.drawable.line_code,t.tr("Pairing code","Kode pairing"),t.tr("Enter 6 characters","Masukkan 6 karakter")) {
+                        qrMode=false;request("invite")
+                    }
+                } else if(!busy) Text(t.tr("All eight slots are in use.","Delapan slot sudah terpakai."))
+            } else {
+                if(qrMode) {
+                    val value=remember(code){ JSONObject().put("url",d.url).put("code",code).toString() }
+                    InviteQr(value,true)
+                } else CodeCells(code,false)
                 Text(t.tr("One use","Sekali pakai")+" · %d:%02d".format(seconds/60,seconds%60),modifier=Modifier.align(Alignment.CenterHorizontally))
-                OutlinedButton({save.launch("Notify-pairing.png")},Modifier.fillMaxWidth(),enabled=!busy) {
-                    Text(t.tr("Save QR image","Simpan gambar QR"))
-                }
-                TextButton({request("cancel")},enabled=!busy){Text(t.tr("Cancel code","Batalkan kode"))}
+                TextButton({request("cancel")},enabled=!busy){Text(t.tr("Cancel invitation","Batalkan undangan"))}
             }
             if(busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-            HorizontalDivider()
-            Text(t.tr("Linked phones","HP tertaut")+" · ${phones.size}/8",style=MaterialTheme.typography.titleSmall)
-            phones.forEach { row ->
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(row.optString("label"))
-                        Text(formatTimestamp(row.getLong("created")),style=MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton({remove=row},enabled=!busy){Text(t.tr("Unlink","Lepas"))}
-                }
-            }
         }},
         confirmButton={TextButton({close()},enabled=!busy){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({request("list")},enabled=!busy){Text(t.tr("Refresh","Muat ulang"))}})
@@ -296,14 +298,13 @@ internal fun SharePhone(d:Device) {
 }
 
 @Composable
-private fun CodeCells(code:String,focused:Boolean) {
+internal fun CodeCells(code:String,focused:Boolean) {
     val colors=MaterialTheme.colorScheme
     val shape=androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        repeat(8) { index ->
-            if(index==4) Spacer(Modifier.width(3.dp))
-            val active=focused && index==code.length.coerceAtMost(7)
-            Box(Modifier.weight(1f).height(46.dp)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+        repeat(6) { index ->
+            val active=focused && index==code.length.coerceAtMost(5)
+            Box(Modifier.weight(1f).height(50.dp)
                 .background(colors.surfaceVariant,shape)
                 .border(1.dp,colors.onSurface.copy(alpha=if(active) .26f else .07f),shape),
                 contentAlignment=Alignment.Center) {
@@ -315,15 +316,15 @@ private fun CodeCells(code:String,focused:Boolean) {
 }
 
 @Composable
-private fun PairingInput(code:String,update:(String)->Unit) {
+internal fun PairingInput(code:String,update:(String)->Unit) {
     val t=LocalStrings.current
-    val label=t.tr("Pairing code · 8 characters","Kode pairing · 8 karakter")
+    val label=t.tr("Pairing code · 6 characters","Kode pairing · 6 karakter")
     val interaction=remember {MutableInteractionSource()}
     val focused by interaction.collectIsFocusedAsState()
     Text(label,style=MaterialTheme.typography.labelLarge)
     BasicTextField(code,{ value ->
         val next=pairingCode(value)
-        if(next.length<=8 && next.all {it in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"}) update(next)
+        if(next.length<=6 && next.all {it in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"}) update(next)
     },Modifier.fillMaxWidth().semantics {contentDescription=label},
         singleLine=true,interactionSource=interaction,
         keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Characters,keyboardType=KeyboardType.Ascii),
@@ -335,4 +336,31 @@ private fun PairingInput(code:String,update:(String)->Unit) {
                 Box(Modifier.matchParentSize()) {inner()}
             }
         })
+}
+
+@Composable
+internal fun InviteQr(value:String,saveImage:Boolean=false) {
+    val t=LocalStrings.current
+    val bitmap=remember(value) {
+        val grid=QRCodeWriter().encode(value,BarcodeFormat.QR_CODE,640,640,mapOf(com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8"))
+        Bitmap.createBitmap(IntArray(640*640){if(grid[it%640,it/640]) -16777216 else -1},640,640,Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    Image(bitmap,"QR",Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large))
+    if(saveImage) {
+        val c=LocalContext.current
+        val scope=rememberCoroutineScope()
+        val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+            if(uri!=null) scope.launch {
+                val ok=withContext(Dispatchers.IO) {
+                    runCatching {
+                        requireNotNull(c.contentResolver.openOutputStream(uri,"wt")).use {
+                            bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)
+                        }
+                    }.getOrDefault(false)
+                }
+                android.widget.Toast.makeText(c,if(ok) t.tr("QR saved","QR disimpan") else t.tr("Save failed","Gagal menyimpan"),android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        OutlinedButton({save.launch("Notify-pairing.png")},Modifier.fillMaxWidth()) {Text(t.tr("Save QR image","Simpan gambar QR"))}
+    }
 }

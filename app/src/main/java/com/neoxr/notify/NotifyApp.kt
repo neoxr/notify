@@ -12,6 +12,8 @@ import com.neoxr.notify.data.SettingsRepository
 class NotifyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        val staleRooms=cacheDir.listFiles()?.filter { it.name.startsWith("chat-") }.orEmpty()
+        CoroutineScope(Dispatchers.IO).launch { staleRooms.forEach { it.deleteRecursively() } }
         com.neoxr.notify.push.FirebaseConfig.load(this)
         com.neoxr.notify.push.Push.load(this)
         SettingsRepository.get(this)

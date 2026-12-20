@@ -180,13 +180,7 @@ internal fun WorkerAdmin(defaultUrl:String) {
         title={Text(if(qr) t.tr("Pair once · 5 min","Sekali pakai · 5 menit") else t.tr("Copy now","Salin sekarang"))},
         text={
             if(qr) {
-                val code=remember(secret){
-                    val value=JSONObject().put("url",url).put("name",name).put("registration",secret)
-                    val matrix=QRCodeWriter().encode(value.toString(),BarcodeFormat.QR_CODE,512,512,mapOf(com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8"))
-                    val pixels=IntArray(512*512){if(matrix[it%512,it/512]) -16777216 else -1}
-                    Bitmap.createBitmap(pixels,512,512,Bitmap.Config.ARGB_8888).asImageBitmap()
-                }
-                Image(code,"QR",Modifier.fillMaxWidth().aspectRatio(1f))
+                InviteQr(JSONObject().put("url",url).put("name",name).put("registration",secret).toString())
             } else Text(secret,style=MaterialTheme.typography.bodySmall)
         },confirmButton={TextButton({secret=""}) {Text("OK")}},
         dismissButton={TextButton({copyText(c,"API key",secret)}){Text(t.copy)}})

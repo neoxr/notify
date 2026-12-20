@@ -11,16 +11,18 @@ import androidx.compose.ui.unit.dp
 import com.neoxr.notify.R
 
 internal enum class Channel(val icon: Int) {
-    Network(R.drawable.line_wifi), Fcm(R.drawable.line_cloud);
+    Network(R.drawable.line_wifi), Fcm(R.drawable.line_cloud), Chat(R.drawable.ic_notify_chat);
 
     fun title(t: AppStrings) = when (this) {
         Network -> t.network
         Fcm -> "FCM"
+        Chat -> t.tr("LAN chat","Chat LAN")
     }
 
     fun hint(t: AppStrings) = when (this) {
         Network -> t.networkHint
         Fcm -> t.fcmHint
+        Chat -> t.tr("Send text, photos and files on the same Wi-Fi.","Kirim teks, foto, dan file di Wi-Fi yang sama.")
     }
 }
 

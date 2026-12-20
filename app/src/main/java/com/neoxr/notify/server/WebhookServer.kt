@@ -46,6 +46,8 @@ class WebhookServer(
     @Volatile
     private var running = false
     var rejected: (String, Int) -> Unit = { _, _ -> }
+    internal var room: LanRoom? = null
+    internal val boundPort get() = serverSocket?.localPort ?: 0
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
 
@@ -57,12 +59,13 @@ class WebhookServer(
         val socket = ServerSocket()
         try {
             socket.reuseAddress = true
-            socket.bind(InetSocketAddress(port))
+            socket.bind(room?.let { InetSocketAddress(it.ip,port) } ?: InetSocketAddress(port))
         } catch (e: Exception) {
             runCatching { socket.close() }
             throw e
         }
-        val pool = ThreadPoolExecutor(4, 4, 15, TimeUnit.SECONDS, ArrayBlockingQueue(12),
+        val capacity = if (room==null) 4 else 14
+        val pool = ThreadPoolExecutor(capacity, capacity, 15, TimeUnit.SECONDS, ArrayBlockingQueue(12),
             java.util.concurrent.ThreadFactory { task -> Thread(task, "webhook-client").apply { isDaemon = true } }
         ).apply { allowCoreThreadTimeOut(true) }
         workers = pool
@@ -130,6 +133,10 @@ class WebhookServer(
                     }
                 }
 
+                room?.let {
+                    it.serve(socket,method,pathPart,headers,input,output)
+                    return
+                }
                 if (method == "OPTIONS") {
                     respond(output, 204, "")
                     return

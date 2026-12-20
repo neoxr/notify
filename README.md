@@ -15,7 +15,7 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 | **Network** | Local scripts and trusted Wi-Fi | The Android app and a local token |
 | **FCM** | Internet alerts with the phone server off | Google Play services, your Firebase project and a Cloudflare Worker with D1 |
 
-[Share one webhook across phones](docs/SHARING.md#english)
+[Share one webhook across phones](docs/SHARING.md#english) · [LAN chat and file transfers](docs/SHARING.md#lan-chat)
 
 ### Install and update
 
@@ -76,7 +76,7 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 | **Jaringan** | Skrip lokal di Wi-Fi tepercaya | Aplikasi Android dan token lokal |
 | **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
 
-[Bagikan satu webhook ke beberapa HP](docs/SHARING.md#bahasa-indonesia)
+[Bagikan satu webhook ke beberapa HP](docs/SHARING.md#bahasa-indonesia) · [Chat LAN dan kirim file](docs/SHARING.md#chat-lan)
 
 ### Instalasi dan pembaruan
 

@@ -101,6 +101,11 @@ if [[ -n "${2:-}" ]]; then
   tap after-upgrade Home
   screen home Stopped
 fi
+tap home Chat
+screen chat "Create room"
+screen chat-network "Open Network"
+tap chat-network Home
+screen home Stopped
 tap home Network
 screen network "Custom path"
 adb shell input keyevent 4
@@ -119,7 +124,7 @@ screen qr-image "Read QR image" scroll
 screen pairing "Pairing code" scroll
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 35 ]]; then
   tap pairing "Pairing code"
-  screen pairing-input "8 characters" scroll
+  screen pairing-input "6 characters" scroll
 fi
 screen admin "Manage Worker" scroll
 tap fcm Home

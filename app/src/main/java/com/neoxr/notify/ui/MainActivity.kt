@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var pendingEntry by mutableStateOf<Long?>(null)
 
     private fun route(intent: Intent) {
+        if (intent.action == "com.neoxr.notify.OPEN_CHAT") { pendingEntry = Long.MIN_VALUE; return }
         if (intent.action != NotificationHelper.OPEN_HISTORY) return
         val uri = intent.data ?: return
         if (uri.scheme == "notify" && uri.host == "history" && uri.pathSegments.size == 1) {
@@ -149,6 +150,7 @@ private fun LaunchScreen(finish: () -> Unit) {
 private enum class Tab {
     Home,
     History,
+    Chat,
     Backup,
     Settings
 }
@@ -167,7 +169,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
     }
     LaunchedEffect(pendingEntry) {
         if (pendingEntry != null) {
-            openHistory(pendingEntry)
+            if(pendingEntry == Long.MIN_VALUE) { channel=null; tab=Tab.Chat.name } else openHistory(pendingEntry)
             consumed()
         }
     }
@@ -186,7 +188,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!keyboard) {
-                TabBar(listOf(t.tabHome, t.tabHistory, t.tabBackup, t.tabSettings), current.ordinal) {
+                TabBar(listOf(t.tabHome, t.tabHistory, "Chat", t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name
@@ -202,7 +204,10 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         ) { page ->
             state.SaveableStateProvider(page.name) {
                 when (page) {
-                    Tab.Home -> HomeScreen(settings, repo, channel, ::openHistory) { channel = it }
+                    Tab.Home -> HomeScreen(settings, repo, channel, ::openHistory) {
+                        if(it==Channel.Chat) { channel=null; tab=Tab.Chat.name } else channel=it
+                    }
+                    Tab.Chat -> LanChat { channel=it;tab=Tab.Home.name }
                     Tab.History -> HistoryScreen(selectedEntry) { selectedEntry = null }
                     Tab.Backup -> Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -237,13 +242,13 @@ internal fun Glyph(id: Int, size: Int = 20, color: Color = LocalContentColor.cur
 @Composable
 private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.line_backup, R.drawable.line_settings)
+    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.ic_notify_chat, R.drawable.line_backup, R.drawable.line_settings)
     Column {
         HorizontalDivider(color = palette.outlineVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val slot = maxWidth / tabs.size
             val position by animateDpAsState(slot * (current + .5f) - 15.dp, tween(300), label = "tab")
-            Box(Modifier.offset { IntOffset(position.roundToPx(), 0) }.size(30.dp, 4.dp).background(if (palette.tertiary == palette.background) palette.primary else palette.tertiary, CircleShape))
+            if(current!=Tab.Chat.ordinal) Box(Modifier.offset { IntOffset(position.roundToPx(), 0) }.size(30.dp, 4.dp).background(if (palette.tertiary == palette.background) palette.primary else palette.tertiary, CircleShape))
             Row(Modifier.fillMaxWidth().selectableGroup().padding(top = 6.dp, bottom = 4.dp)) {
                 tabs.forEachIndexed { index, label ->
                     val active = current == index
@@ -253,7 +258,15 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                         role = Role.Tab) { select(index) }.padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                            Glyph(icons[index], if (active) 23 else 20, tint)
+                            if(index==Tab.Chat.ordinal) {
+                                val unread by com.neoxr.notify.server.LanSession.unread.collectAsStateWithLifecycle()
+                                val accent=palette.tertiary.takeUnless { it==palette.background } ?: palette.primary
+                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
+                                    .padding(3.dp).background(accent,CircleShape),contentAlignment=Alignment.Center) {
+                                    Glyph(icons[index],22,contentColorFor(accent))
+                                    if(unread) Badge(Modifier.align(Alignment.TopEnd).size(10.dp))
+                                }
+                            } else Glyph(icons[index], if (active) 23 else 20, tint)
                         }
                         Text(label, style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold else null,

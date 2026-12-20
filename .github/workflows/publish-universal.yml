@@ -1,0 +1,67 @@
+name: Verify and publish signed Notify 1.5.0
+on:
+  push:
+    branches: [codex/publish-universal-1.5.0]
+permissions:
+  contents: read
+env:
+  APK: Notify-v1.5.0.apk
+  SHA256: 12fd15c227e71f5a9845e3bc6656b5a5048bffb4e5e7a173098e7dcd8c8d8e6d
+  PREVIOUS: 3a6a8767e0011cd9ffe85eb0edd94e3336bc1b4fb09b7f755e88c1d4359d34ac
+  SIGNING_CERT_SHA256: 49645934d8835ac46d1dba8e22e7fc62c14f2cd4d93e85e2cbb93ce576aaef84
+  TARGET: 9ef8869e2a3f72291690ee31d0f3302d61665b87
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 33, 35]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify signed release
+        run: |
+          echo "$SHA256  $APK" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
+          bash .github/scripts/verify-apk.sh "$APK" 1.5.0 1300
+          echo "$PREVIOUS  previous.apk" | sha256sum -c -
+          bash .github/scripts/verify-apk.sh previous.apk 1.4.2 1202
+          sudo chown "$USER" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          disable-animations: true
+          script: bash .github/scripts/check-install.sh Notify-v1.5.0.apk previous.apk
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Notify-preview-${{ matrix.api }}
+          path: preview/
+          retention-days: 7
+  publish:
+    needs: device
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Require successful main workflow and publish exact tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "$SHA256  $APK" | sha256sum -c -
+          gh run watch 50610408939 --exit-status --interval 15 >/dev/null
+          test "$(gh run view 50610408939 --json headSha --jq .headSha)" = "$TARGET"
+          if gh release view v1.5.0 >/dev/null 2>&1; then exit 0; fi
+          printf '\nAPK SHA-256 `%s`\n' "$SHA256" >> release-notes.md
+          printf '\nSigning certificate: %s.\n' "$SIGNING_CERT_SHA256" >> release-notes.md
+          gh release create v1.5.0 "$APK" --target "$TARGET" --title "Notify 1.5.0" --notes-file release-notes.md --latest

@@ -23,7 +23,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         require(token.isEmpty() || token.matches(Regex("[0-9a-f-]{36}")))
     }
 
-    private fun <T> request(path:String,json:JSONObject?=null,file:File?=null,filename:String="",mime:String="",
+    private fun <T> request(path:String,json:JSONObject?=null,file:File?=null,filename:String="",mime:String="",allowSave:Boolean=true,
                             read:(InputStream,Long)->T):T {
         val payload=json?.toString()?.toByteArray()
         val length=file?.length() ?: payload?.size?.toLong() ?: 0L
@@ -33,6 +33,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         val head=buildString {
             append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
             if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
+            if(!allowSave) append("X-Download: 0\r\n")
             if(file!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
             append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
         }
@@ -86,13 +87,17 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
             }
         }
     }
+    fun edit(key:String,text:String)=request("/edit",JSONObject().put("id",key).put("text",text)){_,_->Unit}
+    fun clear(all:Boolean)=request("/clear",JSONObject().put("all",all)){_,_->Unit}
     fun typing(active:Boolean)=request("/typing",JSONObject().put("active",active)){_,_->Unit}
-    fun send(text:String)=request("/message",JSONObject().put("text",text)){_,_->Unit}
+    fun action(op:String,key:String="",value:Boolean=false,emoji:String="")=request("/action",JSONObject()
+        .put("op",op).put("id",key).put("value",value).put("emoji",emoji)){_,_->Unit}
+    fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
-    fun upload(file:File,name:String,mime:String)=request("/file",file=file,filename=name,mime=mime){_,_->Unit}
-    fun download(key:String,destination:OutputStream) {
+    fun upload(file:File,name:String,mime:String,save:Boolean=true)=request("/file",file=file,filename=name,mime=mime,allowSave=save){_,_->Unit}
+    fun download(key:String,destination:OutputStream,preview:Boolean=false) {
         require(key.matches(Regex("[0-9a-f-]{36}")))
-        request("/file/$key") {input,size->
+        request(if(preview) "/preview/$key" else "/file/$key") {input,size->
             require(size in 1..FILE_LIMIT.toLong())
             var remaining=size.toInt()
             val buf=ByteArray(65536)

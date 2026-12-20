@@ -1,15 +1,22 @@
 package com.neoxr.notify.server
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
+import com.neoxr.notify.data.SettingsRepository
+import com.neoxr.notify.ui.*
+import com.neoxr.notify.R
 import android.app.NotificationManager
 import android.content.Intent
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.UUID
 
-internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false)
+internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false, val members:List<JSONObject> = emptyList(),val locked:Boolean=false,val limit:Int=50)
 
 internal object LanSession {
     val state=MutableStateFlow(RoomState())
@@ -17,6 +24,7 @@ internal object LanSession {
     @Volatile var visible=false
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var events:Job?=null
+    private var unpublish:(()->Unit)?=null
     private var context:Context?=null
 
     fun read(c:Context) {
@@ -27,6 +35,32 @@ internal object LanSession {
         if(visible && kind!="ended") return
         unread.value=true
         runCatching { c.getSystemService(NotificationManager::class.java).notify(8712,chatNotification(c,kind)) }
+    }
+    val automatic=MutableStateFlow<Set<String>>(emptySet())
+    private val downloads=Mutex()
+    fun autoSave(id:String,enabled:Boolean){
+        automatic.update {if(enabled) it+id else it-id}
+    }
+    private fun receive(c:Context,next:RoomClient,row:JSONObject){
+        val sender=row.getString("sender")
+        if(!row.has("file") || !row.optBoolean("download",true) || sender==next.id || sender !in automatic.value)return
+        scope.launch {
+            downloads.withLock {
+                if(client.value!==next || sender !in automatic.value)return@withLock
+                var dest:android.net.Uri?=null
+                try {
+                    val target=requireNotNull(folderFile(c,row.getString("file"),row.getString("type")))
+                    dest=target
+                    requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {next.download(row.getString("id"),it)}
+                } catch(_:Exception){
+                    dest?.let {runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,it)}}
+                    val t=stringsFor(SettingsRepository.get(c).settings.value.language)
+                    withContext(Dispatchers.Main){
+                        android.widget.Toast.makeText(c,t.tr("Save failed","Gagal menyimpan"),android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
     }
     private fun observe(c:Context,next:RoomClient){
         context=c.applicationContext
@@ -44,13 +78,16 @@ internal object LanSession {
                             val rows=if(items==null) state.value.rows else List(items.length()){items.getJSONObject(it)}
                             if(items!=null){
                                 val previous=seen
+                                if(previous!=null) rows.filter {it.has("file") && it.optString("id") !in previous}.forEach {receive(c,next,it)}
                                 if(previous!=null) rows.lastOrNull {it.getString("id") !in previous && it.getString("sender")!=next.id}?.let {
                                     alert(c,if(it.has("file")) "file" else it.optString("kind"))
                                 }
                                 seen=rows.mapTo(mutableSetOf()){it.getString("id")}
                             }
                             if(!data.optBoolean("invited") && room?.code=="") invitation.value=""
-                            state.value=RoomState(rows,data.getInt("people"),data.optString("typing"),true)
+                            val members=data.getJSONArray("members")
+                            state.value=RoomState(rows,data.getInt("people"),data.optString("typing"),true,
+                                List(members.length()){members.getJSONObject(it)},data.optBoolean("locked"),data.optInt("limit",50))
                         }
                     }
                 } catch(e:Exception) {
@@ -70,6 +107,7 @@ internal object LanSession {
         }
     }
     private fun disconnect(){
+        automatic.value=emptySet()
         events?.cancel()
         events=null
         client.value?.stopEvents()
@@ -86,14 +124,36 @@ internal object LanSession {
         check(ServerState.running.value && room==null && client.value==null && localAddress(ip))
         val folder=File(c.cacheDir,"chat-${UUID.randomUUID()}")
         val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()})
+        next.font={path->
+            when(path){
+                "/OFL.txt" -> c.assets.open("plusjakartasans-OFL.txt")
+                else -> c.resources.openRawResource(if(path=="/regular.ttf") R.raw.chat_regular else R.raw.chat_bold)
+            }.use {it.readBytes()}
+        }
+        next.style={
+            val settings=SettingsRepository.get(c).settings.value
+            val accent=resolveAccent(settings.accent)
+            val dark=when(settings.themeMode){
+                "dark","amoled" -> true
+                "light" -> false
+                else -> c.resources.configuration.uiMode and 48 == 32
+            }
+            JSONObject().put("lang",stringsFor(settings.language).language).put("dark",dark)
+                .put("accent","#%06X".format(accent.toArgb() and 0xffffff))
+                .put("ink","#%06X".format(accent.foreground().toArgb() and 0xffffff))
+                .put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
+        }
         try { next.start(name) } catch(e:Exception) {next.close();throw e}
         room=next
+        unpublish=advertise(c,next.url)
         invitation.value=next.code
         observe(c,RoomClient(next.url,next.host,"host"))
     }
     @Synchronized fun invite(){invitation.value=room?.invite().orEmpty()}
     @Synchronized fun stopHost() {
         val current=room ?: return
+        unpublish?.invoke()
+        unpublish=null
         room=null
         disconnect()
         invitation.value=""

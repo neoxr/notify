@@ -14,6 +14,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -188,7 +189,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!keyboard) {
-                TabBar(listOf(t.tabHome, t.tabHistory, "Chat", t.tabBackup, t.tabSettings), current.ordinal) {
+                TabBar(listOf(t.tabHome, t.tabHistory, t.tr("Chat","Chat"), t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name
@@ -242,7 +243,7 @@ internal fun Glyph(id: Int, size: Int = 20, color: Color = LocalContentColor.cur
 @Composable
 private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.ic_notify_chat, R.drawable.line_backup, R.drawable.line_settings)
+    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.chat_line, R.drawable.line_backup, R.drawable.line_settings)
     Column {
         HorizontalDivider(color = palette.outlineVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -261,7 +262,7 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                             if(index==Tab.Chat.ordinal) {
                                 val unread by com.neoxr.notify.server.LanSession.unread.collectAsStateWithLifecycle()
                                 val accent=palette.tertiary.takeUnless { it==palette.background } ?: palette.primary
-                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
+                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape).border(1.dp,palette.outlineVariant,CircleShape)
                                     .padding(3.dp).background(accent,CircleShape),contentAlignment=Alignment.Center) {
                                     Glyph(icons[index],22,contentColorFor(accent))
                                     if(unread) Badge(Modifier.align(Alignment.TopEnd).size(10.dp))

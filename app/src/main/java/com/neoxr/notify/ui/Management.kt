@@ -113,7 +113,7 @@ internal fun WorkerAdmin(defaultUrl:String) {
         }
     }
     Panel(t.tr("Worker administration","Administrasi Worker")) {
-        TextButton({ expanded=!expanded; token=""; data=null; device=""; status="" },enabled=!busy) {
+        Button({ expanded=!expanded; token=""; data=null; device=""; status="" },Modifier.fillMaxWidth(),enabled=!busy) {
             Text(if(expanded) t.tr("Close session","Tutup sesi") else t.tr("Manage Worker","Kelola Worker"))
         }
         if (!expanded) return@Panel

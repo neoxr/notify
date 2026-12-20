@@ -58,7 +58,7 @@ internal fun HistoryPicture(item: HistoryItem?, source: String) {
         when {
             loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             image != null -> { Image(image.asImageBitmap(), t.tr("Notification image","Gambar notifikasi"),
-                Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(MaterialTheme.shapes.medium),
+                Modifier.heightIn(max=320.dp).clip(MaterialTheme.shapes.large),
                 contentScale = ContentScale.Fit)
                 SaveImage(image)
             }
@@ -84,7 +84,7 @@ internal fun HistoryPicture(item: HistoryItem?, source: String) {
                 val resolver=c.contentResolver
                 var pending:android.net.Uri?=null
                 runCatching {
-                    val uri=target ?: run {
+                    val uri=target ?: folderFile(c,name,"image/png") ?: run {
                         require(android.os.Build.VERSION.SDK_INT >= 29)
                         val values=android.content.ContentValues().apply {
                             put("_display_name",name)
@@ -103,7 +103,7 @@ internal fun HistoryPicture(item: HistoryItem?, source: String) {
         }
     }
     val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("image/png")) { if(it!=null) save(it) }
-    TextButton({ if(android.os.Build.VERSION.SDK_INT>=29) save(null) else picker.launch(name) },enabled=!saving) {
-        Text(t.tr("Save image","Simpan gambar"))
+    TextButton({ if(android.os.Build.VERSION.SDK_INT>=29 || tree(c)!=null) save(null) else picker.launch(name) },enabled=!saving) {
+        if(saving) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp) else Text(t.tr("Save image","Simpan gambar"))
     }
 }

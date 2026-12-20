@@ -49,4 +49,101 @@ class LanRoomTest {
             assertTrue(runCatching {roomOrigin(it)}.isFailure)
         }
     }
+
+    private fun denied(status:Int,op:()->Unit) {
+        assertEquals(status,(runCatching {op()}.exceptionOrNull() as? RoomError)?.status)
+    }
+
+    @Test fun enforceRolesAndKick(){
+        val dir=Files.createTempDirectory("roles").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val anonymous=RoomClient(room.url)
+            denied(422){anonymous.join(room.code,"  HOST ")}
+            val guest=anonymous.join(room.code,"Guest")
+            denied(403){guest.action("promote",guest.id,true)}
+            denied(403){guest.action("kick","host")}
+            denied(403){guest.clear(true)}
+            denied(403){guest.action("limit","1")}
+            host.action("mute",guest.id,true)
+            denied(403){guest.send("muted")}
+            host.action("mute",guest.id,false)
+            guest.send("ok")
+            host.action("lock",value=true)
+            denied(403){guest.send("locked")}
+            host.action("promote",guest.id,true)
+            guest.send("admin")
+            host.action("promote",guest.id,false)
+            denied(403){guest.action("lock",value=false)}
+            host.action("lock",value=false)
+            host.action("kick",guest.id)
+            denied(401){guest.send("removed")}
+            denied(403){anonymous.join(room.invite(),"Other")}
+        }
+    }
+
+    @Test fun editReceiptReactionReplyAndClear(){
+        val dir=Files.createTempDirectory("messages").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val guest=RoomClient(room.url).join(room.code,"Sam")
+            val queue=LinkedBlockingQueue<JSONObject>()
+            val reader=thread(isDaemon=true){runCatching {host.events {queue.add(it)}}}
+            fun next()=requireNotNull(queue.poll(5,TimeUnit.SECONDS))
+            fun messages()=next().getJSONArray("messages")
+            next()
+            host.send("Hello")
+            val id=messages().getJSONObject(1).getString("id")
+            denied(403){guest.edit(id,"changed")}
+            denied(403){guest.action("delete",id)}
+            host.edit(id,"Updated")
+            assertEquals("Updated",messages().getJSONObject(1).getString("text"))
+            guest.action("read",id)
+            assertEquals(2L,next().getJSONArray("members").getJSONObject(1).getLong("read"))
+            guest.action("react",id,emoji="👍")
+            assertEquals("👍",messages().getJSONObject(1).getJSONObject("reactions").getString(guest.id))
+            guest.send("Reply",id)
+            assertEquals(id,messages().getJSONObject(2).getString("quote"))
+            host.action("delete",id)
+            assertEquals(2,messages().length())
+            val photo=File(dir,"x").apply {writeText("test")}
+            host.action("limit","1")
+            assertEquals(1,next().getInt("limit"))
+            denied(400){host.action("limit","201")}
+            host.upload(photo,"x.png","image/png",false)
+            val key=messages().getJSONObject(2).getString("id")
+            denied(403){guest.download(key,ByteArrayOutputStream())}
+            guest.download(key,ByteArrayOutputStream(),true)
+            host.clear(false)
+            assertEquals(0,messages().length())
+            guest.download(key,ByteArrayOutputStream(),true)
+            host.clear(true)
+            assertEquals(0,messages().length())
+            denied(404){guest.download(key,ByteArrayOutputStream(),true)}
+            host.stopEvents()
+            reader.join(2000)
+        }
+    }
+
+    @Test fun viewOnlyTextUsesBoundedExcerpt(){
+        val dir=Files.createTempDirectory("snippet").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val guest=RoomClient(room.url).join(room.code,"Guest")
+            val sample=File(dir,"sample").apply {writeText("abcd".repeat(4000))}
+            host.upload(sample,"a.txt","text/plain",false)
+            val queue=LinkedBlockingQueue<JSONObject>()
+            val reader=thread(isDaemon=true){runCatching {guest.events {queue.add(it)}}}
+            val key=requireNotNull(queue.poll(5,TimeUnit.SECONDS)).getJSONArray("messages").getJSONObject(1).getString("id")
+            denied(403){guest.download(key,ByteArrayOutputStream())}
+            val preview=ByteArrayOutputStream()
+            guest.download(key,preview,true)
+            assertEquals(2048,preview.size())
+            guest.stopEvents()
+            reader.join(2000)
+        }
+    }
 }

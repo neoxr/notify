@@ -4,8 +4,22 @@ import androidx.compose.runtime.compositionLocalOf
 
 class AppStrings(val language: String) {
     private val id = language == "id"
-    fun tr(en: String, indo: String) = if (id) indo else en
-    private fun s(en: String, indo: String) = if (id) indo else en
+    fun tr(en: String, indo: String):String {
+        if(id)return indo
+        if(language!="ja" && language!="ko")return en
+        val ja=language=="ja"
+        translations[en]?.let {return if(ja)it.first else it.second}
+        val suffix=when {
+            en.endsWith(" joined") -> " joined" to if(ja)" が参加しました" else " 님이 참여했습니다"
+            en.endsWith(" left") -> " left" to if(ja)" が退出しました" else " 님이 나갔습니다"
+            en.endsWith(" is typing") -> " is typing" to if(ja)" が入力中" else " 님이 입력 중"
+            en.endsWith(" in room") -> " in room" to if(ja)" 人が参加中" else "명 참여 중"
+            en.endsWith(" saved") -> " saved" to if(ja)" 件保存" else "개 저장됨"
+            else -> return en
+        }
+        return en.removeSuffix(suffix.first)+suffix.second
+    }
+    private fun s(en: String, indo: String) = tr(en,indo)
 
     val appTitle = "Notify"
     val tabBackup = s("Backup", "Cadangan")
@@ -44,7 +58,7 @@ class AppStrings(val language: String) {
     val share = s("Share", "Bagikan")
 
     // Home
-    val server = "Server"
+    val server = tr("Server","Server")
     val running = s("Running", "Berjalan")
     val stopped = s("Stopped", "Berhenti")
     val enableServerHint = s(
@@ -141,10 +155,10 @@ class AppStrings(val language: String) {
     val notConnected = s("Not connected", "Belum terhubung")
     val connected = s("Connected", "Terhubung")
     val notificationPanel = s("Notification", "Notifikasi")
-    val preset = "Preset"
-    val titleTemplate = "Title template"
+    val preset = tr("Preset","Preset")
+    val titleTemplate = tr("Title template","Templat judul")
     val titleTemplateHint = "Placeholders: {{title}}, {{field}}, {{source}}, {{time}}"
-    val bodyTemplate = "Body template"
+    val bodyTemplate = tr("Body template","Templat isi")
     val bodyTemplateHint = "Placeholders: {{message}}, {{field.nested}}, {{json}}, {{raw}}"
     val importance = s("Importance", "Prioritas")
     val sound = s("Sound", "Suara")
@@ -202,12 +216,14 @@ class AppStrings(val language: String) {
     val delete = s("Delete", "Hapus")
 
     fun notificationCount(count: Int): String = when {
+        language=="ja" -> "通知 ${count} 件"
+        language=="ko" -> "알림 ${count}개"
         id -> "$count notifikasi"
         count == 1 -> "1 notification"
         else -> "$count notifications"
     }
 
-    fun fromLabel(source: String): String = s("from $source", "dari $source")
+    fun fromLabel(source: String): String = when(language){"ja"->"送信元 $source";"ko"->"보낸 사람 $source";else->s("from $source","dari $source")}
 
     fun presetLabel(presetId: String): String = when (presetId) {
         "urgent" -> s("Urgent", "Penting")
@@ -238,7 +254,14 @@ class AppStrings(val language: String) {
 private val EnglishStrings = AppStrings("en")
 private val IndonesianStrings = AppStrings("id")
 
+private val JapaneseStrings by lazy { AppStrings("ja") }
+private val KoreanStrings by lazy { AppStrings("ko") }
 fun stringsFor(language: String): AppStrings =
-    if (language == "id" || (language == "system" && java.util.Locale.getDefault().language in listOf("id","in"))) IndonesianStrings else EnglishStrings
+    when(if(language=="system") java.util.Locale.getDefault().language else language){
+        "id","in" -> IndonesianStrings
+        "ja" -> JapaneseStrings
+        "ko" -> KoreanStrings
+        else -> EnglishStrings
+    }
 
 val LocalStrings = compositionLocalOf { EnglishStrings }

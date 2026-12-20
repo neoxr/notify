@@ -275,7 +275,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val languages = listOf("system" to t.tr("System","Sistem"), "en" to t.languageEnglish, "id" to t.languageIndonesian)
+                val languages = listOf("system" to t.tr("System","Sistem"), "en" to t.languageEnglish, "id" to t.languageIndonesian, "ja" to "日本語", "ko" to "한국어")
                 languages.forEach { (id, label) ->
                     FilterChip(
                         selected = settings.language == id,
@@ -294,7 +294,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         if (current == "alerts") item { AlertControls(settings,repo) }
         if (current == "speech") item { VoiceControls(settings,repo) }
         if (current == "security") item { SecurityControls(settings,repo) }
-        if (current == "storage") item { StorageControls(settings,repo) }
+        if (current == "storage") item { StorageControls(settings,repo); DownloadFolder() }
         if (current == "tools") item { DeveloperTools(settings) }
     }
     }

@@ -1,6 +1,7 @@
 package com.neoxr.notify.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Checkbox
@@ -361,7 +362,7 @@ private fun HistoryCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(if (compact) 10.dp else 18.dp),
+            modifier = Modifier.animateContentSize(androidx.compose.animation.core.tween(235)).padding(if (compact) 10.dp else 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (highlighted) {

@@ -1,6 +1,18 @@
 package com.neoxr.notify.ui
 
 import android.content.Context
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,7 +43,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URI
 
-private fun transfer(c:Context,client:RoomClient,uri:Uri) {
+private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean) {
     val resolver=c.contentResolver
     val name=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
         if(it.moveToFirst()) it.getString(0) else null
@@ -46,13 +58,13 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri) {
                     val n=input.read(buffer)
                     if(n<0) break
                     count+=n
-                    if(count>FILE_LIMIT) throw RoomError(413)
+                    if(count>LanSession.state.value.limit*1048576) throw RoomError(413)
                     output.write(buffer,0,n)
                 }
                 if(count==0) throw RoomError(400)
             }
         }
-        client.upload(temp,name,resolver.getType(uri).orEmpty())
+        client.upload(temp,name,resolver.getType(uri).orEmpty(),allow)
     } finally {temp.delete()}
 }
 
@@ -75,7 +87,10 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
             catch(e:Exception) {
                 status=when((e as? RoomError)?.status) {
                     401 -> t.tr("Invalid or expired code.","Kode salah atau kedaluwarsa.")
-                    413 -> t.tr("Maximum file size is 50 MB.","Maksimal 50 MB per file.")
+                    413 -> t.tr("File exceeds the room limit.","Ukuran file melebihi batas ruang.")
+                    403 -> t.tr("Access denied","Akses ditolak")
+                    415 -> t.tr("View only requires supported media.","Lihat saja memerlukan format media yang didukung.")
+                    422 -> t.tr("Name already taken","Nama sudah dipakai")
                     507 -> t.tr("Room storage is full.","Penyimpanan ruang penuh.")
                     429 -> t.tr("Try again in a minute.","Coba lagi dalam satu menit.")
                     409 -> t.tr("Room is full.","Ruang penuh.")
@@ -85,16 +100,19 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            BackButton(t.tabHome){navigate(null)}
-            Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
-        }
+        if(client==null) Text(Channel.Chat.title(t),style=MaterialTheme.typography.headlineMedium)
         if(status.isNotEmpty()) Text(status,color=MaterialTheme.colorScheme.error)
-        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(busy) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
         val active=client
         if(active==null) {
             var name by remember {mutableStateOf(android.os.Build.MODEL.take(32))}
             var address by remember {mutableStateOf("")}
+            var port by remember {mutableStateOf("")}
+            var rooms by remember {mutableStateOf(listOf<String>())}
+            DisposableEffect(Unit){
+                val stop=discover(c){rooms=it}
+                onDispose {stop()}
+            }
             var code by remember {mutableStateOf("")}
             var scan by remember {mutableStateOf(false)}
             var ips by remember {mutableStateOf(emptyList<String>())}
@@ -109,6 +127,7 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
                     val key=URI(value).fragment.orEmpty()
                     require(validCode(key))
                     address=roomOrigin(value.substringBefore('#'))
+                    port=URI(address).port.toString()
                     code=key
                     status=""
                 }.onFailure {status=t.tr("Invalid LAN QR","QR LAN tidak valid")}
@@ -130,12 +149,15 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
                     }
                 }
                 Panel(t.tr("Join room","Gabung ruang")) {
-                    Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the room address and code.",
-                        "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan alamat ruang dan kode."),style=MaterialTheme.typography.bodySmall)
+                    Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
+                        "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan port dan kode."),style=MaterialTheme.typography.bodySmall)
                     ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),t.tr("From the host phone","Dari HP pembuat ruang")) {scan=true}
-                    Field(t.tr("Room URL","URL ruang"),address){address=it.trim().take(128)}
+                    Field("Port",port){port=it.filter(Char::isDigit).take(5);address=""}
+                    val matches=rooms.filter {it.endsWith(":$port")}
+                    val origin=address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
+                    if(origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
+                    else Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
-                    val origin=runCatching {roomOrigin(if(address.startsWith("http://")) address else "http://$address")}.getOrNull()
                     Button({run {LanSession.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
                         Modifier.fillMaxWidth(),enabled=!busy && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
@@ -148,6 +170,7 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext
@@ -165,28 +188,137 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     var qr by remember {mutableStateOf(true)}
     var text by remember {mutableStateOf("")}
     var end by remember {mutableStateOf(false)}
-    var download by remember {mutableStateOf("")}
-    val list=rememberLazyListState()
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null) execute {transfer(c,client,uri)}
-    }
-    val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
-        val id=download
-        if(uri!=null && id.isNotBlank()) execute {
-            requireNotNull(c.contentResolver.openOutputStream(uri,"wt")).use {client.download(id,it)}
+    var panel by remember {mutableStateOf("")}
+    var selected by remember {mutableStateOf("")}
+    var quote by remember {mutableStateOf("")}
+    var upload by remember {mutableStateOf(listOf<Uri>())}
+    var allow by remember {mutableStateOf(true)}
+    var latency by remember {mutableLongStateOf(-1L)}
+    val self=state.members.find {it.optString("id")==client.id}
+    val admin=host || self?.optBoolean("admin")==true
+    val writable=connected && (admin || (!state.locked && self?.optBoolean("muted")!=true))
+    val byId=remember(messages){messages.associateBy {it.getString("id")}}
+    var resumed by remember {mutableStateOf(false)}
+    val appLock=LocalLock.current
+    LaunchedEffect(resumed,appLock.locked,connected,messages.lastOrNull()?.optString("id")){
+        if(resumed && connected && !appLock.locked && messages.isNotEmpty())withContext(Dispatchers.IO){
+            runCatching {client.action("read",messages.last().getString("id"))}
         }
     }
+    LaunchedEffect(resumed,connected){
+        while(resumed && connected && isActive){
+            latency=withContext(Dispatchers.IO) {
+                val start=android.os.SystemClock.elapsedRealtime()
+                runCatching {client.action("ping");android.os.SystemClock.elapsedRealtime()-start}.getOrDefault(-1L)
+            }
+            delay(15000)
+        }
+    }
+    val colors=MaterialTheme.colorScheme
+    val patterns=listOf(t.tr("Dots","Titik"),t.tr("Grid","Kotak"),t.tr("Plain","Polos"))
+    val prefs=remember {c.getSharedPreferences("chatAppearance",Context.MODE_PRIVATE)}
+    var pattern by remember {mutableIntStateOf(prefs.getInt("pattern",0))}
+    var menu by remember {mutableStateOf(false)}
+    var clear by remember {mutableStateOf(false)}
+    var everyone by remember {mutableStateOf(false)}
+    var editing by remember {mutableStateOf("")}
+    var draft by remember {mutableStateOf("")}
+    LaunchedEffect(messages){
+        if(quote !in byId)quote=""
+        if(editing.isNotEmpty() && messages.none {it.optString("id")==editing}) {
+            editing=""
+            text=draft
+        }
+    }
+    val list=rememberLazyListState()
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
+        allow=true
+        upload=uris
+    }
+    if(upload.isNotEmpty()) AlertDialog(onDismissRequest={upload=emptyList()},
+        title={Text(t.tr("Send files","Kirim file")+" · "+upload.size)},
+        text={Column {
+            Text("${state.limit} MiB / file")
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(allow,{allow=it})
+                Text(t.tr("Allow downloads","Izinkan unduhan"))
+            }
+            if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."))
+        }},confirmButton={Button({val files=upload;val save=allow;upload=emptyList();execute {files.forEach {transfer(c,client,it,save)}}}){Text(t.tr("Send","Kirim"))}},
+        dismissButton={TextButton({upload=emptyList()}){Text(t.cancelColor)}})
+    if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
+    byId[selected]?.let {row->
+        val mine=row.getString("sender")==client.id
+        val id=selected
+        AlertDialog(onDismissRequest={selected=""},title={Text(row.getString("name"))},
+            text={Column(Modifier.verticalScroll(rememberScrollState())){
+                if(writable) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())){
+                        listOf("👍","❤️","😂","😮","😢","🙏").forEach {emoji->
+                            Text(emoji,Modifier.clickable {selected="";execute {client.action("react",id,emoji=emoji)}}.padding(8.dp),style=MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    TextButton({quote=id;selected=""},enabled=editing.isEmpty()){Text(t.tr("Reply","Balas"))}
+                    if(mine && row.has("text")) TextButton({
+                        if(editing.isEmpty())draft=text
+                        quote="";editing=id;text=row.getString("text");selected=""
+                    }){Glyph(R.drawable.chat_pencil,16); Text(" "+t.tr("Edit","Edit"))}
+                }
+                TextButton({selected="";execute {client.action("hide",id)}}){Text(t.tr("Delete for me","Hapus untuk saya"))}
+                if(mine || admin) TextButton({selected="";execute {client.action("delete",id)}}){
+                    Text(t.tr("Delete for everyone","Hapus untuk semua"),color=colors.error)
+                }
+                TextButton({selected="";everyone=false;clear=true}){Text(t.tr("Clear chat","Bersihkan chat"))}
+            }},confirmButton={TextButton({selected=""}){Text(t.cancelColor)}})
+    }
     LifecycleResumeEffect(client) {
+        resumed=true
         LanSession.visible=true
         LanSession.read(c)
-        onPauseOrDispose {LanSession.visible=false}
+        onPauseOrDispose {resumed=false;LanSession.visible=false}
     }
     LaunchedEffect(messages.lastOrNull()?.optString("id")) {if(messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)}
     Row(verticalAlignment=Alignment.CenterVertically) {
-        Text(if(connected) t.tr("$people in room","$people peserta") else t.tr("Connecting…","Menghubungkan…"),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+        Column(Modifier.weight(1f)){
+            Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
+            Text(if(connected) (if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+(if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…"),style=MaterialTheme.typography.labelSmall)
+        }
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
-        TextButton({end=true}) {Text(if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"),color=MaterialTheme.colorScheme.error)}
+        Box {
+            IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
+            DropdownMenu(menu,{menu=false}) {
+                DropdownMenuItem(text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
+                DropdownMenuItem(text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
+                if(host)DropdownMenuItem(text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
+                if(admin)DropdownMenuItem(text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
+                HorizontalDivider()
+                Text(t.tr("Background","Latar chat"),Modifier.padding(16.dp,6.dp),style=MaterialTheme.typography.labelMedium)
+                patterns.forEachIndexed {i,name->
+                    DropdownMenuItem(text={Text(name)},leadingIcon={RadioButton(pattern==i,null)},onClick={
+                        pattern=i
+                        prefs.edit().putInt("pattern",i).apply()
+                        menu=false
+                    })
+                }
+                HorizontalDivider()
+                DropdownMenuItem(text={Text(t.tr("Clear chat","Bersihkan chat"))},enabled=!busy && connected,onClick={menu=false;everyone=false;clear=true})
+                DropdownMenuItem(text={Text(if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"),color=colors.error)},onClick={menu=false;end=true})
+            }
+        }
     }
+    if(clear) AlertDialog(onDismissRequest={clear=false},
+        title={Text(t.tr("Clear chat?","Bersihkan chat?"))},
+        text={Column {
+            Text(if(everyone)t.tr("Permanently delete messages and shared files for everyone?","Hapus permanen pesan dan file bersama untuk semua peserta?")
+                else t.tr("Hide previous messages for this session only. Others keep their history.","Sembunyikan riwayat untuk sesi ini saja. Riwayat peserta lain tetap ada."))
+            if(host) Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(everyone,{everyone=it})
+                Text(t.tr("Delete for everyone","Hapus untuk semua"))
+            }
+        }},
+        confirmButton={TextButton({val all=everyone;clear=false;execute {client.clear(all)}},enabled=!busy){
+            Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)
+        }},dismissButton={TextButton({clear=false}){Text(t.cancelColor)}})
     if(end) AlertDialog(onDismissRequest={end=false},
         title={Text(if(host)t.tr("End room and delete shared files?","Tutup ruang dan hapus file bersama?") else t.tr("Leave room?","Keluar dari ruang?"))},
         confirmButton={Button({end=false;execute {
@@ -204,38 +336,70 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                 "Buka alamat di browser atau pakai Notify. Satu tamu per undangan, berlaku 5 menit."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({LanSession.invite()}){Text(t.tr("New code","Kode baru"))}})
-    if(messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+    val wallpaper=Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+        .background(colors.surfaceVariant.copy(alpha=.34f)).drawBehind {
+            val step=22.dp.toPx()
+            var x=step/2
+            val line=colors.onSurface.copy(alpha=.055f)
+            while(x<size.width && pattern!=2){
+                if(pattern==1) drawLine(line,Offset(x,0f),Offset(x,size.height))
+                var y=step/2
+                while(y<size.height){
+                    if(pattern==0) drawCircle(colors.onSurface.copy(alpha=.1f),1.dp.toPx(),Offset(x,y))
+                    else if(x==step/2) drawLine(line,Offset(0f,y),Offset(size.width,y))
+                    y+=step
+                }
+                x+=step
+            }
+        }
+    if(messages.isEmpty()) Box(wallpaper,contentAlignment=Alignment.Center) {
         Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    } else LazyColumn(wallpaper,contentPadding=PaddingValues(12.dp),state=list,verticalArrangement=Arrangement.spacedBy(8.dp)) {
         items(messages,key={it.getString("id")}) {row->
             if(row.has("kind")){
                 val name=row.optString("name")
                 Text(if(row.optString("kind")=="join") t.tr("$name joined","$name bergabung") else t.tr("$name left","$name keluar"),
-                    Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
+                    Modifier.fillMaxWidth().wrapContentWidth().background(colors.tertiary.copy(alpha=.22f),CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
                     style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 return@items
             }
             val mine=row.getString("sender")==client.id
             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine) Arrangement.End else Arrangement.Start) {
-                Surface(Modifier.widthIn(max=290.dp),shape=MaterialTheme.shapes.large,
-                    color=if(mine) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text(row.optString("name")+" · "+formatTimestamp(row.optLong("at")),style=MaterialTheme.typography.labelSmall)
-                        if(row.has("file")) {
-                            if(row.optString("type").startsWith("image/")) {
-                                var preview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-                                val image=preview
-                                if(image!=null) Image(image.asImageBitmap(),row.getString("file"),Modifier.heightIn(max=220.dp).clip(MaterialTheme.shapes.medium))
-                                else TextButton({execute {preview=loadPhoto(c,client,row.getString("id"))}},enabled=!busy) {
-                                    Text(t.tr("View photo","Lihat foto"))
-                                }
+                val ink=if(mine) colors.onTertiary else colors.onSurface
+                val shape=RoundedCornerShape(19.dp,19.dp,if(mine) 3.dp else 19.dp,if(mine) 19.dp else 3.dp)
+                val mid=row.getString("id")
+                var slide by remember {mutableFloatStateOf(0f)}
+                val translation by androidx.compose.animation.core.animateFloatAsState(slide,label="reply")
+                Surface(Modifier.widthIn(max=275.dp).graphicsLayer {translationX=translation}
+                    .pointerInput(mid,writable,editing) {
+                        detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
+                            if(writable && editing.isEmpty() && kotlin.math.abs(slide)>42.dp.toPx())quote=mid
+                            slide=0f
+                        }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
+                    }.combinedClickable(onClick={},onLongClick={selected=mid}),shape=shape,contentColor=ink,
+                    color=if(mine) colors.tertiary else colors.surface,shadowElevation=1.dp) {
+                    Column(Modifier.padding(horizontal=14.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        val sender=state.members.find {it.optString("id")==row.optString("sender")}
+                        if(!mine || admin)Text((if(mine)t.tr("You","Kamu") else row.getString("name"))+
+                            (if(sender?.optBoolean("admin") ?: row.optBoolean("admin")) " · Admin" else ""),
+                            color=if(mine)ink else memberColor(row),style=MaterialTheme.typography.labelLarge)
+                        byId[row.optString("quote")]?.let {source->
+                            Text(source.getString("name")+" · "+source.optString("text",source.optString("file")),
+                                Modifier.background(ink.copy(alpha=.09f),MaterialTheme.shapes.small).padding(7.dp),maxLines=2,style=MaterialTheme.typography.labelMedium)
+                        }
+                        if(row.has("file"))ChatMedia(row,client) else Text(row.getString("text"))
+                        row.optJSONObject("reactions")?.let {reactions->
+                            if(reactions.length()>0)Text(reactions.keys().asSequence().map {reactions.optString(it)}.joinToString(" "))
+                        }
+                        Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically) {
+                            val stamp=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("at")))
+                            Text((if(row.optBoolean("edited")) t.tr("Edited · ","Diedit · ") else "")+stamp,
+                                color=ink.copy(alpha=.72f),style=MaterialTheme.typography.labelSmall)
+                            if(mine){
+                                val seen=state.members.any {it.optString("id")!=client.id && it.optLong("read")>=row.optLong("seq")}
+                                Text(if(seen)"  ●" else "  ○",style=MaterialTheme.typography.labelSmall)
                             }
-                            Text(row.getString("file"),maxLines=2,overflow=TextOverflow.Ellipsis)
-                            TextButton({download=row.getString("id");save.launch(row.getString("file"))},enabled=!busy) {
-                                Glyph(if(row.optString("type").startsWith("image/")) R.drawable.line_picture else R.drawable.ic_notify_download,18)
-                                Text("  "+t.tr("Save","Simpan")+" · "+android.text.format.Formatter.formatFileSize(c,row.getLong("size")))
-                            }
-                        } else androidx.compose.foundation.text.selection.SelectionContainer {Text(row.getString("text"))}
+                        }
                     }
                 }
             }
@@ -252,25 +416,60 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             }
         }
     }
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        IconButton({picker.launch(arrayOf("*/*"))},enabled=connected && !busy) {Text("+",style=MaterialTheme.typography.headlineMedium)}
-        OutlinedTextField(text,{
+    if(connected && !writable)Text(t.tr("Read only","Hanya baca"))
+    if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
+        val original=byId[quote]
+        Text("↪ "+original?.optString("text",original.optString("file")).orEmpty(),Modifier.weight(1f),maxLines=1)
+        TextButton({quote=""}){Text(t.cancelColor)}
+    }
+    if(editing.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically){
+        Text(t.tr("Editing message","Mengedit pesan"),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
+        TextButton({editing="";text=draft}){Text(t.cancelColor)}
+    }
+    var focused by remember {mutableStateOf(false)}
+    val border by androidx.compose.animation.animateColorAsState(
+        if(focused)colors.tertiary.copy(alpha=.55f) else colors.onSurface.copy(alpha=.065f),label="composer")
+    val pill=RoundedCornerShape(28.dp)
+    Row(Modifier.fillMaxWidth().background(colors.surface,pill).border(1.dp,border,pill).padding(5.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+        IconButton({picker.launch(arrayOf("*/*"))},enabled=writable && !busy && editing.isEmpty()){
+            Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
+        }
+        BasicTextField(text,{
             text=it.take(4000)
             val now=android.os.SystemClock.elapsedRealtime()
             val active=text.isNotBlank()
-            if(connected && (!active || now-lastTyped>=1800)){
+            if(writable && (!active || now-lastTyped>=1800)){
                 lastTyped=if(active) now else 0
                 scope.launch(Dispatchers.IO){runCatching {client.typing(active)}}
             }
-        },Modifier.weight(1f),maxLines=4,placeholder={Text(t.tr("Message","Pesan"))},colors=notifyFieldColors(),shape=MaterialTheme.shapes.large)
-        Button({val body=text;execute {client.send(body);if(text==body){text="";lastTyped=0}}},enabled=connected && !busy && text.isNotBlank()) {Text(t.tr("Send","Kirim"))}
+        },Modifier.weight(1f).onFocusChanged {focused=it.isFocused}.padding(vertical=9.dp),
+            enabled=writable,textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),cursorBrush=SolidColor(colors.onSurface),
+            maxLines=4,decorationBox={inner->Box {
+                if(text.isEmpty()) Text(t.tr("Write a message","Tulis pesan"),color=colors.onSurfaceVariant)
+                inner()
+            }})
+        FilledIconButton({
+            val body=text
+            val key=editing
+            execute {
+                if(key.isEmpty()){client.send(body,quote);quote=""} else client.edit(key,body)
+                if(text==body)text=if(key.isEmpty())"" else draft
+                editing=""
+                lastTyped=0
+            }
+        },enabled=writable && !busy && text.isNotBlank(),shape=CircleShape,
+            colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)) {
+            Icon(painterResource(if(editing.isEmpty()) R.drawable.chat_plane else R.drawable.ic_notify_check),
+                if(editing.isEmpty()) t.tr("Send","Kirim") else t.tr("Save","Simpan"),Modifier.size(20.dp))
+        }
     }
 }
 
-private fun loadPhoto(c:Context,client:RoomClient,key:String):android.graphics.Bitmap {
+internal fun loadPhoto(c:Context,client:RoomClient,key:String):android.graphics.Bitmap {
     val file=File.createTempFile("chat-",".preview",c.cacheDir)
     try {
-        file.outputStream().use {client.download(key,it)}
+        file.outputStream().use {client.download(key,it,true)}
         val options=android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true}
         android.graphics.BitmapFactory.decodeFile(file.path,options)
         require(options.outWidth>0 && options.outHeight>0)

@@ -298,6 +298,7 @@ let sharedDB
 async function ensureSharing(env) {
   if (sharedDB===env.DB) return
   for (const sql of [
+    'CREATE TABLE IF NOT EXISTS pair_attempts(ip TEXT PRIMARY KEY,minute INTEGER,hits INTEGER)',
     'CREATE TABLE IF NOT EXISTS invites(owner TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, hash TEXT UNIQUE, expires INTEGER, profile TEXT)',
     'CREATE TABLE IF NOT EXISTS links(child TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, owner TEXT REFERENCES devices(id) ON DELETE CASCADE ON UPDATE CASCADE, label TEXT, created INTEGER)',
     'CREATE INDEX IF NOT EXISTS links_owner ON links(owner)'
@@ -318,6 +319,11 @@ async function pairing(request,env) {
   const {action,id}=body
   await ensureSharing(env)
   if (action==='preview' || action==='join') {
+    if (!/^[A-HJ-NP-Z2-9]{8}$/.test(auth)) return error(410,'Invalid or expired code')
+    const minute=Math.floor(now/60000)
+    const ip=await digest(request.headers.get('CF-Connecting-IP') || 'local')
+    const attempts=await q('INSERT INTO pair_attempts VALUES(?,?,1) ON CONFLICT(ip) DO UPDATE SET hits=CASE WHEN pair_attempts.minute=excluded.minute THEN hits+1 ELSE 1 END,minute=excluded.minute RETURNING hits',ip,minute).first()
+    if (attempts.hits>12) return error(429,'Try again in one minute')
     const hash=await digest(auth)
     const invite=await q('SELECT owner,profile FROM invites WHERE hash=? AND expires>?',hash,now).first()
     if (!invite) return error(410,'Invalid or expired code')
@@ -354,10 +360,11 @@ async function pairing(request,env) {
   const count=await q('SELECT count(*) AS n FROM links WHERE owner=?',id).first()
   if (count.n>=8) return error(409,'Device limit')
   const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const code=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>alphabet[v%32]).join('')
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>alphabet[v%32]).join('')
   const profile={client:{project,sender,appId,apiKey},name:String(body.name||'FCM').slice(0,40),icon:String(body.icon||'☁').slice(0,64)}
   await q('DELETE FROM invites WHERE expires<=?',now).run()
-  await q('INSERT OR REPLACE INTO invites VALUES(?,?,?,?)',id,await digest(code),now+300000,JSON.stringify(profile)).run()
+  await q('DELETE FROM pair_attempts WHERE minute<?',Math.floor(now/60000)-1).run()
+  await q('INSERT INTO invites VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,profile=excluded.profile',id,await digest(code),now+300000,JSON.stringify(profile)).run()
   return reply({code,expires:now+300000})
 }
 

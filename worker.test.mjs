@@ -286,7 +286,7 @@ test('one time sharing mirrors webhook to distinct FCM tokens and supports owner
   assert.equal((await call('share',guest.key,{action:'invite',id:device.id,client})).status,401)
   const first=await (await own('invite',{client})).json()
   const {code}=await (await own('invite',{client})).json()
-  assert.match(code,/^[A-Z2-9]{16}$/)
+  assert.match(code,/^[A-HJ-NP-Z2-9]{8}$/)
   assert.equal((await call('share',first.code,{action:'preview'})).status,410)
   assert.deepEqual((await (await call('share',code,{action:'preview'})).json()).client,client)
   assert.equal((await call('share',code,{action:'join',...guest,token:device.token})).status,409)
@@ -324,4 +324,11 @@ test('expired invites and primary removal stop sharing',async()=>{
   await call('device/'+device.id,device.key,undefined,'DELETE')
   assert.equal((await call('share',code,{action:'preview'})).status,410)
   assert.equal((await call('device/'+guest.id,guest.key,{token:'token3'},'PUT')).status,404)
+})
+
+test('pairing attempts are limited independently from webhooks',async()=>{
+  const {call,env,device}=fixture()
+  for(let i=0;i<12;i++) assert.equal((await call('share','ABCD2345',{action:'preview'})).status,410)
+  assert.equal((await call('share','ABCD2345',{action:'preview'})).status,429)
+  assert.equal((await call('register',env.REGISTER_TOKEN,device)).status,204)
 })

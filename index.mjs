@@ -319,7 +319,7 @@ async function pairing(request,env) {
   const {action,id}=body
   await ensureSharing(env)
   if (action==='preview' || action==='join') {
-    if (!/^[A-HJ-NP-Z2-9]{8}$/.test(auth)) return error(410,'Invalid or expired code')
+    if (!/^(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{8})$/.test(auth)) return error(410,'Invalid or expired code')
     const minute=Math.floor(now/60000)
     const ip=await digest(request.headers.get('CF-Connecting-IP') || 'local')
     const attempts=await q('INSERT INTO pair_attempts VALUES(?,?,1) ON CONFLICT(ip) DO UPDATE SET hits=CASE WHEN pair_attempts.minute=excluded.minute THEN hits+1 ELSE 1 END,minute=excluded.minute RETURNING hits',ip,minute).first()
@@ -360,7 +360,9 @@ async function pairing(request,env) {
   const count=await q('SELECT count(*) AS n FROM links WHERE owner=?',id).first()
   if (count.n>=8) return error(409,'Device limit')
   const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>alphabet[v%32]).join('')
+  // Legacy 1.5.1 clients omit digits and can only enter eight characters.
+  const digits=body.digits===6 ? 6 : 8
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(digits)),v=>alphabet[v%32]).join('')
   const profile={client:{project,sender,appId,apiKey},name:String(body.name||'FCM').slice(0,40),icon:String(body.icon||'☁').slice(0,64)}
   await q('DELETE FROM invites WHERE expires<=?',now).run()
   await q('DELETE FROM pair_attempts WHERE minute<?',Math.floor(now/60000)-1).run()

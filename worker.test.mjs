@@ -284,9 +284,9 @@ test('one time sharing mirrors webhook to distinct FCM tokens and supports owner
   const own=(action,fields={})=>call('share',device.key,{action,id:device.id,...fields})
   const guest={id:crypto.randomUUID(),key:crypto.randomUUID(),token:'token2',label:'Second'}
   assert.equal((await call('share',guest.key,{action:'invite',id:device.id,client})).status,401)
-  const first=await (await own('invite',{client})).json()
-  const {code}=await (await own('invite',{client})).json()
-  assert.match(code,/^[A-HJ-NP-Z2-9]{8}$/)
+  const first=await (await own('invite',{client,digits:6})).json()
+  const {code}=await (await own('invite',{client,digits:6})).json()
+  assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/)
   assert.equal((await call('share',first.code,{action:'preview'})).status,410)
   assert.deepEqual((await (await call('share',code,{action:'preview'})).json()).client,client)
   assert.equal((await call('share',code,{action:'join',...guest,token:device.token})).status,409)
@@ -304,7 +304,7 @@ test('one time sharing mirrors webhook to distinct FCM tokens and supports owner
   sent.length=0
   await send()
   assert.deepEqual(sent.map(m=>m.token),['token1'])
-  const last=await (await own('invite',{client})).json()
+  const last=await (await own('invite',{client,digits:6})).json()
   await own('cancel')
   assert.equal((await call('share',last.code,{action:'preview'})).status,410)
 })
@@ -328,7 +328,7 @@ test('expired invites and primary removal stop sharing',async()=>{
 
 test('pairing attempts are limited independently from webhooks',async()=>{
   const {call,env,device}=fixture()
-  for(let i=0;i<12;i++) assert.equal((await call('share','ABCD2345',{action:'preview'})).status,410)
-  assert.equal((await call('share','ABCD2345',{action:'preview'})).status,429)
+  for(let i=0;i<12;i++) assert.equal((await call('share','ABC234',{action:'preview'})).status,410)
+  assert.equal((await call('share','ABC234',{action:'preview'})).status,429)
   assert.equal((await call('register',env.REGISTER_TOKEN,device)).status,204)
 })

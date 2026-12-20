@@ -5,8 +5,8 @@ workers_dev = true
 
 [[d1_databases]]
 binding = "DB"
-database_name = ""
-database_id = ""
+database_name = "notify-push"
+database_id = "29e7e2cd-57a6-401c-aa43-4255c8cb6db0"
 
 [triggers]
 crons = ["*/5 * * * *"]

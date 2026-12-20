@@ -134,7 +134,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
                         request("/file",part=slice,filename=name,mime=mime,allowSave=save){_,_->Unit}
                         break
                     } catch(e:IOException) {
-                        if(attempt>=3 || e is RoomError && e.status !in listOf(408,503))throw e
+                        if(attempt>=3 || e is RoomError && e.status !in listOf(408,500,503))throw e
                         Thread.sleep(400L shl attempt++)
                     }
                 }
@@ -145,24 +145,43 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
             throw e
         }
     }
+    private fun <T> retryRead(block:()->T):T {
+        var attempts=0
+        while(true) {
+            try {return block()}
+            catch(e:IOException){
+                if(attempts>=3 || e is RoomError && e.status !in listOf(408,503))throw e
+                Thread.sleep(300L shl attempts++)
+            }
+        }
+    }
     fun thumbnail(key:String):ByteArray{
         require(key.matches(Regex("[0-9a-f-]{36}")))
-        return request("/thumb/$key"){input,n->
+        return retryRead {request("/thumb/$key"){input,n->
             require(n in 1..1048576)
             ByteArray(n.toInt()).also {DataInputStream(input).readFully(it)}
-        }
+        }}
     }
     fun download(key:String,destination:OutputStream,preview:Boolean=false) {
         require(key.matches(Regex("[0-9a-f-]{36}")))
-        request(if(preview) "/preview/$key" else "/file/$key") {input,size->
-            require(size in 1..FILE_LIMIT.toLong())
-            var remaining=size.toInt()
-            val buf=ByteArray(65536)
-            while(remaining>0) {
-                val n=input.read(buf,0,minOf(buf.size,remaining))
-                if(n<=0) throw EOFException()
-                destination.write(buf,0,n)
-                remaining-=n
+        var written=0
+        val buf=ByteArray(65536)
+        retryRead {
+            request(if(preview) "/preview/$key" else "/file/$key") {input,size->
+                require(size in 1..FILE_LIMIT.toLong() && size>=written)
+                // On reconnect, skip the prefix already committed to a non-seekable destination.
+                var offset=0
+                while(offset<size) {
+                    val n=input.read(buf,0,minOf(buf.size,size.toInt()-offset))
+                    if(n<=0) throw EOFException()
+                    val skip=(written-offset).coerceIn(0,n)
+                    if(skip<n){
+                        try { destination.write(buf,skip,n-skip) }
+                        catch(e:IOException){throw RoomError(if(writeStatus(e)==507)509 else 510)}
+                        written+=n-skip
+                    }
+                    offset+=n
+                }
             }
         }
     }

@@ -128,7 +128,7 @@ internal object LanSession {
     @Synchronized fun host(c:Context,ip:String,name:String,port:Int) {
         check(ServerState.running.value && room==null && client.value==null && localAddress(ip))
         if(port==SettingsRepository.get(c).settings.value.port) throw java.net.BindException()
-        val folder=File(c.cacheDir,"chat-${UUID.randomUUID()}")
+        val folder=File(c.noBackupFilesDir,"chat-${UUID.randomUUID()}")
         val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port)
         next.thumbnail=::chatThumbnail
         next.resource={path->c.assets.open(path).use {it.readBytes()}}

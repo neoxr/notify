@@ -74,7 +74,15 @@ dialog button{margin-top:20px}
 @media(max-width:600px){#room{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}main{padding:20px}header{padding:12px;gap:8px}footer{padding-inline:12px}#log{padding:12px}article{max-width:88%}}
 .person label{margin:5px 0;font-weight:400}
 .person input,#allow{width:auto;accent-color:var(--action)}
-#actions>button{display:block;width:100%;text-align:left;margin:0}
+#settings,#actions{padding:22px;max-height:88dvh}
+#actions>button{display:flex;gap:14px;align-items:center;width:100%;text-align:left;margin:0;padding:14px 8px}
+#actions>button:last-child{justify-content:center;background:var(--bg);margin-top:12px}
+#actions>p{margin:4px 0 10px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#actions>strong{display:block;overflow-wrap:anywhere}
+#actions .danger{color:#b32d3e}
+.dark #actions .danger{color:#ff939d}
+#actions hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+#actions svg{flex:none}
 #people{overflow-wrap:anywhere;margin-bottom:16px}
 #people button{margin:0;padding:8px 12px}
 .person,.doc,.statline,.tabs,.tileRow,#uploadPanel label{display:flex;align-items:center;gap:10px}
@@ -93,10 +101,10 @@ dialog button{margin-top:20px}
 #files{margin:16px 0;max-height:36dvh;overflow:auto}
 #files .doc{background:var(--bg);margin-bottom:6px}
 #uploadPanel label{justify-content:space-between;font-size:15px}
-#allow,.person input{appearance:none;cursor:pointer;width:38px;height:23px;padding:3px;background:var(--line);vertical-align:middle}
+#allow,.person input{appearance:none;flex:none;cursor:pointer;width:42px;height:26px;padding:3px;border:1px solid color-mix(in srgb,var(--ink) 36%,transparent);background:color-mix(in srgb,var(--ink) 16%,var(--paper));vertical-align:middle}
 #allow:checked,.person input:checked{background:var(--action)}
-#allow:before,.person input:before{content:'';display:block;width:17px;height:17px;background:var(--ink);border-radius:50%;transition:transform .2s}
-#allow:checked:before,.person input:checked:before{transform:translateX(15px);background:var(--on)}
+#allow:before,.person input:before{content:'';display:block;width:18px;height:18px;background:var(--ink);border-radius:50%;transition:transform .2s}
+#allow:checked:before,.person input:checked:before{transform:translateX(16px);background:var(--on)}
 article .attachment{position:relative;padding:4px;width:min(308px,73vw);border-radius:15px 15px 15px 4px;white-space:normal}
 .mine .attachment{border-radius:15px 15px 4px 15px}
 .doc{padding:12px;background:#80808022;border-radius:12px;overflow-wrap:anywhere;font-size:14px}
@@ -175,9 +183,7 @@ function autoSave(row){
   const session=user
   downloadQueue=downloadQueue.then(async()=>{
     if(user!==session||!automatic.has(row.sender)||!nodes.has(row.id))return
-    const res=await fetch('/file/'+row.id,{headers:headers(),signal:stream.signal})
-    if(!res.ok)throw Error()
-    const url=URL.createObjectURL(await res.blob())
+    const url=URL.createObjectURL(await fetchAttachment('/file/'+row.id,stream.signal))
     if(session===user&&automatic.has(row.sender)){
       const link=document.createElement('a')
       link.download=row.file
@@ -272,7 +278,7 @@ function acknowledge(){
   }
 }
 function count(){
-  $('count').textContent=members.length+tr(' peserta',' in room')+' · '+limit+' MiB'+(latency?' · '+latency+' ms':'')
+  $('count').textContent=members.length+tr(' peserta',' in room')+' · '+limit+' MiB'+(latency?' · '+latency+' ms':'')
 }
 async function ping(){
   if(!user||document.hidden)return
@@ -288,17 +294,30 @@ function beginReply(row){
   $('editbar').querySelector('span').textContent='↪ '+row.name+' · '+(row.text||row.file).slice(0,60)
   field.focus()
 }
+$('actions').onclose=()=>{if(!$('actions').open)$('actions').replaceChildren()}
 function menu(row){
   const dialog=$('actions')
   if(dialog.open)return
+  dialog.dataset.message=row.id
   dialog.replaceChildren()
-  add(dialog,'strong',row.name)
-  function option(label,fn,target=dialog){
-    button(target,label,()=>{dialog.close();fn()})
+  add(dialog,'strong',row.name).style.color=nameColor(row)
+  add(dialog,'p',row.text||row.file)
+  add(dialog,'hr','')
+  const icons={"reply":"M10 5L3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z","hide":"M3 3l18 18 M10 5c5-1 9 3 12 7l-3 4 M6 6l-4 6q8 11 16 5 M10 10a3 3 0 0 0 4 4","trash":"M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7","clear":"M3 5h18 M3 11h10 M3 17h8 M15 14l6 6 M21 14l-6 6","edit":"M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"}
+  function option(icon,label,fn){
+    const item=button(dialog,label,()=>{dialog.close();fn()})
+    if(!icon)return
+    if(['clear','trash'].includes(icon))item.classList.add('danger')
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 24 24')
+    svg.setAttribute('width','20')
+    svg.setAttribute('height','20')
+    svg.innerHTML='<path d="'+icons[icon]+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'
+    item.prepend(svg)
   }
   if(writable){
-    option(tr('Balas','Reply'),()=>beginReply(row))
-    if(row.sender===user.id&&row.text)option(local('Edit'),()=>{
+    option('reply',tr('Balas','Reply'),()=>beginReply(row))
+    if(row.sender===user.id&&row.text)option('edit',local('Edit'),()=>{
       if(!editing)draft=field.value
       quote=''
       editing=row.id
@@ -309,10 +328,11 @@ function menu(row){
       field.focus()
     })
   }
-  option(tr('Hapus untuk saya','Delete for me'),()=>action('hide',row.id))
-  if(me()?.admin||row.sender===user.id)option(tr('Hapus untuk semua','Delete for everyone'),()=>action('delete',row.id))
-  option(tr('Bersihkan chat','Clear chat'),()=>$('clear').click())
-  option(tr('Batal','Cancel'),()=>{})
+  if(writable)add(dialog,'hr','')
+  option('hide',tr('Hapus untuk saya','Delete for me'),()=>action('hide',row.id))
+  if(me()?.admin||row.sender===user.id)option('trash',tr('Hapus untuk semua','Delete for everyone'),()=>action('delete',row.id))
+  option('clear',tr('Bersihkan chat','Clear chat'),()=>$('clear').click())
+  option('',tr('Batal','Cancel'),()=>{})
   dialog.showModal()
 }
 function gestures(el,id){
@@ -745,6 +765,38 @@ async function post(path,data){
   if(!res.ok)throw Error(({401:tr('Kode salah atau kedaluwarsa','Invalid or expired code'),422:tr('Nama sudah dipakai','Name already taken'),403:tr('Akses ditolak','Access denied'),409:tr('Ruang penuh','Room full'),429:tr('Coba lagi dalam satu menit','Try again in a minute')})[res.status]||tr('Gagal mengirim. Periksa koneksi.','Could not send. Check your connection.'))
   return res.json()
 }
+async function fetchAttachment(path,signal){
+  for(let attempt=0;;attempt++){
+    const controller=new AbortController()
+    const abort=()=>controller.abort()
+    if(signal.aborted)throw new DOMException('','AbortError')
+    signal.addEventListener('abort',abort)
+    let timeout=setTimeout(abort,45000)
+    try{
+      const response=await fetch(path,{headers:headers(),signal:controller.signal})
+      if(!response.ok){
+        if(![408,503].includes(response.status))throw Error(String(response.status))
+        throw new TypeError('busy')
+      }
+      const reader=response.body.getReader()
+      const parts=[]
+      while(true){
+        const {value,done}=await reader.read()
+        if(done)break
+        clearTimeout(timeout)
+        timeout=setTimeout(abort,45000)
+        parts.push(value)
+      }
+      return new Blob(parts,{type:response.headers.get('content-type')||'application/octet-stream'})
+    }catch(error){
+      if(signal.aborted||attempt>=3||!(error instanceof TypeError||controller.signal.aborted))throw error
+    }finally{
+      clearTimeout(timeout)
+      signal.removeEventListener('abort',abort)
+    }
+    await new Promise(resolve=>setTimeout(resolve,350*2**attempt))
+  }
+}
 async function upload(file,signal,allow){
   const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
   const progress=$('transfer').querySelector('progress')
@@ -776,13 +828,13 @@ async function upload(file,signal,allow){
         if(res?.status===413)throw Error(tr('File terlalu besar','File too large'))
         if(res?.status===412)throw Error(tr('Kuota ruang 200 MiB tercapai. Hapus file lama.','Room quota reached (200 MiB). Remove older files.'))
         if(res?.status===507)throw Error(tr('Penyimpanan perangkat admin penuh','Host device storage full'))
-        if(res?.status===500)throw Error(tr('Perangkat admin gagal menyimpan file','Host could not write the file'))
+        if(attempt===2&&res?.status===500)throw Error(tr('Perangkat admin gagal menyimpan file','Host could not write the file'))
         if(res?.status===403)throw Error(tr('Hanya baca','Read only'))
         if(res?.status===409)throw Error(tr('Unggahan kedaluwarsa. Kirim ulang.','Upload expired. Send again.'))
         if(attempt===2&&res?.status===503)throw Error(tr('Ruang sibuk. Coba lagi.','Room busy. Try again.'))
         if(attempt===2&&res?.status===408)throw Error(tr('Waktu unggah habis','Upload timed out'))
         if(res?.status===401)throw Error(tr('Gabung ulang ke ruang','Rejoin the room'))
-        if((res&&![408,503].includes(res.status))||attempt===2)throw Error(tr('Unggahan gagal. Pilih ulang file.','Upload failed. Select the file again.'))
+        if((res&&![408,500,503].includes(res.status))||attempt===2)throw Error(tr('Unggahan gagal. Pilih ulang file.','Upload failed. Select the file again.'))
         label.textContent=tr('Mencoba lagi…','Retrying…')
         await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
       }
@@ -846,9 +898,7 @@ function attachment(el,row){
     meta.prepend(size)
     el.loadThumb=async()=>{
       if(!el.isConnected||el.blob)return
-      const res=await fetch('/thumb/'+row.id,{headers:headers(),signal:stream.signal})
-      if(!res.ok)return
-      const blob=await res.blob()
+      const blob=await fetchAttachment('/thumb/'+row.id,stream.signal)
       if(!el.isConnected||el.blob)return
       const img=add(box,'img','')
       img.alt=row.file
@@ -862,14 +912,12 @@ function attachment(el,row){
     open.disabled=true
     open.classList.add('spin')
     try{
-      const res=await fetch((allowed?'/file/':'/preview/')+row.id,{headers:headers(),signal:stream.signal})
-      if(!res.ok)throw Error()
+      const blob=await fetchAttachment((allowed?'/file/':'/preview/')+row.id,stream.signal)
       if(!allowed&&!media){
-        add(el,'div',await res.text(),'snippet')
+        add(el,'div',await blob.text(),'snippet')
         open.remove()
         return
       }
-      const blob=await res.blob()
       if(!el.isConnected)return
       const url=el.blob=URL.createObjectURL(blob)
       const save=()=>{
@@ -927,6 +975,8 @@ function display(data){
   if(data.typing)for(let i=0;i<3;i++)add($('typing'),'i','')
   if(!data.messages)return
   const log=$('log'), ids=new Set(data.messages.map(r=>r.id))
+  const actions=$('actions')
+  if(actions.open && !ids.has(actions.dataset.message))actions.close()
   let bottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
   for(const [id,node] of nodes)if(!ids.has(id)){remove(node);nodes.delete(id)}
   if((quote&&!ids.has(quote))||(editing&&!ids.has(editing)))cancelEdit()

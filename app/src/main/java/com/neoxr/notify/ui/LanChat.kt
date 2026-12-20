@@ -283,26 +283,55 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         val files=upload
         val save=allow
         upload=emptyList()
-        execute {sendingFiles=true;try {files.forEach {transfer(c,client,it,save)}} finally {sendingFiles=false}}
+        execute {
+            sendingFiles=true
+            try {
+                var failure:Exception?=null
+                for(uri in files){
+                    try {transfer(c,client,uri,save)}
+                    catch(e:CancellationException){throw e}
+                    catch(e:Exception){
+                        if(failure==null)failure=e
+                        if(e is RoomError && e.status in listOf(401,403,507))break
+                    }
+                }
+                failure?.let {throw it}
+            } finally {sendingFiles=false}
+        }
     }
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
     byId[selected]?.let {row->
         val mine=row.getString("sender")==client.id
         val id=selected
-        AlertDialog(onDismissRequest={selected=""},title={Text(row.getString("name"))},
+        @Composable
+        fun actionItem(icon:Int,label:String,danger:Boolean=false,enabled:Boolean=true,click:()->Unit){
+            val tint=if(danger)colors.error else colors.onSurface
+            DropdownMenuItem(text={Text(label)},leadingIcon={Glyph(icon,20)},
+                colors=MenuDefaults.itemColors(textColor=tint,leadingIconColor=tint),
+                contentPadding=PaddingValues(horizontal=8.dp),enabled=enabled,
+                onClick={selected="";click()})
+        }
+        AlertDialog(onDismissRequest={selected=""},containerColor=colors.surface,
+            title={Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Text(row.getString("name"),style=MaterialTheme.typography.titleMedium,color=memberColor(row),maxLines=1)
+                Text(row.optString("text",row.optString("file")),style=MaterialTheme.typography.bodySmall,
+                    color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }},
             text={Column(Modifier.verticalScroll(rememberScrollState())){
-                if(writable) {
-                    TextButton({quote=id;selected=""},enabled=editing.isEmpty()){Text(t.tr("Reply","Balas"))}
-                    if(mine && row.has("text")) TextButton({
+                HorizontalDivider()
+                if(writable){
+                    actionItem(R.drawable.chat_reply,t.tr("Reply","Balas"),enabled=editing.isEmpty()){quote=id}
+                    if(mine && row.has("text"))actionItem(R.drawable.chat_pencil,t.tr("Edit","Edit")){
                         if(editing.isEmpty())draft=text
-                        quote="";editing=id;text=row.getString("text");selected=""
-                    }){Glyph(R.drawable.chat_pencil,16); Text(" "+t.tr("Edit","Edit"))}
+                        quote="";editing=id;text=row.getString("text")
+                    }
+                    HorizontalDivider()
                 }
-                TextButton({selected="";execute {client.action("hide",id)}}){Text(t.tr("Delete for me","Hapus untuk saya"))}
-                if(mine || admin) TextButton({selected="";execute {client.action("delete",id)}}){
-                    Text(t.tr("Delete for everyone","Hapus untuk semua"),color=colors.error)
+                actionItem(R.drawable.chat_hide,t.tr("Delete for me","Hapus untuk saya")){execute {client.action("hide",id)}}
+                if(mine || admin)actionItem(R.drawable.chat_trash,t.tr("Delete for everyone","Hapus untuk semua"),true){
+                    execute {client.action("delete",id)}
                 }
-                TextButton({selected="";everyone=false;clear=true}){Text(t.tr("Clear chat","Bersihkan chat"))}
+                actionItem(R.drawable.chat_clear,t.tr("Clear chat","Bersihkan chat"),true){everyone=false;clear=true}
             }},confirmButton={TextButton({selected=""}){Text(t.cancelColor)}})
     }
     LifecycleResumeEffect(client) {
@@ -321,13 +350,13 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
             DropdownMenu(menu,{menu=false},modifier=Modifier.widthIn(min=230.dp)) {
-                DropdownMenuItem(leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
-                DropdownMenuItem(leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
-                if(host)DropdownMenuItem(leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
-                if(admin)DropdownMenuItem(leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
+                if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
+                if(admin)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
                 HorizontalDivider()
-                DropdownMenuItem(text={Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)},enabled=!busy && connected,onClick={menu=false;everyone=false;clear=true})
-                DropdownMenuItem(text={Text(if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"),color=colors.error)},onClick={menu=false;end=true})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_clear,19,colors.error)},text={Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)},enabled=!busy && connected,onClick={menu=false;everyone=false;clear=true})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_exit,19,colors.error)},text={Text(if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"),color=colors.error)},onClick={menu=false;end=true})
             }
         }
     }

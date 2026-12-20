@@ -16,6 +16,18 @@ import androidx.compose.ui.unit.dp
 import com.neoxr.notify.server.*
 import org.json.JSONObject
 
+@Composable private fun chatSwitchColors():SwitchColors {
+    val colors=MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        uncheckedThumbColor=colors.onSurface,
+        uncheckedTrackColor=colors.onSurface.copy(alpha=.16f),
+        uncheckedBorderColor=colors.onSurface.copy(alpha=.36f),
+        checkedThumbColor=colors.onTertiary,
+        checkedTrackColor=colors.tertiary,
+        checkedBorderColor=colors.onSurface.copy(alpha=.24f)
+    )
+}
+
 @Composable internal fun memberColor(person:JSONObject):Color {
     val dark=MaterialTheme.colorScheme.surface.luminance()<.4f
     val colors=if(dark) listOf(0xff94cfff,0xffffb39a,0xffe5aaff,0xff81e9bc,0xffff96bc,0xffffda75,0xffb7b3ff)
@@ -65,11 +77,11 @@ import org.json.JSONObject
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
                                 IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(com.neoxr.notify.R.drawable.chat_options),name)}
                                 DropdownMenu(menu,{menu=false}){
-                                    if(!elevated)DropdownMenuItem(text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
+                                    if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
                                         onClick={menu=false;run {client.action("mute",id,!silenced)}})
-                                    if(host)DropdownMenuItem(text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
+                                    if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
                                         onClick={menu=false;run {client.action("promote",id,!elevated)}})
-                                    DropdownMenuItem(text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
+                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
                                 }
                             }
                         }
@@ -78,7 +90,7 @@ import org.json.JSONObject
                             Switch(id in automatic,{enable->
                                 if(enable && tree(c)==null){pending=id;picker.launch(null)}
                                 else LanSession.autoSave(id,enable)
-                            })
+                            },colors=chatSwitchColors())
                         }
                         if(denied && pending==id)Text(t.tr("Folder access denied","Akses folder ditolak"),color=MaterialTheme.colorScheme.error)
                     }
@@ -160,7 +172,7 @@ import org.json.JSONObject
             Text(t.tr("File size limit","Batas ukuran file")+" · $limit MiB",color=if(tooBig)colors.error else colors.onSurfaceVariant)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text(t.tr("Allow downloads","Izinkan unduhan"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
-                Switch(allow,update)
+                Switch(allow,update,colors=chatSwitchColors())
             }
             if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button(send,enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},

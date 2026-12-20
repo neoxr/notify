@@ -65,7 +65,24 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
     private val streams=Semaphore(8)
-    private val transfers=Semaphore(3)
+    private val downloads=Semaphore(3,true)
+    private val uploads=Semaphore(2,true)
+    private val thumbnails=Semaphore(2,true)
+
+    // Called under monitor. Rebuild only this active room and retire missing attachments.
+    private fun ensureFolder():Boolean {
+        if(stopped)return false
+        if(folder.isDirectory)return true
+        if(!folder.mkdirs() && !folder.isDirectory)return false
+        partials.clear()
+        previews.clear()
+        if(history.removeAll {it.has("size")}){
+            total=0
+            contentVersion++
+            changed()
+        }
+        return true
+    }
     private val typing=mutableMapOf<String,Long>()
     private val lastSeen=mutableMapOf<String,Long>()
     private var revision=0L
@@ -399,7 +416,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             record(row.put("text",text))
             return reply(200)
         }
-        if(!transfers.tryAcquire()) return reply(503)
+        val transfers=when {
+            method=="POST" -> uploads
+            path.startsWith("/thumb/") -> thumbnails
+            else -> downloads
+        }
+        if(!transfers.tryAcquire(1200,java.util.concurrent.TimeUnit.MILLISECONDS))return reply(503)
         try {
             if(path=="/file" && method=="POST") {
                 if(length>limit*1048576)return reply(413)
@@ -420,6 +442,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 }
                 synchronized(monitor) {
                     if(stopped)return reply(503)
+                    if(!ensureFolder())return reply(500)
                     if(!fits(length)) return reply(412)
                     total+=length
                 }
@@ -498,6 +521,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         synchronized(monitor) {
             if(stopped || token !in sessions) return 401
             if(!canPost(sender)) return 403
+            if(!ensureFolder())return 500
             if(history.any {it.optString("upload")==key && it.getString("sender")==sender}) return 200
             val now=clock()
             if(partials[token]?.key!=key){
@@ -514,10 +538,17 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(written>=offset+bytes.size) return 200
             if(written!=offset.toLong()) return 409
             try {
-                FileOutputStream(part.file,true).use {it.write(bytes)}
+                RandomAccessFile(part.file,"rw").use {out->
+                    out.seek(written)
+                    out.write(bytes)
+                }
             } catch(e:IOException){
-                discard(token)
-                return writeStatus(e)
+                val status=writeStatus(e)
+                // Never acknowledge a partial slice. A retry must start at the same offset.
+                if(status==507 || runCatching {
+                    RandomAccessFile(part.file,"rw").use {it.setLength(written)}
+                }.isFailure) discard(token)
+                return status
             }
             if(part.file.length()==size.toLong()){
                 partials.remove(token)

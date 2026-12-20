@@ -209,12 +209,73 @@ class LanRoomTest {
             room.start("Host")
             val guest=RoomClient(room.url).join(room.code,"Sam")
             assertTrue(dir.delete())
+            assertTrue(dir.createNewFile())
             denied(500){guest.upload(byteArrayOf(1).inputStream(),1,"test.bin","application/octet-stream",true)}
-            assertTrue(dir.mkdir())
+            assertTrue(dir.delete())
             room.quotaBytes=1
             guest.upload(byteArrayOf(1).inputStream(),1,"test.bin","application/octet-stream",true)
             denied(412){guest.upload(byteArrayOf(2).inputStream(),1,"other.bin","application/octet-stream",true)}
             assertEquals(1,dir.listFiles()!!.size)
+        }
+    }
+
+    @Test fun transferWhilePreviewsBusyAndRecoverMissingRoomFolder(){
+        val dir=Files.createTempDirectory("busy").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val guest=RoomClient(room.url).join(room.code,"Sam")
+            val payload=ByteArray(CHUNK_SIZE+75){it.toByte()}
+            fun upload(client:RoomClient)=client.upload(payload.inputStream(),payload.size,"pic.png","image/png",true)
+            upload(host)
+            val key=dir.listFiles()!!.single().name
+            val inUse=CountDownLatch(2)
+            val release=CountDownLatch(1)
+            room.thumbnail={_,_->inUse.countDown();release.await(10,TimeUnit.SECONDS);byteArrayOf(1)}
+            val pool=Executors.newFixedThreadPool(6)
+            try {
+                val previews=List(2){pool.submit<ByteArray>{guest.thumbnail(key)}}
+                assertTrue(inUse.await(4,TimeUnit.SECONDS))
+                val writes=listOf(host,guest).map {c->pool.submit {repeat(3){upload(c)}}}
+                val reads=List(2){pool.submit<ByteArray>{
+                    ByteArrayOutputStream().also {guest.download(key,it)}.toByteArray()
+                }}
+                reads.forEach {assertArrayEquals(payload,it.get(8,TimeUnit.SECONDS))}
+                writes.forEach {it.get(8,TimeUnit.SECONDS)}
+                release.countDown()
+                previews.forEach {assertArrayEquals(byteArrayOf(1),it.get())}
+                assertEquals(7,dir.listFiles()!!.size)
+                dir.listFiles()!!.forEach {assertArrayEquals(payload,it.readBytes())}
+                assertTrue(dir.deleteRecursively())
+                room.quotaBytes=payload.size.toLong()
+                upload(guest)
+                val recovered=dir.listFiles()!!.single()
+                val dest=ByteArrayOutputStream()
+                host.download(recovered.name,dest)
+                assertArrayEquals(payload,dest.toByteArray())
+                denied(404){guest.download(key,ByteArrayOutputStream())}
+            }finally{release.countDown();pool.shutdownNow()}
+        }
+    }
+
+    @Test fun interruptedDownloadDoesNotDuplicateBytes(){
+        val bytes=ByteArray(230000){(it%251).toByte()}
+        java.net.ServerSocket(0,3,java.net.InetAddress.getByName("127.0.0.1")).use {server->
+            val worker=thread(isDaemon=true){
+                repeat(2){attempt->
+                    server.accept().use {socket->
+                        val input=socket.getInputStream().bufferedReader()
+                        while(!input.readLine().isNullOrBlank())Unit
+                        val output=socket.getOutputStream()
+                        output.write("HTTP/1.1 200 OK\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                        output.write(bytes,0,if(attempt==0)83119 else bytes.size)
+                    }
+                }
+            }
+            val dest=ByteArrayOutputStream()
+            RoomClient("http://127.0.0.1:${server.localPort}").download(java.util.UUID.randomUUID().toString(),dest)
+            worker.join(5000)
+            assertArrayEquals(bytes,dest.toByteArray())
         }
     }
 }

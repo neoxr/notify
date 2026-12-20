@@ -1,6 +1,9 @@
 package com.neoxr.notify.ui
 
 import android.content.Context
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.neoxr.notify.data.SettingsRepository
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -85,7 +88,8 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
             try {withContext(Dispatchers.IO){task()}}
             catch(e:CancellationException){throw e}
             catch(e:Exception) {
-                status=when((e as? RoomError)?.status) {
+                status=if(e is java.net.BindException) t.tr("Port already in use. Choose another port or leave it blank.","Port sudah dipakai. Pilih port lain atau kosongkan.")
+                    else when((e as? RoomError)?.status) {
                     401 -> t.tr("Invalid or expired code.","Kode salah atau kedaluwarsa.")
                     413 -> t.tr("File exceeds the room limit.","Ukuran file melebihi batas ruang.")
                     403 -> t.tr("Access denied","Akses ditolak")
@@ -108,6 +112,11 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
             var name by remember {mutableStateOf(android.os.Build.MODEL.take(32))}
             var address by remember {mutableStateOf("")}
             var port by remember {mutableStateOf("")}
+            val prefs=remember {c.getSharedPreferences("chatAppearance",Context.MODE_PRIVATE)}
+            var custom by remember {mutableStateOf(prefs.getString("port","").orEmpty())}
+            val settings by SettingsRepository.get(c).settings.collectAsStateWithLifecycle()
+            val chosen=parseRoomPort(custom,true)
+            val taken=chosen==settings.port
             var rooms by remember {mutableStateOf(listOf<String>())}
             DisposableEffect(Unit){
                 val stop=discover(c){rooms=it}
@@ -143,7 +152,11 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
                     if(!running) Button({navigate(Channel.Network)},Modifier.fillMaxWidth()) {Text(t.tr("Open Network","Buka Jaringan"))}
                     else {
                         if(ips.size>1) Chips(ips,ip){ip=it}
-                        Button({run {LanSession.host(c,ip,name.trim())}},Modifier.fillMaxWidth(),enabled=!busy && ip.isNotEmpty() && name.isNotBlank()){
+                        PortField(custom,true,taken){custom=it;status=""}
+                        Button({val raw=custom;run {
+                            LanSession.host(c,ip,name.trim(),requireNotNull(chosen))
+                            prefs.edit().putString("port",raw).apply()
+                        }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && ip.isNotEmpty() && name.isNotBlank()){
                             Text(t.tr("Start room","Mulai ruang"))
                         }
                     }
@@ -152,14 +165,14 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
                     Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
                         "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan port dan kode."),style=MaterialTheme.typography.bodySmall)
                     ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),t.tr("From the host phone","Dari HP pembuat ruang")) {scan=true}
-                    Field("Port",port){port=it.filter(Char::isDigit).take(5);address=""}
+                    PortField(port,false,false){port=it;address="";status=""}
                     val matches=rooms.filter {it.endsWith(":$port")}
                     val origin=address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
                     if(origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
                     else Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
                     Button({run {LanSession.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
-                        Modifier.fillMaxWidth(),enabled=!busy && origin!=null && name.isNotBlank() && validCode(code)) {
+                        Modifier.fillMaxWidth(),enabled=!busy && parseRoomPort(port)!=null && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
                     }
                 }
@@ -478,4 +491,19 @@ internal fun loadPhoto(c:Context,client:RoomClient,key:String):android.graphics.
         options.inJustDecodeBounds=false
         return requireNotNull(android.graphics.BitmapFactory.decodeFile(file.path,options))
     } finally {file.delete()}
+}
+
+@Composable
+private fun PortField(value:String,host:Boolean,taken:Boolean,change:(String)->Unit){
+    val t=LocalStrings.current
+    val invalid=value.isNotEmpty() && parseRoomPort(value)==null
+    OutlinedTextField(value,{change(it.take(6))},
+        Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+        label={Text(if(host)t.tr("Room port (optional)","Port ruang (opsional)") else "Port")},
+        isError=invalid || taken,colors=notifyFieldColors(),shape=MaterialTheme.shapes.medium,
+        supportingText={Text(when {
+            taken -> t.tr("Network already uses this port.","Port ini sudah dipakai Jaringan.")
+            host && value.isEmpty() -> t.tr("Automatic · 4–5 digits for a custom port","Otomatis · 4–5 digit untuk port khusus")
+            else -> t.tr("4–5 digits · 1024–65535","4–5 digit · 1024–65535")
+        })})
 }

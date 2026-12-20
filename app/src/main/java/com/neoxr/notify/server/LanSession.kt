@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.ui.graphics.toArgb
 import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.ui.*
-import com.neoxr.notify.R
 import android.app.NotificationManager
 import android.content.Intent
 import kotlinx.coroutines.*
@@ -120,14 +119,15 @@ internal object LanSession {
     val invitation=MutableStateFlow("")
     @Volatile private var room:LanRoom?=null
 
-    @Synchronized fun host(c:Context,ip:String,name:String) {
+    @Synchronized fun host(c:Context,ip:String,name:String,port:Int) {
         check(ServerState.running.value && room==null && client.value==null && localAddress(ip))
+        if(port==SettingsRepository.get(c).settings.value.port) throw java.net.BindException()
         val folder=File(c.cacheDir,"chat-${UUID.randomUUID()}")
-        val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()})
+        val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port)
         next.font={path->
             when(path){
                 "/OFL.txt" -> c.assets.open("plusjakartasans-OFL.txt")
-                else -> c.resources.openRawResource(if(path=="/regular.ttf") R.raw.chat_regular else R.raw.chat_bold)
+                else -> c.assets.open(if(path=="/regular.ttf") "jakarta_regular.ttf" else "jakarta_bold.ttf")
             }.use {it.readBytes()}
         }
         next.style={

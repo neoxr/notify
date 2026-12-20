@@ -1,5 +1,0 @@
-<resources>
-    <!-- Serve the same packaged font bytes to LAN browsers without bundling another copy. -->
-    <item type="raw" name="chat_regular">@font/jakarta_regular</item>
-    <item type="raw" name="chat_bold">@font/jakarta_bold</item>
-</resources>

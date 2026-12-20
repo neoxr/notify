@@ -18,8 +18,15 @@ internal fun localAddress(ip:String):Boolean {
     return n.size==4 && (n[0]==10 || n[0]==192 && n[1]==168 || n[0]==172 && n[1] in 16..31)
 }
 
-internal class LanRoom(val ip:String,private val folder:File,private val page:ByteArray):Closeable {
-    private val server=WebhookServer(0,"/",""){WebhookResult(404,"")}.apply {room=this@LanRoom}
+internal fun parseRoomPort(raw:String,automatic:Boolean=false):Int? {
+    if(automatic && raw.isEmpty()) return 0
+    if(raw.length !in 4..5 || raw.first()=='0' || raw.any {it !in '0'..'9'})return null
+    return raw.toInt().takeIf {it in 1024..65535}
+}
+
+internal class LanRoom @JvmOverloads constructor(val ip:String,private val folder:File,private val page:ByteArray,port:Int=0):Closeable {
+    init {require(port==0 || port in 1024..65535)}
+    private val server=WebhookServer(port,"/",""){WebhookResult(404,"")}.apply {room=this@LanRoom}
     private val random=SecureRandom()
     private val sessions=mutableMapOf<String,Pair<String,String>>()
     private val attempts=mutableMapOf<String,Pair<Long,Int>>()

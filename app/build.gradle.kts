@@ -9,6 +9,8 @@ if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-s
 android {
     namespace = "com.neoxr.notify"
     compileSdk = 35
+    // Serve Jakarta to local browsers using the same files as the Compose theme.
+    sourceSets.getByName("main").assets.srcDir("src/main/res/font")
 
     defaultConfig {
         applicationId = "com.neoxr.notify"

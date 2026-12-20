@@ -17,7 +17,7 @@ Up to eight additional phones can receive direct webhook messages. Device histor
 
 Use Notify 1.6.1 on all phones. Connect to the same **trusted** Wi-Fi or hotspot. LAN chat uses local HTTP and **does not provide end-to-end encryption**. Anyone in the room can see the current history. Avoid sensitive content.
 
-1. Enable **Home → Network** on the host. Open **Chat**, choose a unique display name and tap **Start room**. If several IPs appear, choose the address on the shared network.
+1. Enable **Home → Network** on the host. Open **Chat**, choose a unique display name and tap **Start room**. Leave the room port empty to assign a free port or enter 4–5 digits (1024–65535). Use a different port from Network. If several IPs appear, choose the address on the shared network.
 2. Tap **Invite** for each guest. A QR or six-character code works once for five minutes. Up to six guests can join without Firebase or enabling Network.
 3. In Notify, enter the port and code. Android discovers the address via local DNS service discovery. Check the displayed address before joining. If discovery is blocked or ambiguous, scan the QR. In a browser, open the address including its port and enter the code, or scan the QR with a phone camera. The page uses the host’s language, font setting, theme and accent when opened. Keep the tab open. Refreshing or closing it leaves the room.
 4. Hold a message or right-click to react, edit your own text, delete, or reply. Swipe horizontally for a quoted reply. A filled dot means at least one other current participant has opened the chat through this message. A hollow dot means no such receipt is available. Android notification replies require an unlocked phone with app lock off.
@@ -41,7 +41,7 @@ Maksimal delapan HP tambahan untuk pesan webhook langsung. Riwayat, kunci aplika
 
 Pakai Notify 1.6.1 di semua HP dan sambungkan ke Wi-Fi tepercaya atau hotspot yang sama. Chat LAN memakai HTTP lokal dan **belum terenkripsi end-to-end**. Peserta baru bisa membaca riwayat yang masih ada. Hindari mengirim data sensitif.
 
-1. Aktifkan **Beranda → Jaringan** di HP pembuat ruang. Buka **Chat**, isi nama unik dan ketuk **Mulai ruang**. Jika ada beberapa IP, pilih alamat jaringan yang sama dengan tamu.
+1. Aktifkan **Beranda → Jaringan** di HP pembuat ruang. Buka **Chat**, isi nama unik dan ketuk **Mulai ruang**. Kosongkan port agar dipilih otomatis atau isi 4–5 digit (1024–65535). Pilih port yang berbeda dari Jaringan. Jika ada beberapa IP, pilih alamat jaringan yang sama dengan tamu.
 2. Ketuk **Undang** untuk setiap tamu. QR atau kode enam karakter berlaku sekali selama lima menit. Maksimal enam tamu. Tamu tidak perlu mengaktifkan Jaringan atau menyiapkan Firebase.
 3. Di Notify, masukkan port dan kode. HP mencari alamat ruang secara otomatis lewat jaringan lokal. Periksa alamat sebelum bergabung. Jika tidak ditemukan atau ada beberapa ruang dengan port sama, pindai QR. Di browser, buka alamat lengkap dengan port lalu isi kode, atau pindai QR lewat kamera HP. Bahasa, pilihan font, tema, dan aksen web mengikuti pengaturan pembuat ruang saat dibuka. Memuat ulang atau menutup tab akan mengeluarkan peserta.
 4. Tekan lama atau klik kanan pesan untuk reaksi, edit teks sendiri, hapus, atau balas. Geser pesan untuk membalas dengan kutipan. Titik penuh berarti setidaknya satu peserta lain yang masih terhubung sudah membuka chat sampai pesan itu. Titik kosong berarti tanda dibaca belum tersedia. Balas langsung dari notifikasi Android tersedia saat layar terbuka dan pengunci aplikasi nonaktif.

@@ -146,4 +146,25 @@ class LanRoomTest {
             reader.join(2000)
         }
     }
+
+    @Test fun customPortHasFourOrFiveDigitsAndBindsExclusively(){
+        assertEquals(0,parseRoomPort("",true))
+        assertEquals(1024,parseRoomPort("1024"))
+        assertEquals(65535,parseRoomPort("65535"))
+        listOf("","0","443","1023","08080","65536","123456","1a34","-1234"," 8080").forEach {
+            assertNull(parseRoomPort(it))
+        }
+        val dir=Files.createTempDirectory("port").toFile()
+        val chosen=java.net.ServerSocket(0).use {busy->
+            LanRoom("127.0.0.1",File(dir,"busy"),byteArrayOf(),busy.localPort).use {room->
+                assertTrue(runCatching {room.start("Host")}.exceptionOrNull() is java.net.BindException)
+            }
+            busy.localPort
+        }
+        LanRoom("127.0.0.1",dir,byteArrayOf(),chosen).use {room->
+            room.start("Host")
+            assertEquals("http://127.0.0.1:$chosen",room.url)
+            RoomClient(room.url).join(room.code,"Sam")
+        }
+    }
 }

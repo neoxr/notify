@@ -226,10 +226,13 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
 }
 
 @Composable
-internal fun NotifyLogo(size: Int) {
+internal fun NotifyLogo(size: Int) = NotifyMark(size,R.drawable.ic_notify_bell)
+
+@Composable
+private fun NotifyMark(size:Int,drawable:Int) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.size(size.dp).background(colors.onBackground, CircleShape), contentAlignment = Alignment.Center) {
-        Glyph(R.drawable.ic_notify_bell, size * 56 / 100, colors.background)
+        Glyph(drawable, size * 56 / 100, colors.background)
     }
 }
 
@@ -261,10 +264,9 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                         Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                             if(index==Tab.Chat.ordinal) {
                                 val unread by com.neoxr.notify.server.LanSession.unread.collectAsStateWithLifecycle()
-                                val accent=palette.tertiary.takeUnless { it==palette.background } ?: palette.primary
-                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape).border(1.dp,palette.outlineVariant,CircleShape)
-                                    .padding(3.dp).background(accent,CircleShape),contentAlignment=Alignment.Center) {
-                                    Glyph(icons[index],22,contentColorFor(accent))
+                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
+                                    .border(1.dp,palette.outlineVariant,CircleShape).padding(3.dp),contentAlignment=Alignment.Center) {
+                                    NotifyMark(44,icons[index])
                                     if(unread) Badge(Modifier.align(Alignment.TopEnd).size(10.dp))
                                 }
                             } else Glyph(icons[index], if (active) 23 else 20, tint)

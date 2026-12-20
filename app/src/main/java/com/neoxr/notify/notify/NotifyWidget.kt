@@ -21,7 +21,9 @@ class NotifyWidget: AppWidgetProvider() {
             val s = SettingsRepository.get(c).settings.value
             val unlocked = c.getSharedPreferences("local-lock",0).getString("mode","off") == "off"
             val title = if (!s.maskSensitive && s.widgetPreview && unlocked && !s.privateAlerts) rows.firstOrNull()?.title else null
-            val text = title ?: if (s.language=="id") "${rows.size} tersimpan" else "${rows.size} saved"
+            val today = Metrics.rows.value.filter { it.date == java.time.LocalDate.now() }
+            val stats = "✓ ${today.sumOf { it.ok }}   × ${today.sumOf { it.failed }}   ≈ ${today.sumOf { it.duplicates }}"
+            val text = stats + "\n" + (title ?: if (s.language=="id") "${rows.size} tersimpan" else "${rows.size} saved")
             val views = RemoteViews(c.packageName, R.layout.notify_widget)
             views.setTextViewText(R.id.widgetText,"Notify   ·   LAN ${if (ServerState.running.value) "●" else "○"}   FCM ${Push.devices.value.count { it.enabled }}\n$text")
             views.setOnClickPendingIntent(R.id.widgetText, PendingIntent.getActivity(c,15,Intent(c,MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

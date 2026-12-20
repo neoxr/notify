@@ -80,7 +80,10 @@ private fun Diagnostics(devices: List<Device>, active: Boolean, history: List<Hi
     val scope = rememberCoroutineScope()
     val project by FirebaseConfig.project.collectAsStateWithLifecycle()
     var testing by remember { mutableStateOf(false) }
-    var results by remember(devices) { mutableStateOf(emptyMap<String,Boolean>()) }
+    val health = remember { c.getSharedPreferences("worker-health",0) }
+    var results by remember(devices) { mutableStateOf(devices.mapNotNull { d ->
+        health.getLong(d.id,0).takeIf { it>0 }?.let { d.id to (health.getLong(d.id+"-ms",0) to it) }
+    }.toMap()) }
     val palette = MaterialTheme.colorScheme
     val count = history.count { it.delivered }
     Panel(t.tr("Diagnostics","Diagnostik")) {
@@ -101,12 +104,13 @@ private fun Diagnostics(devices: List<Device>, active: Boolean, history: List<Hi
         StatusLine("FCM", "${devices.count { it.enabled }} / ${devices.size}",devices.any { it.enabled })
         if (devices.isNotEmpty()) {
             HorizontalDivider(color=palette.outlineVariant)
-            if (testing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(t.tr("Worker health · last successful test","Kesehatan Worker · tes terakhir berhasil"),style=MaterialTheme.typography.labelMedium)
             devices.forEach { device ->
-                val ok = results[device.id]
+                val measurement = results[device.id]
+                val ok = measurement?.let { it.first >= 0 }
                 val status = when (ok) {
-                    true -> t.tr("Reachable","Terhubung")
-                    false -> t.tr("Failed","Gagal")
+                    true -> "${measurement?.first} ms · " + formatTimestamp(requireNotNull(measurement).second)
+                    false -> t.tr("Failed","Gagal") + (measurement?.second?.takeIf { it>0 }?.let { " · "+formatTimestamp(it) } ?: "")
                     null -> if (testing) t.tr("Testing…","Menguji…") else if (device.enabled) t.connected else t.tr("Paused","Dijeda")
                 }
                 StatusLine("${device.icon} ${device.name}",status,ok ?: (!testing && device.enabled))
@@ -119,8 +123,12 @@ private fun Diagnostics(devices: List<Device>, active: Boolean, history: List<Hi
                         coroutineScope {
                             devices.forEach { d ->
                                 launch {
+                                    val start = android.os.SystemClock.elapsedRealtime()
                                     val success = withContext(Dispatchers.IO) { runCatching { Push.refresh(d) }.isSuccess }
-                                    results = results + (d.id to success)
+                                    val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                                    val last = if(success) System.currentTimeMillis() else health.getLong(d.id,0)
+                                    if (success) health.edit().putLong(d.id,last).putLong(d.id+"-ms",elapsed).apply()
+                                    results = results + (d.id to Pair(if (success) elapsed else -1L,last))
                                 }
                             }
                         }
@@ -193,7 +201,8 @@ internal fun DeveloperTools(s: AppSettings) {
     val url = endpoints.getOrElse(destination) { lan }
     var json by remember { mutableStateOf(JSONObject("""{"title":"Notify","message":"Hello","id":"demo","progress":{"current":75,"max":100}}""").toString(2)) }
     var language by remember { mutableStateOf("cURL") }
-    val parsed = remember(json) { runCatching { JSONObject(json) }.getOrNull() }
+    val line = remember(json) { invalidLine(json) }
+    val parsed = remember(json) { if(line!=null) null else runCatching { JSONObject(json) }.getOrNull() }
     Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Diagnostics(devices,active,history)
         Panel("Payload Playground") {
@@ -210,7 +219,7 @@ internal fun DeveloperTools(s: AppSettings) {
             OutlinedTextField(json,{ if (it.length <= 16000) json=it },Modifier.fillMaxWidth(),minLines=4,maxLines=9,
                 colors=inputColors,textStyle=codeStyle,visualTransformation=JsonColors,
                 shape=MaterialTheme.shapes.medium,isError=parsed==null)
-            if (parsed == null) Text(t.tr("Expected a JSON object","Masukkan objek JSON"),color=MaterialTheme.colorScheme.error)
+            if (parsed == null) Text(t.tr("Line ${line ?: 1} · Expected valid JSON object","Baris ${line ?: 1} · Masukkan objek JSON yang valid"),color=MaterialTheme.colorScheme.error)
             else {
                 NotificationPreview(s,json,parsed)
                 Row {

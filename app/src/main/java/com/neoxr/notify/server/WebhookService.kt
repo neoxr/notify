@@ -113,12 +113,19 @@ class WebhookService : Service() {
         if (allowed.isNotEmpty() && request.source !in allowed) return WebhookResult.json(403) { put("error","IP denied") }
         if (!com.neoxr.notify.notify.Traffic.allow("lan", settings.rate, request.receivedAt))
             return WebhookResult.json(429) { put("error","Rate limit") }
-        val item = NotificationHelper.show(this, settings, request.payload, request.source, request.receivedAt)
+        val payload = runCatching { com.neoxr.notify.notify.PrivateDelivery.decode(this,request.payload) }
+            .getOrElse { return WebhookResult.json(400) { put("error","Invalid encrypted payload") } }
+        val headers = if (settings.inspect) org.json.JSONObject(request.headers.mapValues { (key,v) ->
+            if (key.lowercase() in setOf("content-type","content-length","accept","user-agent")) v.take(180) else "[redacted]"
+        }).toString() else ""
+        val item = NotificationHelper.show(this, settings, payload, request.source, request.receivedAt,headers=headers)
         return WebhookResult.json(200) {
             put("ok", true)
             put("id", item.id)
-            put("title", item.title)
-            put("message", item.message)
+            if (payload == request.payload) {
+                put("title", item.title)
+                put("message", item.message)
+            }
             put("notified", item.delivered)
             put("status", item.error.ifBlank { "received" })
         }

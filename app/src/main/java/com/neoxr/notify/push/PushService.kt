@@ -212,7 +212,7 @@ class PushService : FirebaseMessagingService() {
             return
         }
         runCatching {
-            NotificationHelper.show(this,s,payload,source,device = device.id,event = message.data["event"].orEmpty(),
+            NotificationHelper.show(this,s,com.neoxr.notify.notify.PrivateDelivery.decode(this,payload),source,device = device.id,event = message.data["event"].orEmpty(),
                 latency = (message.data["sentAt"]?.toLongOrNull() ?: message.sentTime).let { sent ->
                     if (sent > 0) (System.currentTimeMillis()-sent).coerceAtLeast(0) else -1
                 })

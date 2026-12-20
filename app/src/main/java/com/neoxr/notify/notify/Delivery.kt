@@ -42,6 +42,11 @@ internal fun actionIntent(c: Context, item: JSONObject, id: Long, index: Int): P
             if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return null
             Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
         }
+        "webhook" -> {
+            if (PrivateDelivery.load(c).optString("callback").isBlank()) return null
+            val post=Intent(c,PostAction::class.java).setData(Uri.parse("notify://post/$id")).putExtra("index",index)
+            return PendingIntent.getBroadcast(c,index,post,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        }
         "copy" -> Intent(c, CopyAction::class.java).setData(Uri.parse("notify://copy/$id/$index")).putExtra("value", value)
         else -> return null
     }

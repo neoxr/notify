@@ -157,7 +157,9 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
         if (channel == null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 NotifyLogo(38)
-                Text(t.appTitle, style = MaterialTheme.typography.titleLarge)
+                Text(t.appTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                val lock = LocalLock.current
+                if (lock.mode != "off") TextButton({ lock.locked = true }) { Text(t.tr("Lock now","Kunci sekarang")) }
             }
             if (!allowed) {
                 val request = Build.VERSION.SDK_INT >= 33 && !denied &&
@@ -392,6 +394,7 @@ private fun ActivityCard(history: List<HistoryItem>, masked:Boolean, open: (Long
             }
             androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .14f))
             if (latest != null) {
+                LiveActivity(history)
                 val success = history.count { it.delivered }
                 Text(t.tr("$success delivered · ${history.size-success} failed","${success} terkirim · ${history.size-success} gagal"),
                     style = MaterialTheme.typography.labelMedium, color = muted)

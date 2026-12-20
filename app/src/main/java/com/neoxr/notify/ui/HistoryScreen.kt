@@ -199,7 +199,7 @@ private fun HistoryList(items: List<HistoryItem>, masked:Boolean, hasUnread: Boo
     val list = rememberLazyListState()
     val context = LocalContext.current
     fun read(item: HistoryItem, value: Boolean) {
-        store.change(item.id) { it.copy(read=value) }
+        store.change(item.id) { it.copy(read=value,openedAt=if(value && it.openedAt==0L) System.currentTimeMillis() else it.openedAt) }
         if (value && !item.read && SettingsRepository.get(context).settings.value.receipts)
             Receipt.report(context,item,"opened")
     }
@@ -448,6 +448,12 @@ private fun HistoryCard(
                 TextButton(onDelete) { Text(t.delete) }
             }
             if (expanded && !masked) {
+                Text(t.tr("Delivery timeline","Linimasa pengiriman"), style=MaterialTheme.typography.titleSmall)
+                if (item.latency >= 0) Text(t.tr("Sent","Dikirim")+" · "+formatTimestamp(item.timestamp-item.latency))
+                Text(t.tr("Received","Diterima")+" · "+formatTimestamp(item.timestamp))
+                if (item.openedAt>0) Text(t.tr("Read","Dibaca")+" · "+formatTimestamp(item.openedAt))
+                Text(t.tr("Request inspector","Inspektur permintaan"),style=MaterialTheme.typography.titleSmall)
+                if (item.headers.isNotBlank()) Text(Template.pretty(item.headers),fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.bodySmall)
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = MaterialTheme.shapes.small,

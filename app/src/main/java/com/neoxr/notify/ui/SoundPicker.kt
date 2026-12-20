@@ -54,7 +54,9 @@ internal fun SoundPicker(settings: AppSettings, repo: SettingsRepository) {
                 val previous = repo.settings.value.soundUri
                 val next = uri?.toString().orEmpty()
                 repo.update { it.copy(soundUri = next, soundName = name, preset = "custom") }
-                if (previous.isNotEmpty() && previous != next) {
+                if (previous.isNotEmpty() && previous != next &&
+                    com.neoxr.notify.push.objects(repo.settings.value.rules).none { it.optString("soundUri")==previous } &&
+                    com.neoxr.notify.push.Push.devices.value.none { it.audio==previous }) {
                     runCatching { resolver.releasePersistableUriPermission(Uri.parse(previous), read) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

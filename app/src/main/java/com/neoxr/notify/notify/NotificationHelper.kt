@@ -113,7 +113,7 @@ object NotificationHelper {
         ).joinToString("|")
         val custom = if (settings.sound && settings.soundUri.isNotBlank()) "|" + settings.soundUri else ""
         val extra = settings.pattern + if (settings.privateAlerts) "private" else ""
-        return WEBHOOK_CHANNEL_PREFIX + Integer.toHexString((fingerprint + custom + extra).hashCode())
+        return WEBHOOK_CHANNEL_PREFIX + Integer.toHexString((fingerprint + custom + extra + settings.channelName).hashCode())
     }
 
     fun syncChannel(context: Context, settings: AppSettings): String {
@@ -138,7 +138,7 @@ object NotificationHelper {
                 3 -> NotificationManager.IMPORTANCE_DEFAULT
                 else -> NotificationManager.IMPORTANCE_HIGH
             }
-            val channel = NotificationChannel(id, "Webhook alerts", importance).apply {
+            val channel = NotificationChannel(id, settings.channelName.ifBlank { "Webhook alerts" }, importance).apply {
                 description = "Notifications for incoming webhook payloads"
                 enableVibration(settings.vibrate)
                 if (settings.vibrate) {
@@ -171,9 +171,11 @@ object NotificationHelper {
         device: String = "",
         event: String = "",
         latency: Long = -1,
-        scheduled: Boolean = false
+        scheduled: Boolean = false,
+        headers:String = "",
+        reminder:HistoryItem? = null
     ): HistoryItem {
-        val id = lastId.updateAndGet { maxOf(it + 1, timestamp * 1000) }
+        val id = reminder?.id ?: lastId.updateAndGet { maxOf(it + 1, timestamp * 1000) }
         val data = runCatching { JSONObject(payload) }.getOrElse { JSONObject() }
         val hour = java.time.LocalTime.now().hour
         val audio = com.neoxr.notify.push.Push.find(device)?.audio.orEmpty()
@@ -186,7 +188,7 @@ object NotificationHelper {
         val store = HistoryStore.get(context)
         fun result(delivered: Boolean, error: String = "") =
             HistoryItem(id, timestamp, title, message, saved, source, error = error,
-                device = device, event = event, latency = latency, delivered = delivered)
+                device = device, event = event, headers=headers, latency = latency, delivered = delivered)
         if (base.dedup && !scheduled && store.items.value.any {
                 it.source == source && it.payload == (if (it.hasAttachment) saved else payload) && timestamp - it.timestamp in 0..60000 && it.error.isEmpty()
             }) return result(false, "duplicate").also { com.neoxr.notify.data.Metrics.record(context,it) }
@@ -206,8 +208,13 @@ object NotificationHelper {
             true
         }
         fun record(delivered: Boolean): HistoryItem {
+            if (reminder!=null) {
+                if (delivered) CriticalJob.enqueue(context,id)
+                return reminder
+            }
             val item = result(delivered, if (delivered) "" else "blocked")
             store.add(item, if (saved != payload && item.hasAttachment && image.isNotBlank()) payload else null)
+            if (delivered && base.critical && data.optBoolean("critical")) CriticalJob.enqueue(context,id)
             if (base.receipts && event.isNotBlank()) com.neoxr.notify.push.Receipt.report(context,item,"received")
             return item
         }
@@ -237,11 +244,12 @@ object NotificationHelper {
             else -> NotificationCompat.PRIORITY_MAX
         }
 
+        val rich = settings.richText && !base.maskSensitive
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(iconRes(settings.icon))
             .setContentTitle(visibleTitle)
-            .setContentText(visibleBody)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setContentText(if (rich) styled(visibleBody) else visibleBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (rich) styled(bigText.take(5000)) else bigText))
             .setColor(parseColor(settings.ledColor))
             .setPriority(priority)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -274,6 +282,10 @@ object NotificationHelper {
                 if (label.isNotBlank()) builder.addAction(0,label,intent)
             }
         }
+        if (rich && settings.actions && (data.optJSONArray("actions")?.length() ?: 0) < 3) firstLink(message)?.let { url ->
+            val link = JSONObject().put("type","url").put("value",url)
+            actionIntent(context,link,id,4)?.let { builder.addAction(0,Uri.parse(url).host,it) }
+        }
         val large = data.optString("large_icon").ifBlank { data.optString("icon").takeIf { it.startsWith("https://") || it.startsWith("data:") || it.length > 64 }.orEmpty() }
         if (!base.maskSensitive && large.isNotBlank()) loadPicture(large,base.images)?.let {
             builder.setLargeIcon(android.graphics.Bitmap.createScaledBitmap(it,128,128,true))
@@ -287,7 +299,7 @@ object NotificationHelper {
             manager.notify(tag, 0, builder.build())
             true
         } catch (_: SecurityException) { false }
-        if (delivered && !(base.quiet && quietAt(base.quietStart,base.quietEnd,hour)) &&
+        if (delivered && settings.alertProfile!="Silent" && !(base.quiet && quietAt(base.quietStart,base.quietEnd,hour)) &&
             !(base.privateAlerts && context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked)) {
             Speech.play(context,base,conceal(spoken(base,data,title,message),base.maskSensitive))
         }

@@ -275,7 +275,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val languages = listOf("en" to t.languageEnglish, "id" to t.languageIndonesian)
+                val languages = listOf("system" to t.tr("System","Sistem"), "en" to t.languageEnglish, "id" to t.languageIndonesian)
                 languages.forEach { (id, label) ->
                     FilterChip(
                         selected = settings.language == id,

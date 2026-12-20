@@ -122,6 +122,7 @@ internal fun PushPanel() {
             TextButton({ run(t.disconnecting) { Push.disconnect(c,d) } }) { Text(t.pushDisconnect) }
         }
     } }
+    WorkerAdmin(list.firstOrNull()?.url ?: url)
     if (project != null) Panel(t.tr("Add Worker","Tambah Worker")) {
         objects(settings.profiles).filter { row -> list.none { it.url == row.optString("url") } }.forEach { row ->
             TextButton({

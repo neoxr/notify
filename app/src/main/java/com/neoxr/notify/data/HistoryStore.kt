@@ -23,6 +23,8 @@ data class HistoryItem(
     val device: String = "",
     val event: String = "",
     val bookmarked: Boolean = false,
+    val openedAt: Long = 0,
+    val headers:String = "",
     val latency: Long = -1,
     val deletedAt: Long = 0,
     val delivered: Boolean
@@ -42,6 +44,8 @@ data class HistoryItem(
         put("device", device)
         put("event", event)
         put("bookmarked", bookmarked)
+        put("openedAt",openedAt)
+        put("headers",headers)
         put("latency", latency)
         put("deletedAt", deletedAt)
         put("delivered", delivered)
@@ -61,6 +65,9 @@ data class HistoryItem(
             device = o.optString("device"),
             event = o.optString("event"),
             bookmarked = o.optBoolean("bookmarked"),
+            openedAt = o.optLong("openedAt"),
+            headers = o.optString("headers"),
+            deletedAt = o.optLong("deletedAt"),
             latency = o.optLong("latency",-1),
             delivered = o.optBoolean("delivered", true)
         )

@@ -18,7 +18,7 @@ class NotifyApp : Application() {
         com.neoxr.notify.data.Metrics.load(this)
         HistoryStore.get(this).configure()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            combine(ServerState.running,Push.devices) { _, _ -> Unit }.collect { NotifyWidget.refresh(this@NotifyApp) }
+            combine(ServerState.running,Push.devices,com.neoxr.notify.data.Metrics.rows) { _, _, _ -> Unit }.collect { NotifyWidget.refresh(this@NotifyApp) }
         }
     }
 }

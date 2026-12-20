@@ -239,6 +239,6 @@ private val EnglishStrings = AppStrings("en")
 private val IndonesianStrings = AppStrings("id")
 
 fun stringsFor(language: String): AppStrings =
-    if (language == "id") IndonesianStrings else EnglishStrings
+    if (language == "id" || (language == "system" && java.util.Locale.getDefault().language in listOf("id","in"))) IndonesianStrings else EnglishStrings
 
 val LocalStrings = compositionLocalOf { EnglishStrings }

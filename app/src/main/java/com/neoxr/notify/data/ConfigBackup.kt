@@ -27,7 +27,9 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
 
     fun encrypt(password: CharArray): ByteArray {
         require(password.size >= 8)
-        val portable = settings.copy(serverEnabled = false, soundUri = "", soundName = "")
+        val rules = JSONArray(settings.rules)
+        for (i in 0 until rules.length()) rules.optJSONObject(i)?.remove("soundUri")
+        val portable = settings.copy(serverEnabled = false, soundUri = "", soundName = "",rules=rules.toString())
         val selected = ConfigBackup(portable,null,network=network,firebase=firebase,includeRules=includeRules).restore(AppSettings())
         val payload = JSONObject().put("settings", JSONObject(selected.toJson()).put("backupOptions",1))
             .put("network",network).put("firebaseIncluded",firebase).put("includeRules",includeRules)
@@ -81,7 +83,8 @@ internal class ConfigBackup(val settings: AppSettings, val client: FirebaseClien
             val root = try { JSONObject(plain.decodeToString()) } finally { plain.fill(0) }
             val json = root.getJSONObject("settings")
             // Backups through 1.2.2 used the bundled font.
-            for (key in listOf("lockOnScreenOff","keepPins","maskSensitive")) if (!json.has(key)) json.put(key,false)
+            for (key in listOf("lockOnScreenOff","richText","inspect","critical","keepPins","maskSensitive")) if (!json.has(key)) json.put(key,false)
+            if (!json.has("alertProfile")) json.put("alertProfile","Default")
             if (!json.has("defaultTimeout")) json.put("defaultTimeout",0)
             if (!json.has("keepLanAwake")) json.put("keepLanAwake", false)
             if (!json.has("systemFont")) json.put("systemFont", false)

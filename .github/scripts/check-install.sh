@@ -105,6 +105,7 @@ screen after-network "Receive notifications"
 if grep -Fq 'Polling' preview/home.xml; then exit 1; fi
 tap after-network FCM
 screen fcm "Firebase Cloud Messaging"
+screen admin "Manage Worker" scroll
 tap fcm Home
 screen test-home "Send test notification"
 tap test-home "Send test notification"
@@ -309,6 +310,7 @@ screen menu-stats "Statistics" scroll
 tap menu-stats Statistics
 screen chart "Notification activity"
 screen periods "Monthly"
+screen by-source "By source" scroll
 screen reset-statistics "Reset statistics" scroll
 adb shell input keyevent 4
 screen menu-tools "Developer tools" scroll

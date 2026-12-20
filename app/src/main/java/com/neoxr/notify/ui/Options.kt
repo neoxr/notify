@@ -112,10 +112,13 @@ internal fun SecurityControls(s: AppSettings, r: SettingsRepository) {
             Text(t.tr("App lock also blocks screenshots. Lock screen privacy applies to new notifications.",
                 "Kunci aplikasi juga memblokir tangkapan layar. Privasi layar kunci berlaku untuk notifikasi baru."),style=MaterialTheme.typography.bodySmall)
             Toggle(t.tr("Delivery & open receipts","Laporan diterima dan dibuka"),s.receipts) { v -> r.update { it.copy(receipts=v) } }
-            Toggle(t.tr("Allow HTTPS and copy buttons","Izinkan tombol HTTPS dan salin"),s.actions) { v -> r.update { it.copy(actions=v) } }
+            Toggle(t.tr("Allow HTTPS, copy and webhook buttons","Izinkan tombol HTTPS, salin dan webhook"),s.actions) { v -> r.update { it.copy(actions=v) } }
             Field(t.tr("Trusted image hosts, comma separated","Host gambar tepercaya, pisahkan dengan koma"),s.images) { v -> r.update { it.copy(images=v) } }
         }
+        SecureDelivery()
         Panel(t.tr("Request limits","Batas permintaan")) {
+            Toggle(t.tr("Inspect LAN headers","Periksa header LAN"),s.inspect) { v -> r.update { it.copy(inspect=v) } }
+            Text(t.tr("New requests only. Credentials are redacted.","Khusus permintaan baru. Kredensial disamarkan."),style=MaterialTheme.typography.bodySmall)
             Field(t.tr("LAN IP allowlist, comma separated","IP LAN diizinkan, pisahkan dengan koma"),s.allowList) { v -> r.update { it.copy(allowList=v) } }
             Text(t.tr("Messages/minute per connection · 0 = unlimited","Pesan/menit per koneksi · 0 = tanpa batas"))
             Chips(listOf("0","5","10","30","60","120","300"),s.rate.toString()) { v -> r.update { it.copy(rate=v.toInt()) } }
@@ -130,6 +133,16 @@ internal fun AlertControls(s: AppSettings, r: SettingsRepository) {
         Panel(t.tr("Delivery","Pengiriman")) {
             Text(t.tr("Dismiss notifications after (seconds) · 0 = never","Tutup notifikasi setelah (detik) · 0 = tidak pernah"))
             Chips(listOf("0","10","30","60","300","3600"),s.defaultTimeout.toString()) { v -> r.update { it.copy(defaultTimeout=v.toInt()) } }
+            Text(t.tr("Notification profile","Profil notifikasi"))
+            Chips(listOf("Default","Work","Personal","Server","Silent"),s.alertProfile) { value ->
+                r.update { it.copy(alertProfile=value) }
+            }
+            Text(t.tr("Work uses normal priority without default vibration. Personal uses high priority. Server uses maximum priority. Silent also mutes speech.",
+                "Work memakai prioritas normal tanpa getaran bawaan. Personal tinggi, Server maksimum, Silent juga mematikan suara TTS."),style=MaterialTheme.typography.bodySmall)
+            Toggle(t.tr("Rich text","Teks berformat"),s.richText) { v -> r.update { it.copy(richText=v) } }
+            Toggle(t.tr("Repeat critical alerts until read","Ulangi notifikasi kritis hingga dibaca"),s.critical) { v -> r.update { it.copy(critical=v) } }
+            Text(t.tr("critical: true · approximately every 15 minutes, subject to Android battery restrictions.",
+                "critical: true · sekitar tiap 15 menit, mengikuti batas baterai Android."),style=MaterialTheme.typography.bodySmall)
             Toggle(t.tr("Group by source","Kelompokkan per sumber"),s.grouping) { v -> r.update { it.copy(grouping=v) } }
             Toggle(t.tr("Skip duplicates for 60 seconds","Abaikan duplikat selama 60 detik"),s.dedup) { v -> r.update { it.copy(dedup=v) } }
             Toggle(t.tr("Allow scheduled alerts","Izinkan notifikasi terjadwal"),s.scheduling) { v -> r.update { it.copy(scheduling=v) } }
@@ -147,6 +160,10 @@ internal fun AlertControls(s: AppSettings, r: SettingsRepository) {
         Panel(t.tr("Notification rules","Aturan notifikasi")) {
             val rules = objects(s.rules)
             var source by remember { mutableStateOf("") }
+            var category by remember { mutableStateOf("") }
+            var pattern by remember { mutableStateOf("") }
+            var title by remember { mutableStateOf("") }
+            var body by remember { mutableStateOf("") }
             var keyword by remember { mutableStateOf("") }
             var color by remember { mutableStateOf(s.ledColor) }
             var icon by remember { mutableStateOf("bell") }
@@ -155,21 +172,29 @@ internal fun AlertControls(s: AppSettings, r: SettingsRepository) {
             Text(t.tr("First matching rule wins. Leave one filter blank to match any value.",
                 "Aturan pertama yang cocok berlaku. Kosongkan satu filter untuk semua nilai."),style=MaterialTheme.typography.bodySmall)
             rules.forEach { rule ->
-                Text(rule.toString(), style = MaterialTheme.typography.bodySmall)
+                Text(listOf("source","category","contains","priority","color").map { rule.optString(it) }
+                    .filter { it.isNotBlank() }.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                 TextButton({ r.update { it.copy(rules=JSONArray(rules-rule).toString()) } }) { Text(t.delete) }
             }
             Field(t.tr("Source contains","Sumber mengandung"),source) { source=it }
             Field(t.tr("Payload contains","Payload mengandung"),keyword) { keyword=it }
+            Field(t.tr("Category channel","Kanal kategori"),category) { category=it.take(40) }
+            Field(t.tr("Title template · {{title}}","Templat judul · {{title}}"),title) { title=it.take(200) }
+            Field(t.tr("Body template · {{message}}","Templat isi · {{message}}"),body) { body=it.take(500) }
+            Field(t.tr("Vibration · 0,200,120,200","Getaran · 0,200,120,200"),pattern) { pattern=it.take(64) }
+            if (pattern.isNotBlank() && pattern!="false" && vibration(pattern)==null) Text(t.tr("Invalid pattern","Pola tidak valid"),color=MaterialTheme.colorScheme.error)
             Field("HEX",color) { color=it }
             Chips(NotificationHelper.iconKeys,icon) { icon=it }
             Chips(listOf("low","normal","high","max"),priority) { priority=it }
+            Text(t.tr("Uses the current notification sound when saved.","Menggunakan suara notifikasi saat aturan disimpan."),style=MaterialTheme.typography.bodySmall)
             Toggle(t.tr("Silent","Senyap"),silent) { silent=it }
             Button({
                 val row = JSONObject().put("source",source).put("contains",keyword).put("color",color).put("icon",icon)
-                    .put("priority",priority).put("sound",if (silent) "silent" else "custom")
+                    .put("category",category.trim()).put("vibrate",pattern).put("titleTemplate",title).put("bodyTemplate",body)
+                    .put("soundUri",s.soundUri).put("priority",priority).put("sound",if (silent) "silent" else "custom")
                 r.update { it.copy(rules=JSONArray(rules+row).toString()) }
-                source=""; keyword=""
-            },enabled = rules.size < 32 && (source.isNotBlank() || keyword.isNotBlank()) && color.matches(Regex("#[a-fA-F0-9]{6}"))) {
+                source=""; keyword=""; category=""; title=""; body=""; pattern=""
+            },enabled = rules.size < 32 && (source.isNotBlank() || keyword.isNotBlank() || category.isNotBlank()) && (pattern.isBlank() || pattern=="false" || vibration(pattern)!=null) && color.matches(Regex("#[a-fA-F0-9]{6}"))) {
                 Text(t.tr("Add rule","Tambah aturan"))
             }
         }

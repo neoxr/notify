@@ -40,6 +40,11 @@ data class AppSettings(
     val lockOnScreenOff: Boolean = false,
     val keepPins: Boolean = false,
     val defaultTimeout: Int = 0,
+    val alertProfile: String = "Default",
+    val richText: Boolean = false,
+    val critical: Boolean = false,
+    val inspect: Boolean = false,
+    val channelName: String = "",
     val grouping: Boolean = false,
     val dedup: Boolean = true,
     val quiet: Boolean = false,
@@ -105,6 +110,10 @@ data class AppSettings(
         put("lockOnScreenOff", lockOnScreenOff)
         put("keepPins", keepPins)
         put("defaultTimeout", defaultTimeout)
+        put("alertProfile", alertProfile)
+        put("richText", richText)
+        put("critical", critical)
+        put("inspect", inspect)
         put("grouping", grouping)
         put("dedup", dedup)
         put("quiet", quiet)
@@ -178,6 +187,10 @@ data class AppSettings(
                     lockOnScreenOff = o.optBoolean("lockOnScreenOff", d.lockOnScreenOff),
                     keepPins = o.optBoolean("keepPins", d.keepPins),
                     defaultTimeout = o.optInt("defaultTimeout", d.defaultTimeout),
+                    alertProfile = o.optString("alertProfile", d.alertProfile),
+                    richText = o.optBoolean("richText", d.richText),
+                    critical = o.optBoolean("critical", d.critical),
+                    inspect = o.optBoolean("inspect", d.inspect),
                     grouping = o.optBoolean("grouping", d.grouping),
                     dedup = o.optBoolean("dedup", d.dedup),
                     quiet = o.optBoolean("quiet", d.quiet),

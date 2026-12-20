@@ -10,7 +10,6 @@ const done = () => new Response(null, { status: 204 })
 let cached
 
 async function postGoogle(url, options) {
-  // Workers with compatibility date 2025-04-01 support only manual and follow.
   const response = await fetch(url, {
     ...options, method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000)
   })

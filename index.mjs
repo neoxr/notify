@@ -100,9 +100,104 @@ async function senderGuard(request, env, key) {
   }
 }
 
+// Optional control plane. Never use device credentials or registration tokens as admin credentials.
+const adminTables = [
+  'CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY,hash TEXT UNIQUE,name TEXT,scope TEXT,device TEXT,expires INTEGER)',
+  'CREATE TABLE IF NOT EXISTS deliveries(id INTEGER PRIMARY KEY,device TEXT,status INTEGER,at INTEGER)'
+]
+let initialized
+async function ensureAdmin(env) {
+  if (initialized === env.DB) return
+  for (const sql of adminTables) await env.DB.prepare(sql).bind().run()
+  initialized = env.DB
+}
+
+async function authorized(env, bearer, scope, id) {
+  if (!bearer) return false
+  if (scope === 'pair' ? bearer === env.REGISTER_TOKEN : bearer === env.WEBHOOK_TOKEN) return true
+  if (!env.ADMIN_TOKEN || !bearer.startsWith('nt_')) return false
+  await ensureAdmin(env)
+  const sql = scope === 'pair'
+    ? "DELETE FROM grants WHERE hash=? AND scope='pair' AND expires>? RETURNING id"
+    : "SELECT id FROM grants WHERE hash=? AND expires>? AND scope=? AND (device='' OR device=?)"
+  const params = [await digest(bearer),Date.now()]
+  if (scope !== 'pair') params.push(scope,id)
+  return !!await env.DB.prepare(sql).bind(...params).first()
+}
+
+export async function usage(env) {
+  const {CF_ACCOUNT_ID: account, CF_ANALYTICS_TOKEN: auth, CF_SCRIPT_NAME: script, CF_DATABASE_ID: db} = env
+  if (!account || !auth || !script || !db) return null
+  const now = new Date().toISOString()
+  const query = `query($account: String!, $script: String!, $db: String!, $start: Time!, $end: Time!) {
+    viewer { accounts(filter:{accountTag:$account}) {
+      workersInvocationsAdaptive(limit:1, filter:{scriptName:$script, datetime_geq:$start, datetime_lt:$end}) { sum { requests } }
+      d1AnalyticsAdaptiveGroups(limit:1, filter:{databaseId:$db, datetime_geq:$start, datetime_lt:$end}) { sum { rowsRead rowsWritten } }
+    } }
+  }`
+  const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+    method:'POST',redirect:'error',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+    body:JSON.stringify({query,variables:{account,script,db,start:now.slice(0,10)+'T00:00:00Z',end:now}})
+  })
+  const json = await response.json()
+  const row = json.data?.viewer?.accounts?.[0]
+  if (!response.ok || json.errors?.length || !row) return null
+  return {day:now.slice(0,10),requests:row.workersInvocationsAdaptive[0]?.sum.requests ?? 0,
+    ...row.d1AnalyticsAdaptiveGroups[0]?.sum}
+}
+
+async function admin(request,env) {
+  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || [env.REGISTER_TOKEN,env.WEBHOOK_TOKEN].includes(env.ADMIN_TOKEN)
+      || request.headers.get('Authorization') !== 'Bearer '+env.ADMIN_TOKEN) return error(401,'Unauthorized')
+  if (request.method !== 'POST' || !request.headers.get('Content-Type')?.startsWith('application/json')) return error(400,'Expected POST JSON')
+  if (+request.headers.get('Content-Length') > 4096) return error(413,'Too large')
+  const body = await request.json().catch(()=>null)
+  if (!body) return error(400,'Invalid JSON')
+  await ensureAdmin(env)
+  const q = (sql,...args) => env.DB.prepare(sql).bind(...args)
+  const now = Date.now()
+  const reply = data => Response.json(data,{headers:{'Cache-Control':'no-store'}})
+  await q('DELETE FROM grants WHERE expires<=?',now).run()
+  if (body.action === 'list') {
+    const sessions = (await q('SELECT id,updated_at FROM devices ORDER BY updated_at DESC LIMIT 100').all()).results
+    const keys = (await q('SELECT id,name,scope,device,expires FROM grants ORDER BY expires LIMIT 100').all()).results
+    const logs = (await q('SELECT device,status,at FROM deliveries WHERE at>? ORDER BY id DESC LIMIT 50',now-7*86400000).all()).results
+    return reply({sessions,keys,logs,usage:await usage(env).catch(()=>null)})
+  }
+  if (body.action === 'issue') {
+    const {scope,name,device=''} = body
+    if (!['pair','send','receipts'].includes(scope) || typeof name !== 'string' || !name.trim() || name.length>48 ||
+        typeof device !== 'string' || (device && (!uuid.test(device) || scope==='pair'))) return error(400,'Invalid key options')
+    const minutes = scope==='pair' ? 5 : body.minutes
+    if (!Number.isInteger(minutes) || minutes<1 || minutes>525600) return error(400,'Invalid expiry')
+    const token = 'nt_'+b64(crypto.getRandomValues(new Uint8Array(32)))
+    const id = crypto.randomUUID(), expires = now + minutes*60000
+    await q('INSERT INTO grants VALUES(?,?,?,?,?,?)',id,await digest(token),name,scope,device,expires).run()
+    return reply({id,token,expires})
+  }
+  if (!uuid.test(body.id)) return error(400,'Invalid ID')
+  if (body.action === 'revoke') await q('DELETE FROM grants WHERE id=?',body.id).run()
+  else if (body.action === 'disconnect') {
+    await prepare(env)
+    await env.DB.batch([q('DELETE FROM devices WHERE id=?',body.id),q('DELETE FROM grants WHERE device=?',body.id),
+      q('DELETE FROM subscriptions WHERE device=?',body.id),q('DELETE FROM monitors WHERE device=?',body.id)])
+  } else return error(400,'Unknown action')
+  return reply({ok:true})
+}
+
+async function logDelivery(env,id,status) {
+  if (!env.ADMIN_TOKEN) return
+  await ensureAdmin(env)
+  await env.DB.prepare('INSERT INTO deliveries(device,status,at) VALUES(?,?,?)').bind(id,status,Date.now()).run()
+  await env.DB.prepare('DELETE FROM deliveries WHERE id <= (SELECT max(id)-500 FROM deliveries) OR at<?').bind(Date.now()-7*86400000).run()
+}
+
 async function sendOne(env,id,device,body) {
-  try { return await deliver(env,id,device,body) }
-  catch { return error(502,'FCM request failed') }
+  let response
+  try { response = await deliver(env,id,device,body) }
+  catch { response = error(502,'FCM request failed') }
+  await logDelivery(env,id,response.status).catch(()=>{})
+  return response
 }
 
 async function extra(request,env,path) {
@@ -192,6 +287,7 @@ async function checkHeartbeats(env) {
 async function handle(request, env) {
   const path = new URL(request.url).pathname
   if (path === '/health' && request.method === 'GET') return Response.json({ ok: true, receipts: true })
+  if (path === '/api/admin') return admin(request,env)
   const extension = await extra(request,env,path)
   if (extension) return extension
   const receipt = path.match(/^\/api\/receipt\/([^/]+)\/([^/]+)$/)
@@ -201,7 +297,7 @@ async function handle(request, env) {
     if (!token) return error(401, 'Unauthorized')
     const read = request.method === 'GET'
     if (read) {
-      if (token !== env.WEBHOOK_TOKEN) return error(401, 'Unauthorized')
+      if (!await authorized(env,token,'receipts',device)) return error(401, 'Unauthorized')
     } else {
       if (request.method !== 'POST') return error(405, 'Method not allowed')
       const row = await env.DB.prepare('SELECT key_hash FROM devices WHERE id=?').bind(device).first()
@@ -229,7 +325,7 @@ async function handle(request, env) {
   const bearer = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
   const denied = () => error(401, 'Unauthorized')
   if (!bearer) return denied()
-  if (!manage && bearer !== (registration ? env.REGISTER_TOKEN : env.WEBHOOK_TOKEN)) return denied()
+  if (send && !await authorized(env,bearer,'send',id)) return denied()
   let device
   if (!registration) {
     device = await env.DB.prepare('SELECT key_hash, token FROM devices WHERE id=?').bind(id).first()
@@ -251,11 +347,14 @@ async function handle(request, env) {
   try { body = JSON.parse(raw) } catch { return error(400, 'Invalid JSON') }
   if (!body || Array.isArray(body) || typeof body !== 'object') return error(400, 'Expected JSON object')
   if (send) {
-    return await senderGuard(request,env,id) || sendOne(env,id,device,body)
+    const blocked = await senderGuard(request,env,id)
+    if (blocked) { await logDelivery(env,id,blocked.status).catch(()=>{}); return blocked }
+    return sendOne(env,id,device,body)
   }
   if (typeof body.token !== 'string' || !/^\S{1,4096}$/.test(body.token)) return error(400, 'Invalid device token')
   if (registration) {
     if (!uuid.test(body.id) || !uuid.test(body.key)) return error(400, 'Invalid device identity')
+    if (!await authorized(env,bearer,'pair','')) return denied()
     const result = await env.DB.prepare(
       'INSERT INTO devices(id,key_hash,token,updated_at) VALUES(?,?,?,?) ON CONFLICT(token) DO UPDATE SET id=excluded.id,key_hash=excluded.key_hash,updated_at=excluded.updated_at'
     ).bind(body.id, await digest(body.key), body.token, Date.now()).run()

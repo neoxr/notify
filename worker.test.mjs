@@ -204,3 +204,64 @@ test('broadcast, retries, topic selection and a single missed heartbeat alert', 
   assert.equal((await call('heartbeat/'+device.id,env.WEBHOOK_TOKEN,{name:'api',stop:true})).status,204)
   assert.equal((await env.DB.prepare('SELECT * FROM monitors').bind().all()).results.length,0)
 })
+
+test('scoped keys, one-use QR, private logs and session revocation', async () => {
+  const {call,env,device}=fixture()
+  env.ADMIN_TOKEN=crypto.randomUUID()
+  const admin = body=>call('admin',env.ADMIN_TOKEN,body)
+  assert.equal((await call('admin',env.REGISTER_TOKEN,{action:'list'})).status,401)
+  const issue = async scope => (await admin({action:'issue',scope,name:'CI',minutes:30,device:scope==='pair'?'':device.id})).json()
+  const qr = await issue('pair')
+  assert.equal((await call('register',qr.token,device)).status,204)
+  assert.equal((await call('register',qr.token,device)).status,401)
+  const key = await issue('send')
+  const route='webhook/'+device.id
+  assert.equal((await call('webhook/'+crypto.randomUUID(),key.token,{})).status,401)
+  assert.equal((await call(route,key.token,{})).status,503)
+  const reader=await issue('receipts')
+  assert.equal((await call(route,reader.token,{})).status,401)
+  assert.equal((await call('receipt/'+device.id+'/'+crypto.randomUUID(),reader.token,undefined,'GET')).status,200)
+  const list=await (await admin({action:'list'})).json()
+  assert.equal(list.logs[0].status,503)
+  assert.equal(list.keys.length,2)
+  for(const secret of [key.token,device.key,device.token]) assert.ok(!JSON.stringify(list).includes(secret))
+  await admin({action:'revoke',id:key.id})
+  assert.equal((await call(route,key.token,{})).status,401)
+  await admin({action:'disconnect',id:device.id})
+  assert.equal((await (await admin({action:'list'})).json()).sessions.length,0)
+})
+
+test('expiry, API separation and optional usage',async t=>{
+  const {env,call,device}=fixture()
+  env.ADMIN_TOKEN=crypto.randomUUID()
+  const admin=body=>call('admin',env.ADMIN_TOKEN,body)
+  const key=await (await admin({action:'issue',scope:'send',minutes:1,name:'temporary'})).json()
+  assert.equal((await call('register',key.token,device)).status,401)
+  assert.equal((await call('admin',key.token,{action:'list'})).status,401)
+  env.DB.prepare('UPDATE grants SET expires=?').bind(Date.now()-1).run()
+  assert.equal((await call('webhook/'+device.id,key.token,{})).status,401)
+  assert.equal((await (await admin({action:'list'})).json()).usage,null)
+  Object.assign(env,{CF_ACCOUNT_ID:'mock',CF_DATABASE_ID:'demo',CF_SCRIPT_NAME:'notify',CF_ANALYTICS_TOKEN:'analytics'})
+  const original=globalThis.fetch
+  t.after(()=>{globalThis.fetch=original})
+  globalThis.fetch=async(url,opts)=>{
+    assert.equal(url,'https://api.cloudflare.com/client/v4/graphql')
+    assert.equal(opts.redirect,'error')
+    assert.equal(opts.headers.Authorization,'Bearer analytics')
+    return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:100}}],
+      d1AnalyticsAdaptiveGroups:[{sum:{rowsRead:200,rowsWritten:20}}]}]}}})
+  }
+  const dashboard=await (await admin({action:'list'})).json()
+  assert.equal(dashboard.usage.requests,100)
+  assert.equal(dashboard.usage.rowsWritten,20)
+})
+
+test('encrypt helper uses independent nonces and hides the body',async()=>{
+  const {seal}=await import('./encrypt.mjs')
+  const payload={message:'private content'}
+  const key=Buffer.alloc(32,1).toString('base64')
+  const first=seal(payload,key), second=seal(payload,key)
+  assert.notEqual(first.iv,second.iv)
+  assert.ok(!JSON.stringify(first).includes(payload.message))
+  assert.throws(()=>seal(payload,'bad'))
+})

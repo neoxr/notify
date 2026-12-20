@@ -55,3 +55,7 @@ Enable receipts on Android and include `"receipt":true` in the webhook. Save the
 [Broadcast, topik, heartbeat dan rotasi kunci](API.md#bahasa-indonesia)
 
 Variabel opsional `ALLOWED_IPS` berisi IP pengirim dipisahkan koma dan `REQUESTS_PER_MINUTE` membatasi kiriman per perangkat. Gunakan D1 terpisah untuk setiap Worker. Aktifkan laporan penerimaan di Android dan kirim `"receipt":true`. Gunakan nilai `event` dari respons untuk GET `/api/receipt/{device}/{event}` dengan Bearer WEBHOOK_TOKEN. Waktu diterima dan dibuka dilaporkan perangkat dalam milidetik Unix, atau null bila belum dilaporkan. Laporan tersedia tujuh hari.
+
+### Notify 1.5
+
+[Manage devices, issue expiring tokens, pair by QR and encrypt messages](API.md#15--administration--encryption) · [Kelola perangkat, token, QR dan enkripsi](API.md#15--administrasi-dan-enkripsi)

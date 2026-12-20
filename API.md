@@ -1,4 +1,4 @@
-# Notify Worker 1.4
+# Notify Worker 1.5
 
 [English](#english) · [Bahasa Indonesia](#bahasa-indonesia) · [Examples / Contoh](#json)
 
@@ -47,3 +47,35 @@ Gunakan POST dengan `Content-Type: application/json` dan `Authorization: Bearer 
 ```json
 {"name":"payments","stop":true}
 ```
+
+## 1.5 · Administration & encryption
+
+Set a new **ADMIN_TOKEN** secret (at least 32 random characters, different from all other secrets). Keep it on the administrator's phone. In Notify open Home → FCM → Worker administration, verify the HTTPS origin, enter the secret and load the dashboard. Close the session after use. D1 tables are created on first use. The original registration and sender tokens continue working. Rotate REGISTER_TOKEN if a revoked device knew the shared token.
+
+POST JSON to `/api/admin` with `Authorization: Bearer ADMIN_TOKEN`. Never embed this secret in an APK or QR.
+
+- `{"action":"list"}` returns up to 100 recently updated devices, 100 active grants, 50 recent delivery statuses and optional usage. The Worker retains at most 500 delivery entries and lists at most seven days. Only device ID, HTTP status and time are logged for delivery attempts. A 202 means FCM accepted the message. Use receipts to check arrival.
+- `{"action":"issue","scope":"send","device":"DEVICE_UUID","name":"Billing","minutes":1440}` returns a token once. Use it in place of WEBHOOK_TOKEN for one device. Omit device for all devices. The receipts scope allows reading delivery receipts. Neither scope authorizes broadcast. Maximum lifetime is 525600 minutes.
+- `{"action":"issue","scope":"pair","name":"Phone"}` creates a single-use registration token valid for five minutes. The app generates the QR. On the other phone import google-services.json for the same Firebase project, scan the QR, verify the origin and connect. A failed registration may need a fresh QR.
+- `{"action":"revoke","id":"KEY_UUID"}` invalidates a grant. `{"action":"disconnect","id":"DEVICE_UUID"}` removes a device and its scoped grants.
+- Optional Cloudflare usage needs CF_ACCOUNT_ID, CF_DATABASE_ID, CF_SCRIPT_NAME and a **CF_ANALYTICS_TOKEN** secret with read-only account analytics permission. Totals are for the UTC day, subject to availability and reporting delay. They do not represent a bill or remaining account-wide allowance.
+
+For end-to-end encryption, generate a separate random 32-byte Base64 key on the trusted sender. Save it in Notify → Security & privacy → Secure delivery and in the sender's NOTIFY_KEY environment variable. Enable Require encryption after testing. Keep an offline backup. Never upload the key to Firebase or the Worker. The sender helper runs on Node.js 20+.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+# Store the output securely before sending
+echo '{"title":"Private","message":"Hello"}' | node encrypt.mjs | curl -X POST "$WEBHOOK_URL" -H "Authorization: Bearer $SEND_TOKEN" -H "Content-Type: application/json" --data-binary @-
+```
+
+The envelope uses AES-256-GCM with a fresh 12-byte nonce, AAD Notify/v1 and a 16-byte tag appended to the ciphertext. Size limits apply after wrapping. Device IDs, times, outer receipt requests and traffic size remain visible. The receiver stores decrypted content in its encrypted local history. Protect exports, notification previews, remote images, callback values and clipboard separately. Encryption does not prevent replay.
+
+## 1.5 · Administrasi dan enkripsi
+
+Simpan secret **ADMIN_TOKEN** acak minimal 32 karakter yang berbeda dari semua secret lain. Buka Beranda → FCM → Administrasi Worker, periksa domain HTTPS lalu muat dasbor. Tutup sesi setelah selesai. Tabel D1 dibuat otomatis. Token lama tetap berlaku. Ganti REGISTER_TOKEN jika perangkat yang dicabut mengetahui token bersama.
+
+- Contoh JSON di atas memakai POST ke `/api/admin` dengan Bearer ADMIN_TOKEN. Aksi list menampilkan sesi, kunci, dan maksimal 50 status pengiriman dalam tujuh hari. Log terbatas pada ID perangkat, waktu, dan status HTTP. Status 202 berarti FCM menerima permintaan.
+- Pilih send untuk mengirim atau receipts untuk membaca tanda terima. Batasi kunci ke satu ID dan tentukan masa berlaku dalam menit. Gunakan revoke untuk mencabut kunci dan disconnect untuk menghapus sesi.
+- Pilih pair untuk membuat QR sekali pakai selama lima menit. Impor google-services.json dari proyek yang sama di HP tujuan lalu pindai QR, cek domain dan sambungkan. Buat QR baru jika pendaftaran gagal.
+- Untuk statistik harian UTC, isi CF_ACCOUNT_ID, CF_DATABASE_ID, CF_SCRIPT_NAME dan secret CF_ANALYTICS_TOKEN dengan izin baca analitik akun. Data bisa terlambat dan tidak menunjukkan sisa kuota seluruh akun.
+- Buat kunci Base64 acak 32 byte di pengirim tepercaya dengan perintah Node.js di atas. Simpan sebagai NOTIFY_KEY di pengirim dan masukkan di Keamanan dan privasi → Pengiriman aman. Uji dulu, lalu aktifkan Wajib terenkripsi. Simpan cadangan privat di luar HP. Jangan kirim kunci ke Worker atau Firebase. ID, waktu, ukuran pesan dan permintaan tanda terima di luar amplop tetap terlihat. Lindungi juga hasil ekspor, gambar, clipboard, dan callback. Pesan terenkripsi tetap dapat dikirim ulang.

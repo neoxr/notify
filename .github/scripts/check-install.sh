@@ -45,6 +45,12 @@ fcmpage = sys.argv[1].split('/')[-1] in ('scan.xml','qr-image.xml','pairing.xml'
 x = str((left+right)//2 if fcmpage else left//2)
 # Keep the compact endpoint panel in view on small displays.
 end = top * 11 // 20 if fcmpage or sys.argv[1].endswith('/endpoint.xml') else top // 3
+if sys.argv[1].endswith('/chat-network.xml'):
+    # The left edge of the Home label can fall outside Chat's padded scroll area.
+    # Swipe through the content in short steps to keep Start room in view.
+    bounds = ET.parse(sys.argv[1]).find('.//node').get('bounds')
+    x = str(int(re.findall(r'\d+', bounds)[2]) // 2)
+    end = top * 11 // 20
 subprocess.run(['adb', 'shell', 'input', 'swipe', x, str(top * 3 // 4), x, str(end), '700'], check=True)
 PYTHON
     fi

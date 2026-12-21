@@ -113,7 +113,6 @@ class MainActivity : ComponentActivity() {
                         var entered by remember { mutableStateOf(!lock.locked) }
                         if (!lock.locked) LaunchedEffect(Unit) { entered = true }
                         if (entered) NotifyApp(repo, if (lock.locked) null else pendingEntry) { pendingEntry = null }
-                        if (!lock.locked) CallScreen()
                         if (lock.locked) androidx.compose.ui.window.Dialog(onDismissRequest = {},
                             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress=false,
                                 dismissOnClickOutside=false,usePlatformDefaultWidth=false,

@@ -94,11 +94,6 @@ import org.json.JSONObject
                                 }
                             }
                         }
-                        if(id!=client.id && person.optBoolean("calls")){
-                            val self=state.members.firstOrNull {it.optString("id")==client.id}
-                            CallButtons(client,id,name,state.connected && (admin || !state.locked && self?.optBoolean("muted")!=true)
-                                && (elevated || !state.locked && !silenced),close)
-                        }
                         if(id!=client.id)Row(verticalAlignment=Alignment.CenterVertically){
                             Text(t.tr("Auto-download new files","Unduh otomatis file baru"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                             Switch(id in automatic,{enable->

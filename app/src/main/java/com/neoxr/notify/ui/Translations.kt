@@ -1,20 +1,6 @@
 package com.neoxr.notify.ui
 
 internal val translations by lazy { mapOf(
-    "Call permissions required" to ("通話の権限が必要です" to "통화 권한이 필요합니다"),
-    "Call failed" to ("通話に失敗しました" to "통화 실패"),
-    "Participant unavailable" to ("相手に接続できません" to "상대방에 연결할 수 없습니다"),
-    "Flip" to ("切り替え" to "전환"),
-    "Speaker" to ("スピーカー" to "스피커"),
-    "Decline" to ("拒否" to "거절"),
-    "Accept" to ("応答" to "수락"),
-    "Calling…" to ("発信中…" to "전화 거는 중…"),
-    "Incoming call" to ("着信" to "수신 전화"),
-    "Incoming" to ("着信中" to "수신 중"),
-    "Voice call" to ("音声通話" to "음성 통화"),
-    "Video call" to ("ビデオ通話" to "영상 통화"),
-    "Call" to ("通話" to "통화"),
-    "Video" to ("ビデオ" to "영상"),
     "Choose Downloads when saving" to ("保存先にダウンロードを選択" to "저장 시 다운로드를 선택하세요"),
     "Wallpaper unavailable" to ("壁紙を使用できません" to "배경을 사용할 수 없습니다"),
     "Choose image" to ("画像を選択" to "이미지 선택"),

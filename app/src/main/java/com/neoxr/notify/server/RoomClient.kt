@@ -114,8 +114,6 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         val data=JSONObject(bytes.decodeToString())
         RoomClient(origin,data.getString("token"),data.getString("id"))
     }
-    fun call(op:String,id:String="",peer:String="",video:Boolean=false,sdp:String="")=
-        request("/call",JSONObject().put("op",op).put("id",id).put("peer",peer).put("video",video).put("sdp",sdp)){_,_->Unit}
     fun stopEvents() { runCatching { stream?.close() } }
     fun events(onData:(JSONObject)->Unit) {
         request("/events") {input,_->

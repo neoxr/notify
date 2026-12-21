@@ -24,7 +24,7 @@ class ChatService:Service() {
         // Enter foreground immediately, including when started by BOOT_COMPLETED.
         foreground("connecting",false)
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerNetworkCallback(
-            android.net.NetworkRequest.Builder().clearCapabilities().build(),network) }
+            android.net.NetworkRequest.Builder().build(),network) }
         scope.launch(Dispatchers.IO){
             for(event in wake){
                 val alive=runCatching {LanSession.restore(applicationContext)}.getOrElse {

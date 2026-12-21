@@ -60,7 +60,7 @@ import org.json.JSONObject
     var mb by remember {mutableStateOf(state.limit.toString())}
     var kick by remember {mutableStateOf<JSONObject?>(null)}
     val title=when(panel){
-        "members"->t.tr("Participants","Peserta")
+        "members"->if(admin)t.tr("Trusted devices","Perangkat tepercaya") else t.tr("Participants","Peserta")
         "limit"->t.tr("File size limit","Batas ukuran file")
         else->t.tr("Room statistics","Statistik ruang")
     }
@@ -81,6 +81,7 @@ import org.json.JSONObject
                             }
                             Column(Modifier.weight(1f)){
                                 Text(name,style=MaterialTheme.typography.titleSmall,maxLines=2)
+                                if(admin && id!="host")Text(person.optString("device")+" · "+(if(person.optBoolean("online"))"Online" else "Offline")+" · "+id.take(6),style=MaterialTheme.typography.labelSmall)
                                 if(elevated || silenced)Text(if(elevated)"Admin" else t.tr("Mute","Bisukan"),style=MaterialTheme.typography.labelSmall,color=color)
                             }
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
@@ -90,6 +91,7 @@ import org.json.JSONObject
                                         onClick={menu=false;run {client.action("mute",id,!silenced)}})
                                     if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
                                         onClick={menu=false;run {client.action("promote",id,!elevated)}})
+                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(t.tr("Revoke access","Cabut akses"))},onClick={menu=false;run {client.action("revoke",id)}})
                                     DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
                                 }
                             }

@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         lock.started()
         super.onStart()
+        com.neoxr.notify.server.LanSession.ensure(applicationContext)
         com.neoxr.notify.data.HistoryStore.get(this).prune()
     }
 

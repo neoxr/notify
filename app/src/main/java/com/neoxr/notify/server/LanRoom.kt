@@ -31,7 +31,7 @@ internal fun parseRoomPort(raw:String,automatic:Boolean=false):Int? {
     return raw.toInt().takeIf {it in 1024..65535}
 }
 
-internal class LanRoom @JvmOverloads constructor(val ip:String,private val folder:File,private val page:ByteArray,port:Int=0):Closeable {
+internal class LanRoom @JvmOverloads constructor(val ip:String,private val folder:File,private val page:ByteArray,port:Int=0,private val store:RoomStorage?=null):Closeable {
     init {require(port==0 || port in 1024..65535)}
     private val server=WebhookServer(port,"/",""){WebhookResult(404,"")}.apply {room=this@LanRoom}
     private val random=SecureRandom()
@@ -57,13 +57,22 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         partials.remove(token)?.file?.delete()
     }
     // Unfinished uploads are not delivered files. Account only for bytes already staged.
+    private var inFlight=0L
     private fun fits(size:Long,except:String?=null):Boolean =
-        total + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
+        total + inFlight + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
+    private fun reserve(size:Long,except:String?=null):Boolean {
+        if(fits(size,except))return true
+        if(store==null || size>quotaBytes)return false
+        // Do not evict history for a request that cannot fit even in an empty room.
+        val reclaimable=history.sumOf {it.optLong("size")}
+        // Stage first. A cancelled or failed upload must not erase earlier files.
+        return fits(size-reclaimable,except)
+    }
     private fun expireIdle(){
         val now=clock()
         cancelled.entries.removeAll {it.value<=now}
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
-        lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
+        if(store==null)lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
     }
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
@@ -76,7 +85,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
 
     // Called under monitor. Rebuild only this active room and retire missing attachments.
     private fun ensureFolder():Boolean {
-        if(stopped)return false
+        if(stopped || retired)return false
         if(folder.isDirectory)return true
         if(!folder.mkdirs() && !folder.isDirectory)return false
         partials.clear()
@@ -93,6 +102,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var revision=0L
     private val admins=mutableSetOf("host")
     private val muted=mutableSetOf<String>()
+    private val deviceTypes=mutableMapOf<String,String>()
     private val addresses=mutableMapOf<String,String>()
     private val blocked=mutableSetOf<String>()
     private val hidden=mutableMapOf<String,MutableSet<String>>()
@@ -101,9 +111,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var locked=false
     @Volatile private var limit=100
     private fun canPost(id:String)=id in admins || (!locked && id !in muted)
-    private fun members()=JSONArray(sessions.values.map {(id,name)->
+    private val listeners=mutableMapOf<String,Int>()
+    private fun members()=JSONArray(sessions.map {(token,user)->
+        val (id,name)=user
         JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
             .put("color",palette[id]).put("read",readThrough[id] ?: 0L)
+            .put("online",token==host || token in listeners).put("device",deviceTypes[id] ?: "Android")
     })
     private fun action(token:String,data:JSONObject):Int=synchronized(monitor) {
         val actor=sessions[token]?.first ?: return 401
@@ -119,7 +132,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             "ping" -> return 200
             "read" -> {
                 val seq=history.find {it.getString("id")==key}?.getLong("seq") ?: return 404
-                if(seq>(readThrough[actor] ?: 0L)){readThrough[actor]=seq;changed()}
+                if(seq>(readThrough[actor] ?: 0L)){readThrough[actor]=seq;changed(true)}
                 return 200
             }
             "lock" -> {
@@ -127,11 +140,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 locked=data.optBoolean("value")
                 typing.clear()
             }
-            "kick","mute","promote" -> {
+            "kick","revoke","mute","promote" -> {
                 val target=sessions.entries.find {it.value.first==key} ?: return 404
                 if(actor !in admins || key=="host" || actor==key || (actor!="host" && (key in admins || op=="promote"))) return 403
                 val enabled=data.optBoolean("value")
                 when(op){
+                    "revoke" -> {leave(target.key);code=""}
                     "kick" -> {
                         addresses[target.key]?.let { blocked.add(it) }
                         leave(target.key)
@@ -187,10 +201,14 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             else -> return 400
         }
         contentVersion++
-        changed()
+        changed(true)
         200
     }
-    private fun changed(){revision++;monitor.notifyAll()}
+    private fun changed(save:Boolean=false){
+        if(save)persist()
+        revision++
+        monitor.notifyAll()
+    }
     private fun presence(user:Pair<String,String>,kind:String) {
         record(JSONObject().put("id",UUID.randomUUID().toString()).put("sender",user.first)
             .put("name",user.second).put("kind",kind).put("at",System.currentTimeMillis()))
@@ -201,8 +219,13 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         lastSeen.remove(token)
         hidden.remove(token)
         addresses.remove(token)
+        // Keep the short-lived handle distinguishable from a forged URL.
+        // It no longer resolves to any session (HTTP 401).
+        tickets.entries.filter {it.value.session==token}.forEach {it.setValue(it.value.copy(session=""))}
         sessions.remove(token)?.let {
             val id=it.first
+            deviceTypes.remove(id)
+            typing.remove(id)
             admins.remove(id);muted.remove(id);palette.remove(id);readThrough.remove(id)
             presence(it,"leave")
         }
@@ -212,13 +235,134 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     @Volatile private var stopped=false
     @Volatile var code=""
         private set
-    val host=UUID.randomUUID().toString()
+    private var identity=UUID.randomUUID().toString()
+    @Volatile private var retired=false
+    var host=UUID.randomUUID().toString()
+        private set
+    private fun persist(){
+        if(store==null || stopped || retired)return
+        val devices=JSONArray()
+        for((token,user) in sessions){
+            val id=user.first
+            devices.put(JSONObject().put("key",token).put("id",id).put("name",user.second).put("device",deviceTypes[id] ?: "Android")
+                .put("color",palette[id]).put("admin",id in admins).put("muted",id in muted)
+                .put("read",readThrough[id] ?: 0L).put("address",addresses[token])
+                .put("cutoff",hiddenThrough[token] ?: 0L).put("hidden",JSONArray(hidden[token].orEmpty())))
+        }
+        store.write("room",JSONObject().put("identity",identity).put("serial",serial)
+            .put("locked",locked).put("limit",limit).put("blocked",JSONArray(blocked))
+            .put("devices",devices).put("rows",JSONArray(history.toList())))
+    }
+    private fun restore(data:JSONObject){
+        identity=data.getString("identity")
+        serial=data.getLong("serial")
+        locked=data.getBoolean("locked")
+        limit=data.getInt("limit")
+        val deny=data.getJSONArray("blocked")
+        repeat(deny.length()){blocked.add(deny.getString(it))}
+        val devices=data.getJSONArray("devices")
+        repeat(devices.length()){
+            val d=devices.getJSONObject(it)
+            val id=d.getString("id")
+            val token=d.getString("key")
+            if(id=="host")host=token
+            sessions[token]=id to d.getString("name")
+            deviceTypes[id]=d.getString("device")
+            palette[id]=d.getInt("color")
+            if(d.getBoolean("admin"))admins.add(id)
+            if(d.getBoolean("muted"))muted.add(id)
+            readThrough[id]=d.getLong("read")
+            if(d.has("address"))addresses[token]=d.getString("address")
+            hiddenThrough[token]=d.getLong("cutoff")
+            val ids=d.getJSONArray("hidden")
+            hidden[token]=MutableList(ids.length()){i->ids.getString(i)}.toMutableSet()
+        }
+        check(host in sessions)
+        val rows=data.getJSONArray("rows")
+        val keep=mutableSetOf<String>()
+        repeat(rows.length()){
+            val row=rows.getJSONObject(it)
+            if(row.has("size")){
+                val file=File(folder,row.getString("id"))
+                if(!file.isFile || file.length()!=row.getLong("size"))return@repeat
+                keep.add(file.name)
+                total+=file.length()
+            }
+            history.addLast(row)
+        }
+        folder.listFiles()?.filterNot {it.name in keep}?.forEach {it.delete()}
+    }
+    // Only encrypted tickets leave the host for durable browser storage.
+    private fun credentials(token:String,device:String):JSONObject {
+        val result=JSONObject().put("token",token).put("id",sessions.getValue(token).first)
+        if(store!=null){
+            result.put("ticket",store.seal(JSONObject().put("room",identity).put("token",token).put("device",device)))
+            // Offline leave can only remove this membership, never resume it.
+            result.put("exit",store.seal(JSONObject().put("room",identity).put("device","exit").put("id",sessions.getValue(token).first)))
+        }
+        return result
+    }
+    private fun resume(data:JSONObject):Pair<Int,String> = synchronized(monitor){
+        val ticket=runCatching {store?.open(data.getString("ticket"))}.getOrNull() ?: return 404 to "{}"
+        if(ticket.optString("device")=="exit")return 403 to "{}"
+        val token=ticket.getString("token")
+        val status=when {
+            retired || ticket.getString("room")!=identity -> 410
+            token !in sessions -> 401
+            else -> 200
+        }
+        if(ticket.getString("device")=="android"){
+            val nonce=data.optString("nonce")
+            if(nonce.length!=36)return 400 to "{}"
+            return 200 to JSONObject().put("status",status).put("proof",roomProof(token,nonce,status)).toString()
+        }
+        if(status!=200)return status to "{}"
+        200 to credentials(token,"web").toString()
+    }
+    var onEnd:((String)->Boolean)?=null
+    fun isAdmin(token:String):Boolean=synchronized(monitor){
+        !stopped && !retired && sessions[token]?.first in admins
+    }
+    fun serveEnded(){
+        retired=true
+        server.start()
+    }
+    fun end(){
+        synchronized(monitor){
+            retired=true
+            sessions.clear()
+            host=""
+            addresses.clear()
+            hidden.clear()
+            hiddenThrough.clear()
+            lastSeen.clear()
+            admins.clear()
+            muted.clear()
+            blocked.clear()
+            deviceTypes.clear()
+            palette.clear()
+            cancelled.clear()
+            typing.clear()
+            readThrough.clear()
+            listeners.clear()
+            tickets.clear()
+            history.clear()
+            previews.clear()
+            partials.clear()
+            code=""
+            store?.remove("room")
+            monitor.notifyAll()
+        }
+        check(folder.deleteRecursively())
+    }
     val url get()="http://$ip:${server.boundPort}"
     fun start(name:String) {
         require(folder.mkdirs() || folder.isDirectory)
-        sessions[host]="host" to name.take(32)
-        invite()
+        val saved=store?.read("room")
+        if(saved!=null)restore(saved) else sessions[host]="host" to name.take(32)
+        if(saved==null)invite()
         server.start()
+        synchronized(monitor){persist()}
     }
     fun invite():String=synchronized(monitor) {
         code=buildString {repeat(6){append(ROOM_ALPHABET[random.nextInt(32)])}}
@@ -230,7 +374,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         stopped=true
         server.stop()
         synchronized(monitor) {sessions.clear();history.clear();monitor.notifyAll()}
-        folder.deleteRecursively()
+        if(store==null)folder.deleteRecursively()
     }
 
     private fun record(row:JSONObject)=synchronized(monitor) {
@@ -240,19 +384,20 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(row.optString("sender") in admins)row.put("admin",true)
         history.addLast(row.put("seq",++serial))
         contentVersion++
-        while(history.size>100) {
+        while(history.size>100 || (store!=null && total>quotaBytes && history.isNotEmpty())) {
             val old=history.removeFirst()
             hidden.values.forEach {it.remove(old.getString("id"))}
             if(old.has("size")) {
+                previews.remove(old.getString("id"))
                 total-=old.getLong("size")
                 File(folder,old.getString("id")).delete()
             }
         }
-        revision++
-        monitor.notifyAll()
+        changed(true)
     }
 
     private fun join(ip:String,data:JSONObject):Pair<Int,String> = synchronized(monitor) {
+        if(retired || stopped)return 410 to "{}"
         val now=System.currentTimeMillis()
         expireIdle()
         if(ip in blocked)return 403 to "{}"
@@ -267,13 +412,14 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(name.isEmpty()) return 400 to "{}"
         val token=UUID.randomUUID().toString()
         val id=UUID.randomUUID().toString()
+        deviceTypes[id]=if(data.optBoolean("android"))"Android" else "Web"
         addresses[token]=ip
         palette[id]=(1..6).first {it !in palette.values}
         sessions[token]=id to name
         code=""
         lastSeen[token]=clock()
         presence(id to name,"join")
-        200 to JSONObject().put("token",token).put("id",id).toString()
+        200 to credentials(token,if(data.optBoolean("android"))"android" else "web").toString()
     }
 
     private fun events(token:String,out:OutputStream) {
@@ -300,7 +446,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     }
                     val peer=sessions.values.firstOrNull {it.first in typing && it!=sessions[token]}
                     data.put("typing",peer?.second.orEmpty())
-                        .put("people",sessions.size).put("invited",code.isNotBlank() && System.currentTimeMillis()<expires).toString()
+                        .put("people",if(store==null)sessions.size else sessions.keys.count {it==host || it in listeners}).put("invited",code.isNotBlank() && System.currentTimeMillis()<expires).toString()
                 }
             }
             out.write((packet+"\n").toByteArray())
@@ -356,6 +502,22 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             DataInputStream(input).readFully(bytes)
             JSONObject(bytes.decodeToString())
         }.getOrNull()
+        if(path=="/depart" && method=="POST"){
+            val data=json() ?: return reply(400)
+            val exit=runCatching {store?.open(data.getString("exit"))}.getOrNull() ?: return reply(404)
+            if(exit.optString("device")!="exit")return reply(403)
+            synchronized(monitor){
+                if(!retired && exit.getString("room")==identity){
+                    val key=sessions.entries.find {it.value.first==exit.getString("id")}?.key
+                    if(key!=null && key!=host)leave(key)
+                }
+            }
+            return reply(200)
+        }
+        if(path=="/resume" && method=="POST"){
+            val result=resume(json() ?: return reply(400))
+            return reply(result.first,result.second)
+        }
         if(path=="/join" && method=="POST") {
             val result=join(remote,json() ?: return reply(400))
             return reply(result.first,result.second)
@@ -375,7 +537,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val token=ticket?.session ?: h["authorization"]?.removePrefix("Bearer ") ?: return reply(401)
         val user=synchronized(monitor){
             expireIdle()
-            sessions[token]?.also { if(token!=host)lastSeen[token]=clock() }
+            sessions[token]?.also {
+                if(token!=host){
+                    lastSeen[token]=clock()
+                    addresses[token]=remote
+                }
+            }
         } ?: return reply(401)
         if(path=="/ticket" && method=="POST"){
             val data=json() ?: return reply(400)
@@ -394,14 +561,33 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         }
         if(path=="/events" && method=="GET") {
             if(!streams.tryAcquire()) return reply(503)
-            try {events(token,out)} finally {streams.release()}
+            synchronized(monitor){
+                listeners[token]=(listeners[token] ?: 0)+1
+                if(store!=null)changed()
+            }
+            try {events(token,out)} finally {
+                synchronized(monitor){
+                    val count=(listeners[token] ?: 1)-1
+                    if(count==0)listeners.remove(token) else listeners[token]=count
+                    if(store!=null)changed()
+                }
+                streams.release()
+            }
             return
         }
         if(path=="/leave" && method=="POST" && token!=host) {
             synchronized(monitor){leave(token)}
             return reply(200)
         }
-        if(method=="POST" && path=="/action")return reply(action(token,json() ?: return reply(400)))
+        if(method=="POST" && path=="/action"){
+            val command=json() ?: return reply(400)
+            if(command.optString("op")=="end"){
+                if(!isAdmin(token))return reply(403)
+                val accepted=onEnd?.invoke(token) ?: run {end();true}
+                return reply(if(accepted)200 else 403)
+            }
+            return reply(action(token,command))
+        }
         if(method=="POST" && path in setOf("/edit","/message","/file","/typing") && !synchronized(monitor){canPost(user.first)})return reply(403)
         if(method=="POST" && path=="/clear"){
             val all=json()?.optBoolean("all") ?: return reply(400)
@@ -420,7 +606,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     partials.keys.toList().forEach(::discard)
                 } else hiddenThrough[token]=serial
                 contentVersion++
-                changed()
+                changed(true)
             }
             return reply(200)
         }
@@ -437,7 +623,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                         original.put("text",text).put("edited",true)
                         typing.remove(user.first)
                         contentVersion++
-                        changed()
+                        changed(true)
                         200
                     }
                 }
@@ -461,7 +647,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             val quoted=data.optString("quote")
             if(quoted.isNotBlank() && synchronized(monitor){history.any {it.getString("id")==quoted}})row.put("quote",quoted)
             if(text.length !in 1..4000) return reply(400)
-            record(row.put("text",text))
+            synchronized(monitor){
+                if(token !in sessions || !canPost(user.first))return reply(403)
+                record(row.put("text",text))
+            }
             return reply(200)
         }
         val transfers=when {
@@ -497,8 +686,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 synchronized(monitor) {
                     if(stopped)return reply(503)
                     if(!ensureFolder())return reply(500)
-                    if(!fits(length.toLong())) return reply(412)
-                    total+=length
+                    if(!reserve(length.toLong())) return reply(412)
+                    inFlight+=length
                 }
                 val file=File(folder,id)
                 var saved=false
@@ -516,6 +705,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     }
                     synchronized(monitor){
                         if(token !in sessions || !canPost(user.first)) return reply(403)
+                        total+=length
                         record(row.put("file",name).put("size",length).put("type",type))
                     }
                     saved=true
@@ -526,7 +716,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     if(saved || e is EOFException || e is java.net.SocketException)throw e
                     return reply(writeStatus(e))
                 } finally {
-                    if(!saved) { file.delete(); synchronized(monitor) {total-=length} }
+                    synchronized(monitor){inFlight-=length}
+                    if(!saved)file.delete()
                 }
             }
             if(path.startsWith("/thumb/") && method=="GET"){
@@ -605,12 +796,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(partials[token]?.key!=key){
                 if(offset!=0L) return 409
                 discard(token)
-                if(!fits(size)) return 412
+                if(!reserve(size)) return 412
                 partials[token]=Partial(key,File(folder,UUID.randomUUID().toString()),size,now)
             }
             val part=partials.getValue(token)
             if(part.size!=size) return 409
-            if(!fits(size,token)){discard(token);return 412}
+            if(!reserve(size,token)){discard(token);return 412}
             part.touched=now
             val written=part.file.length()
             if(written>=offset+bytes.size) return if(part.pending!=null)202 else 200

@@ -277,6 +277,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 </style>
 <body hidden>
 <main id="welcome">
+<div id="roomNotice" role="status" hidden></div>
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
 <h1>Gabung chat LAN</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
 <form id="join">
@@ -359,10 +360,10 @@ $('participants').onclick=()=>{stats=false;panel()}
 $('stats').onclick=()=>{stats=true;panel()}
 const audioExt={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/webm':'weba'}
 function panel(){
-  const key=JSON.stringify([stats,locked,members.map(p=>[p.id,p.muted,p.admin]),rows.map(r=>r.id)])
+  const key=JSON.stringify([stats,locked,members.map(p=>[p.id,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
   if(key===panelKey)return
   panelKey=key
-  $('participants').textContent=tr('Peserta','Participants')+' · '+members.length
+  $('participants').textContent=(me()?.admin?tr('Perangkat tepercaya','Trusted devices'):tr('Peserta','Participants'))+' · '+members.length
   $('stats').textContent=tr('Statistik riwayat','History statistics')
   $('participants').classList.toggle('active',!stats)
   $('stats').classList.toggle('active',stats)
@@ -371,11 +372,15 @@ function panel(){
   box.replaceChildren()
   if(!stats){
     if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
+    if(me()?.admin)button(box,tr('Bubarkan ruang','End room'),()=>{
+      if(confirm(tr('Cabut semua akses dan hapus permanen riwayat serta file di host?','Revoke all access and permanently delete history and files on the host?')))action('end')
+    })
     for(const p of members){
       const item=add(box,'div','','person')
       add(item,'span',Array.from(p.name)[0],'avatar').style.color=nameColor(p)
       const line=add(item,'div','')
       add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
+      if(me()?.admin && p.id!=='host')add(line,'small',p.device+' · '+(p.online?'Online':'Offline')+' · '+p.id.slice(0,6))
       if(p.id!==user.id){
         const label=add(line,'label','')
         const check=add(label,'input','')
@@ -386,6 +391,7 @@ function panel(){
       }
       if(me()?.admin&&!p.admin){
         button(line,p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
+        button(line,tr('Cabut akses','Revoke access'),()=>{if(confirm(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
         button(line,tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
       }
     }
@@ -460,10 +466,11 @@ function previewActive(){
 function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
-  $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+(latency?' · '+latency+' ms':'')
+  if(offline){$('count').textContent='Host offline';return}
+  $('count').textContent=(me()?.admin?'Admin · ':'')+members.filter(p=>p.online!==false).length+tr(' peserta',' in room')+(latency?' · '+latency+' ms':'')
 }
 async function ping(){
-  if(!user||document.hidden)return
+  if(!user||offline||document.hidden)return
   const start=performance.now()
   try{await post('action',{op:'ping'});latency=Math.max(1,Math.round(performance.now()-start));count()}catch{}
 }
@@ -1066,17 +1073,58 @@ async function configure(){
   }
   document.querySelector('header .logo').append(document.querySelector('.brand svg').cloneNode(true))
 }
+const roomKey='notify.lan.ticket'
+let offline=false
+function roomNotice(message){
+  $('roomNotice').hidden=!message
+  $('roomNotice').textContent=message
+}
+function forgetTicket(){
+  try{localStorage.removeItem(roomKey);localStorage.removeItem('lanName');sessionStorage.removeItem('lanSession')}catch{}
+}
+function denial(status){
+  return status===410?tr('Ruang sudah dibubarkan','Room dissolved'):tr('Akses dicabut','Access revoked')
+}
+async function resumeTicket(ticket,signal){
+  const response=await fetch('/resume',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ticket}),signal,redirect:'error',cache:'no-store'})
+  if(response.status===401||response.status===410)return {denied:response.status}
+  if(!response.ok)throw Error('Host offline')
+  const session=await response.json()
+  if(!session.token||!session.ticket||!session.id)throw Error('Host offline')
+  return session
+}
+async function completeDeparture(exit){
+  try{
+    exit=exit||localStorage.getItem('notify.lan.exit')
+    if(!exit)return
+    localStorage.setItem('notify.lan.exit',exit)
+    const res=await fetch('/depart',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({exit}),keepalive:true,redirect:'error',signal:AbortSignal.timeout?.(5000)})
+    if(res.ok&&localStorage.getItem('notify.lan.exit')===exit)localStorage.removeItem('notify.lan.exit')
+  }catch{}
+}
 configure().catch(()=>{}).then(async()=>{
+  await completeDeparture()
+  let ticket
+  try{sessionStorage.removeItem('lanSession');ticket=localStorage.getItem(roomKey)}catch{}
+  if(ticket){
+    roomNotice(tr('Menyambungkan…','Connecting…'))
+    try{
+      const saved=await resumeTicket(ticket,AbortSignal.timeout?.(6000))
+      if(!saved.denied){enterSession(saved);return}
+      forgetTicket()
+      roomNotice(denial(saved.denied))
+    }catch{
+      roomNotice('Host offline')
+      if(!inviteCode)setTimeout(()=>{if(!user&&!joining)location.reload()},10000)
+    }
+  }
   if(inviteCode){
     try{$('name').value=localStorage.getItem('lanName')||''}catch{}
     if(!$('name').value.trim())$('name').value='Guest-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).slice(0,5)
     validate()
     await joinRoom()
-  }else{
-    try{
-      const saved=JSON.parse(sessionStorage.getItem('lanSession'))
-      if(!user&&saved?.token&&saved.id)enterSession(saved)
-    }catch{}
   }
 }).finally(()=>{
   document.body.hidden=false
@@ -1175,7 +1223,13 @@ function validate(){
   document.querySelectorAll('.pin span').forEach((s,i)=>s.textContent=code.value[i]||'')
   $('enter').disabled=code.value.length!==6||!$('name').value.trim()
 }
-const inviteCode=/^#[A-HJ-NP-Z2-9]{6}$/i.test(location.hash)?location.hash.slice(1).toUpperCase():''
+const invitePattern=/^#[A-HJ-NP-Z2-9]{6}$/i
+const inviteCode=invitePattern.test(location.hash)?location.hash.slice(1).toUpperCase():''
+window.addEventListener('hashchange',()=>{
+  if(!invitePattern.test(location.hash))return
+  if(!user&&!joining)location.reload()
+  else history.replaceState(null,'','/')
+})
 $('code').value=inviteCode
 history.replaceState(null,'','/')
 $('join').oninput=validate
@@ -1849,7 +1903,10 @@ function display(data){
 document.onvisibilitychange=()=>{if(!document.hidden){acknowledge();ping();document.title=title;unread=0}}
 function enterSession(session){
   user=session
-  try{sessionStorage.setItem('lanSession',JSON.stringify(user))}catch{}
+  offline=false
+  roomNotice('')
+  $('count').textContent=tr('Menyambungkan…','Connecting…')
+  try{if(session.ticket)localStorage.setItem(roomKey,session.ticket)}catch{}
   $('code').value=''
   $('welcome').hidden=true
   $('room').hidden=false
@@ -1860,15 +1917,21 @@ function enterSession(session){
   ping()
 }
 async function listen(signal){
-  let failures=0,lastPacket=Date.now()
+  let failures=0,denied=0
   while(!signal.aborted){
     const attempt=new AbortController()
     const stop=()=>attempt.abort()
     signal.addEventListener('abort',stop)
     let watchdog=setTimeout(stop,45000)
     try{
+      if(offline&&user.ticket){
+        const restored=await resumeTicket(user.ticket,attempt.signal)
+        if(signal.aborted)return
+        if(restored.denied){denied=restored.denied;break}
+        user.token=restored.token
+      }
       const res=await fetch('/events',{headers:headers(),signal:attempt.signal})
-      if(res.status===401)break
+      if(res.status===401&&!user.ticket){denied=401;break}
       if(!res.ok)throw Error()
       const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
       let buf=''
@@ -1877,7 +1940,7 @@ async function listen(signal){
         if(done||signal.aborted)break
         clearTimeout(watchdog)
         watchdog=setTimeout(stop,45000)
-        lastPacket=Date.now()
+        offline=false
         failures=0
         buf+=value
         let lines=buf.split('\n')
@@ -1890,12 +1953,14 @@ async function listen(signal){
       stop()
     }
     if(signal.aborted)return
-    if(Date.now()-lastPacket>=1800000)break
-    $('count').textContent=tr('Menghubungkan ulang…','Reconnecting…')
+    offline=true
+    writable=false
+    controls()
+    $('count').textContent='Host offline'
     $('typing').textContent='';$('typing').dataset.name='';$('typing').parentElement.classList.remove('writing')
     await new Promise(resolve=>setTimeout(resolve,1000*2**Math.min(4,failures++)))
   }
-  if(!signal.aborted){leave(false);toast(tr('Ruang terputus','Disconnected'))}
+  if(!signal.aborted){leave(false);roomNotice(denial(denied))}
 }
 function leave(explicit=true){
   if(!user)return
@@ -1906,8 +1971,11 @@ function leave(explicit=true){
   endSelection()
   $('transfers').replaceChildren()
   $('transfers').hidden=true
-  try{sessionStorage.removeItem('lanSession')}catch{}
-  if(explicit)post('leave',{}).catch(()=>{})
+  forgetTicket()
+  if(explicit){
+    if(user.exit)completeDeparture(user.exit)
+    else post('leave',{}).catch(()=>{})
+  }
   panelKey=''
   stats=false
   automatic.clear()
@@ -1916,6 +1984,11 @@ function leave(explicit=true){
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close()
   nodes.forEach(remove)
   nodes.clear()
+  $('log').replaceChildren()
+  $('people').replaceChildren()
+  $('name').value=''
+  $('code').value=''
+  validate()
   cancelEdit()
   initial=true
   field.value=''

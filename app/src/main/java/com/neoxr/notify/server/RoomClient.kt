@@ -52,8 +52,31 @@ internal class UploadControl(val progress:(Int)->Unit={}) {
 private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String,var pending:Boolean=false)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
-internal class RoomClient(val origin:String,val token:String="",val id:String="") {
-    private val uri=URI(origin)
+internal fun roomProof(token:String,nonce:String,status:Int):String {
+    val mac=javax.crypto.Mac.getInstance("HmacSHA256")
+    mac.init(javax.crypto.spec.SecretKeySpec(token.toByteArray(),"HmacSHA256"))
+    return java.util.Base64.getEncoder().encodeToString(mac.doFinal("notify-resume:$nonce:$status".toByteArray()))
+}
+
+internal class RoomClient(origin:String,val token:String="",val id:String="",val ticket:String="",val exit:String="") {
+    @Volatile var origin=origin
+        private set
+    private val uri get()=URI(origin)
+    fun profile()=JSONObject().put("mode","guest").put("origin",origin).put("token",token).put("id",id).put("ticket",ticket).put("exit",exit)
+    // Probe an untrusted discovery result without forwarding the bearer token.
+    fun reconnect(candidate:String):Int {
+        val nonce=UUID.randomUUID().toString()
+        val data=RoomClient(candidate).request("/resume",JSONObject().put("nonce",nonce).put("ticket",ticket)){input,n->
+            require(n in 1..4096)
+            val bytes=ByteArray(n.toInt())
+            DataInputStream(input).readFully(bytes)
+            JSONObject(bytes.decodeToString())
+        }
+        val status=data.getInt("status")
+        require(java.security.MessageDigest.isEqual(roomProof(token,nonce,status).toByteArray(),data.getString("proof").toByteArray()))
+        if(status==200)origin=candidate
+        return status
+    }
     @Volatile private var stream:Socket?=null
     init {
         require(origin=="http://127.0.0.1:${uri.port}" || roomOrigin(origin)==origin)
@@ -62,6 +85,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
 
     private fun <T> request(path:String,json:JSONObject?=null,part:Slice?=null,filename:String="",mime:String="",allowSave:Boolean=true,
                             read:(InputStream,Long)->T):T {
+        val uri=this.uri
         val payload=json?.toString()?.toByteArray()
         val length=part?.length?.toLong() ?: payload?.size?.toLong() ?: 0L
         require(length in 0..FILE_LIMIT.toLong())
@@ -83,8 +107,8 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         return Socket().use {socket->
             part?.control?.track(socket)
             if(path=="/events") stream=socket
-            socket.connect(InetSocketAddress(uri.host,uri.port),5000)
-            socket.soTimeout=if(part!=null)60000 else 45000
+            socket.connect(InetSocketAddress(uri.host,uri.port),if(path=="/resume" || path=="/depart")1800 else 5000)
+            socket.soTimeout=if(path=="/resume" || path=="/depart")3000 else if(part!=null)60000 else 45000
             val out=socket.getOutputStream()
             out.write(head.toByteArray())
             if(payload!=null) out.write(payload)
@@ -107,12 +131,12 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         }
     }
 
-    fun join(code:String,name:String):RoomClient=request("/join",JSONObject().put("code",code).put("name",name)) {input,n->
+    fun join(code:String,name:String):RoomClient=request("/join",JSONObject().put("code",code).put("name",name).put("android",true)) {input,n->
         require(n in 1..4096)
         val bytes=ByteArray(n.toInt())
         DataInputStream(input).readFully(bytes)
         val data=JSONObject(bytes.decodeToString())
-        RoomClient(origin,data.getString("token"),data.getString("id"))
+        RoomClient(origin,data.getString("token"),data.getString("id"),data.optString("ticket"),data.optString("exit"))
     }
     fun stopEvents() { runCatching { stream?.close() } }
     fun events(onData:(JSONObject)->Unit) {
@@ -142,6 +166,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
     fun action(op:String,key:String="",value:Boolean=false)=request("/action",JSONObject()
         .put("op",op).put("id",key).put("value",value)){_,_->Unit}
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
+    fun depart(handle:String)=request("/depart",JSONObject().put("exit",handle)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
     fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="",control:UploadControl=UploadControl()) {
         val length=file.length()

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
-import java.util.UUID
+import com.neoxr.notify.util.Network
 
 internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false, val members:List<JSONObject> = emptyList(),val locked:Boolean=false,val limit:Int=100)
 
@@ -35,6 +35,83 @@ internal object LanSession {
     @Volatile var visible=false
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var events:Job?=null
+    val mode=MutableStateFlow("")
+    val notice=MutableStateFlow("")
+    val offline=MutableStateFlow(false)
+    private val candidates=MutableStateFlow<List<String>>(emptyList())
+    private var stopDiscovery:(()->Unit)?=null
+    private val retry=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    @Volatile private var manual=""
+    private fun stopSearch(){
+        stopDiscovery?.invoke()
+        stopDiscovery=null
+        candidates.value=emptyList()
+        manual=""
+    }
+    fun scan(origin:String){
+        manual=roomOrigin(origin)
+        retry.trySend(Unit)
+    }
+    private val pendingLock=Mutex()
+    private fun flushDepartures(c:Context){
+        if(!File(c.noBackupFilesDir,"lan/departures").exists())return
+        scope.launch {
+            pendingLock.withLock {
+                val vault=RoomVault.get(c)
+                val pending=vault.read("departures") ?: return@withLock
+                val sent=mutableListOf<String>()
+                for(key in pending.keys()){
+                    val address=pending.getString(key)
+                    if(runCatching {RoomClient(address).depart(key)}.isSuccess)sent.add(key)
+                }
+                synchronized(this@LanSession){
+                    val latest=vault.read("departures") ?: return@synchronized
+                    sent.forEach {latest.remove(it)}
+                    if(latest.length()==0)vault.remove("departures") else vault.write("departures",latest)
+                }
+            }
+        }
+    }
+    @Synchronized fun leave(c:Context,current:RoomClient){
+        if(client.value!==current || room!=null)return
+        if(current.exit.isNotEmpty()){
+            val vault=RoomVault.get(c)
+            val pending=vault.read("departures") ?: JSONObject()
+            vault.write("departures",pending.put(current.exit,current.origin))
+        }
+        drop(current)
+        if(current.exit.isEmpty())scope.launch {runCatching {current.leave()}} else flushDepartures(c)
+    }
+    fun ensure(c:Context){
+        flushDepartures(c)
+        if(mode.value!="paused" && RoomVault.exists(c) && client.value==null && room==null)
+            runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
+    }
+    private suspend fun reconnect(c:Context,next:RoomClient):Boolean {
+        val saved=next.origin
+        val hint=manual
+        manual=""
+        val choices=(listOf(hint,saved)+candidates.value).filter {it.isNotBlank()}.distinct()
+        for(origin in choices){
+            if(client.value!==next)return false
+            val status=try{next.reconnect(origin)}catch(_:Exception){continue}
+            synchronized(this){
+                if(client.value!==next)return false
+                if(status==401 || status==410){
+                    drop(next)
+                    notice.value=if(status==410)"ended" else "revoked"
+                    alert(c,notice.value)
+                    return false
+                }
+                if(status==200){
+                    stopSearch()
+                    if(origin!=saved)RoomVault.get(c).write("profile",next.profile())
+                    return true
+                }
+            }
+        }
+        return false
+    }
     private var unpublish:(()->Unit)?=null
     private var context:Context?=null
 
@@ -80,22 +157,25 @@ internal object LanSession {
             }
         }
     }
-    private fun observe(c:Context,next:RoomClient){
+    private fun observe(c:Context,next:RoomClient,restoring:Boolean=false){
+        offline.value=false
+        notice.value=""
         context=c.applicationContext
         client.value=next
-        runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
+        if(!restoring)runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
         events=scope.launch {
             var seen:Set<String>?=null
             var failures=0
-            var offlineSince=0L
+            var verify=restoring && next.id!="host" && next.ticket.isNotEmpty()
             while(isActive && client.value===next){
                 var rejected=false
                 try {
+                    if(verify && !reconnect(c,next))throw java.io.IOException("Host offline")
                     next.events {data->
                         synchronized(this@LanSession){
                             if(client.value!==next) return@events
                             failures=0
-                            offlineSince=0L
+                            offline.value=false
                             val items=data.optJSONArray("messages")
                             val rows=if(items==null) state.value.rows else mergeChatRows(state.value.rows,items)
                             if(items!=null){
@@ -122,20 +202,27 @@ internal object LanSession {
                 synchronized(this@LanSession){
                     if(client.value!==next) return@launch
                     state.value=state.value.copy(connected=false,typing="")
-                    val now=android.os.SystemClock.elapsedRealtime()
-                    if(offlineSince==0L)offlineSince=now
-                    if((rejected || now-offlineSince>SESSION_GRACE_MS) && next.id!="host"){
+                    offline.value=true
+                    verify=next.id!="host" && next.ticket.isNotEmpty()
+                    if(rejected && !verify && next.id!="host"){
                         drop(next)
-                        alert(c,"ended")
+                        notice.value="revoked"
                         return@launch
                     }
+                    if(verify && stopDiscovery==null)stopDiscovery=discover(c){found->
+                        candidates.value=found
+                        if(found.isNotEmpty())retry.trySend(Unit)
+                    }
                 }
-                delay(1000L shl failures.coerceAtMost(4))
+                val wait=1000L shl failures.coerceAtMost(4)
+                if(verify)withTimeoutOrNull(wait){retry.receive()} else delay(wait)
                 failures++
             }
         }
     }
-    private fun disconnect(){
+    private fun disconnect(stopService:Boolean=true){
+        stopSearch()
+        offline.value=false
         savedFiles.value=emptyMap()
         automatic.value=emptySet()
         events?.cancel()
@@ -144,18 +231,29 @@ internal object LanSession {
         client.value?.stopEvents()
         client.value=null
         state.value=RoomState()
-        context?.let {read(it);it.stopService(Intent(it,ChatService::class.java))}
+        context?.let {read(it);if(stopService)it.stopService(Intent(it,ChatService::class.java))}
         context=null
     }
     val client=MutableStateFlow<RoomClient?>(null)
     val invitation=MutableStateFlow("")
     @Volatile private var room:LanRoom?=null
 
-    @Synchronized fun host(c:Context,ip:String,name:String,port:Int) {
-        check(room==null && client.value==null && localAddress(ip))
-        if(port==SettingsRepository.get(c).settings.value.port) throw java.net.BindException()
-        val folder=File(c.noBackupFilesDir,"chat-${UUID.randomUUID()}")
-        val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port)
+    private fun detachServer(){
+        unpublish?.invoke()
+        unpublish=null
+        room?.close()
+        room=null
+        invitation.value=""
+    }
+    private fun bind(c:Context,ip:String,name:String,port:Int,kind:String,restoring:Boolean){
+        val vault=RoomVault.get(c)
+        val folder=File(vault.root,"files")
+        val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port,vault)
+        next.onEnd={token->
+            synchronized(this@LanSession){
+                if(room!==next || !next.isAdmin(token))false else {stopHost();true}
+            }
+        }
         next.thumbnail=::chatThumbnail
         next.resource={path->c.assets.open(path).use {it.readBytes()}}
         next.font={path->
@@ -173,28 +271,112 @@ internal object LanSession {
                 .put("ink","#%06X".format(accent.foreground().toArgb() and 0xffffff))
                 .put("glass",theme.blur).put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
         }
-        try { next.start(name) } catch(e:Exception) {next.close();throw e}
+        try {
+            if(kind=="ended")next.serveEnded() else next.start(name)
+            vault.write("profile",JSONObject().put("mode",kind).put("ip",ip)
+                .put("port",java.net.URI(next.url).port).put("name",name))
+        }catch(e:Exception){next.close();throw e}
         room=next
+        mode.value=kind
         unpublish=advertise(c,next.url)
-        invitation.value=next.code
-        observe(c,RoomClient(next.url,next.host,"host"))
+        if(kind!="ended"){
+            invitation.value=next.code
+            observe(c,RoomClient(next.url,next.host,"host"),restoring)
+        }
+    }
+    @Synchronized fun host(c:Context,ip:String,name:String,port:Int) {
+        check(client.value==null && localAddress(ip))
+        val vault=RoomVault.get(c)
+        val old=vault.read("profile")
+        check(old==null || old.getString("mode")=="ended")
+        if(port==SettingsRepository.get(c).settings.value.port)throw java.net.BindException()
+        detachServer()
+        bind(c,ip,name,port,"host",false)
+    }
+    // Called by the foreground service on start and while waiting for LAN after boot.
+    @Synchronized fun restore(c:Context):Boolean {
+        if(client.value?.id?.let {it!="host"}==true){
+            if(offline.value)retry.trySend(Unit)
+            return true
+        }
+        val ips=Network.ipv4Addresses(true).filter(::localAddress)
+        if(room?.ip in ips)return true
+        if(room!=null){detachServer();disconnect(false)}
+        val vault=RoomVault.get(c)
+        val data=vault.read("profile") ?: return false
+        val kind=data.getString("mode")
+        mode.value=kind
+        if(kind=="paused")return false
+        if(kind=="guest"){
+            observe(c,RoomClient(data.getString("origin"),data.getString("token"),data.getString("id"),data.getString("ticket"),data.optString("exit")),true)
+            return true
+        }
+        if(kind=="ended"){
+            vault.remove("room")
+            File(vault.root,"files").deleteRecursively()
+        }
+        val ip=data.optString("ip").takeIf {it in ips} ?: ips.firstOrNull() ?: return true
+        val port=data.getInt("port")
+        val requested=if(port==SettingsRepository.get(c).settings.value.port)0 else port
+        try{bind(c,ip,data.optString("name"),requested,kind,true)}
+        catch(_:java.net.BindException){bind(c,ip,data.optString("name"),0,kind,true)}
+        return true
     }
     @Synchronized fun invite(){invitation.value=room?.invite().orEmpty()}
+    @Synchronized fun pause(c:Context){
+        val vault=RoomVault.get(c)
+        val profile=requireNotNull(vault.read("profile"))
+        check(profile.getString("mode")=="host")
+        vault.write("profile",profile.put("mode","paused"))
+        mode.value="paused"
+        detachServer()
+        disconnect()
+        c.stopService(Intent(c,ChatService::class.java))
+    }
+    @Synchronized fun resumeHost(c:Context,port:Int?=null){
+        val vault=RoomVault.get(c)
+        val profile=requireNotNull(vault.read("profile"))
+        check(profile.getString("mode")=="paused")
+        if(port!=null){
+            if(port==SettingsRepository.get(c).settings.value.port)throw java.net.BindException()
+            profile.put("port",port)
+        }
+        vault.write("profile",profile.put("mode","host"))
+        mode.value="host"
+        c.startForegroundService(Intent(c,ChatService::class.java))
+    }
     @Synchronized fun stopHost() {
         val current=room ?: return
-        unpublish?.invoke()
-        unpublish=null
-        room=null
-        disconnect()
+        val c=context ?: return
+        val vault=RoomVault.get(c)
+        val profile=requireNotNull(vault.read("profile"))
+        check(profile.getString("mode")=="host")
+        // A status-only listener lets offline members learn of dissolution.
+        vault.write("profile",profile.put("mode","ended").put("name",""))
+        mode.value="ended"
         invitation.value=""
-        current.close()
+        disconnect(false)
+        current.end()
+    }
+    @Synchronized fun stopResponder(c:Context){
+        if(mode.value!="ended")return
+        detachServer()
+        RoomVault.get(c).remove("profile")
+        mode.value=""
+        c.stopService(Intent(c,ChatService::class.java))
     }
     @Synchronized fun join(c:Context,next:RoomClient) {
-        check(room==null && client.value==null)
+        val vault=RoomVault.get(c)
+        check(client.value==null && vault.read("profile")?.getString("mode") in listOf(null,"ended"))
+        detachServer()
+        vault.write("profile",next.profile())
+        mode.value="guest"
         observe(c,next)
     }
     @Synchronized fun drop(current:RoomClient) {
         if(client.value===current && room==null) {
+            context?.let {RoomVault.get(it).remove("profile")}
+            mode.value=""
             disconnect()
         }
     }

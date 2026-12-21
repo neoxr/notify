@@ -1,0 +1,189 @@
+package com.neoxr.notify.server
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import javax.crypto.KeyGenerator
+
+class PermanentRoomTest {
+    private val root=Files.createTempDirectory("permanent").toFile()
+    private val files=File(root,"files")
+    private val key=KeyGenerator.getInstance("AES").apply {init(256)}.generateKey()
+    private val storage=RoomStorage(root,key)
+    private fun host()=LanRoom("127.0.0.1",files,byteArrayOf(),0,RoomStorage(root,key)).apply {start("Host")}
+    private fun LanRoom.owner()=RoomClient(url,host,"host")
+    private fun LanRoom.add(name:String)=RoomClient(url).join(invite(),name)
+    private fun RoomClient.snapshot():JSONObject {
+        var result:JSONObject?=null
+        runCatching {events {result=it;stopEvents()}}
+        return requireNotNull(result)
+    }
+    private fun post(url:String,body:JSONObject):Pair<Int,JSONObject> {
+        val conn=URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod="POST"
+        conn.setRequestProperty("Content-Type","application/json")
+        conn.doOutput=true
+        conn.outputStream.use {it.write(body.toString().toByteArray())}
+        val code=conn.responseCode
+        return code to if(code==200)JSONObject(conn.inputStream.bufferedReader().use {it.readText()}) else JSONObject()
+    }
+    @org.junit.After fun cleanup(){root.deleteRecursively()}
+
+    @Test fun stopRestartAndRediscoverWithSameToken(){
+        val guest=host().use {room->
+            val guest=room.add("Sam")
+            guest.send("persist this")
+            guest.upload("file".byteInputStream(),4,"memo.txt","text/plain",true)
+            room.owner().action("promote",guest.id,true)
+            room.owner().action("lock",value=true)
+            storage.write("profile",guest.profile())
+            for(name in listOf("profile","room")){
+                val body=File(root,name).readBytes().decodeToString()
+                assertFalse(body.contains(guest.token))
+                assertFalse(body.contains("persist this"))
+            }
+            guest
+        }
+        assertTrue(files.isDirectory)
+        val saved=storage.read("profile")!!
+        val restored=RoomClient(saved.getString("origin"),saved.getString("token"),saved.getString("id"),saved.getString("ticket"))
+        host().use {room->
+            assertEquals(200,restored.reconnect(room.url))
+            assertEquals(room.url,restored.origin)
+            assertEquals("",room.code)
+            val state=restored.snapshot()
+            assertTrue(state.getBoolean("locked"))
+            assertTrue(state.getJSONArray("members").getJSONObject(1).getBoolean("admin"))
+            val rows=state.getJSONArray("messages")
+            assertEquals("persist this",rows.getJSONObject(1).getString("text"))
+            val out=ByteArrayOutputStream()
+            restored.download(rows.getJSONObject(2).getString("id"),out)
+            assertEquals("file",out.toString())
+        }
+    }
+
+    @Test fun leaveRevokeAndKickArePerDeviceEvenAfterRestart(){
+        val guests=host().use {room->
+            val people=(1..4).map {room.add("device$it")}
+            assertEquals(4,people.map {it.token}.distinct().size)
+            people[0].leave()
+            room.owner().action("revoke",people[1].id)
+            room.owner().action("kick",people[2].id)
+            people
+        }
+        host().use {room->
+            guests.take(3).forEach {assertEquals(401,it.reconnect(room.url))}
+            assertEquals(200,guests.last().reconnect(room.url))
+            assertEquals(2,guests.last().snapshot().getJSONArray("members").length())
+        }
+    }
+
+    @Test fun idleIsNotLeaveAndAnotherHostCannotClaimDevice(){
+        host().use {room->
+            var time=0L
+            room.clock={time}
+            val guest=room.add("offline")
+            time+=SESSION_GRACE_MS*100
+            guest.action("ping")
+            val other=RoomStorage(File(root,"other"),KeyGenerator.getInstance("AES").generateKey())
+            LanRoom("127.0.0.1",File(other.root,"files"),byteArrayOf(),0,other).use {unknown->
+                unknown.start("Other")
+                assertTrue(runCatching {guest.reconnect(unknown.url)}.isFailure)
+                assertEquals(room.url,guest.origin)
+            }
+            assertEquals(200,guest.reconnect(room.url))
+        }
+    }
+
+    @Test fun endDeletesFilesAndRejectsReturningOfflineMembers(){
+        val guest=host().use {room->
+            val member=room.add("offline")
+            member.upload("data".byteInputStream(),4,"item.txt","text/plain",true)
+            room.end()
+            assertFalse(files.exists())
+            assertNull(storage.read("room"))
+            assertEquals(410,member.reconnect(room.url))
+            assertTrue(runCatching {member.send("after")}.isFailure)
+            member
+        }
+        LanRoom("127.0.0.1",files,byteArrayOf(),0,storage).use {responder->
+            responder.serveEnded()
+            assertEquals(410,guest.reconnect(responder.url))
+        }
+        host().use {newRoom->
+            assertEquals(410,guest.reconnect(newRoom.url))
+            assertEquals(0,newRoom.owner().snapshot().getJSONArray("messages").length())
+        }
+    }
+
+    @Test fun browserTicketRestoresAndExpiresOnRevokeOrEnd(){
+        val browser=host().use {room->
+            post(room.url+"/join",JSONObject().put("code",room.code).put("name","Web")).second
+        }
+        val body=JSONObject().put("ticket",browser.getString("ticket"))
+        assertFalse(body.toString().contains(browser.getString("token")))
+        host().use {room->
+            assertEquals(browser.getString("id"),post(room.url+"/resume",body).second.getString("id"))
+            room.owner().action("revoke",browser.getString("id"))
+            assertEquals(401,post(room.url+"/resume",body).first)
+            room.end()
+            assertEquals(410,post(room.url+"/resume",body).first)
+        }
+    }
+
+    @Test fun oldestFilesAndHistoryAreBounded(){
+        host().use {room->
+            room.quotaBytes=5
+            val member=room.add("Sam")
+            for(name in listOf("one","two"))member.upload(name.byteInputStream(),3,name,"text/plain",true)
+            assertEquals("two",files.listFiles()!!.single().readText())
+            repeat(103){member.send("row $it")}
+            assertEquals(0,files.listFiles()!!.size)
+        }
+        host().use {room->
+            val rows=room.owner().snapshot().getJSONArray("messages")
+            assertEquals(100,rows.length())
+            assertEquals("row 3",rows.getJSONObject(0).getString("text"))
+        }
+    }
+
+    @Test fun onlyAdminsCanDissolveAndEndInvalidatesEveryone(){
+        host().use {room->
+            val admin=room.add("Sam")
+            val other=room.add("Guest")
+            assertEquals(403,(runCatching {admin.action("end")}.exceptionOrNull() as RoomError).status)
+            room.owner().action("promote",admin.id,true)
+            admin.action("end")
+            assertEquals(410,other.reconnect(room.url))
+            assertEquals(410,admin.reconnect(room.url))
+            assertNull(storage.read("room"))
+        }
+    }
+
+    @Test fun delayedExitCannotResumeOrRevokeAnotherDevice(){
+        val guests=host().use {room->room.add("one") to room.add("two")}
+        host().use {room->
+            val exit=guests.first.exit
+            assertEquals(403,post(room.url+"/resume",JSONObject().put("ticket",exit)).first)
+            val anonymous=RoomClient(room.url)
+            anonymous.depart(exit)
+            anonymous.depart(exit)
+            assertEquals(401,guests.first.reconnect(room.url))
+            assertEquals(200,guests.second.reconnect(room.url))
+        }
+    }
+
+    @Test fun tamperedEncryptedProfileIsRejected(){
+        storage.write("profile",JSONObject().put("id","not plaintext"))
+        val file=File(root,"profile")
+        val data=file.readBytes()
+        data[data.lastIndex]=(data.last().toInt() xor 1).toByte()
+        file.writeBytes(data)
+        assertTrue(runCatching {storage.read("profile")}.isFailure)
+    }
+}

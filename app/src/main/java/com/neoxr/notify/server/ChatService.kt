@@ -14,33 +14,66 @@ import com.neoxr.notify.ui.stringsFor
 // Hosts and guests keep their room connection independently of the webhook listener.
 class ChatService:Service() {
     private val scope=CoroutineScope(Dispatchers.Main.immediate+SupervisorJob())
+    private val wake=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val network=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onLinkPropertiesChanged(n:android.net.Network,p:android.net.LinkProperties){wake.trySend(Unit)}
+        override fun onLost(n:android.net.Network){wake.trySend(Unit)}
+    }
     override fun onCreate(){
         super.onCreate()
-        val notification=chatNotification(this,"connected")
-        if(android.os.Build.VERSION.SDK_INT>=29){
-            scope.launch {
-                RoomAudio.track.map {it!=null}.distinctUntilChanged().collect {active->
-                    val media=if(active)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-                    startForeground(8711,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or media)
+        // Enter foreground immediately, including when started by BOOT_COMPLETED.
+        foreground("connecting",false)
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerNetworkCallback(
+            android.net.NetworkRequest.Builder().clearCapabilities().build(),network) }
+        scope.launch(Dispatchers.IO){
+            for(event in wake){
+                val alive=runCatching {LanSession.restore(applicationContext)}.getOrElse {
+                    delay(5000)
+                    wake.trySend(Unit)
+                    true
+                }
+                if(!alive){stopSelf();break}
+                if(LanSession.mode.value=="host" && LanSession.client.value==null){
+                    delay(5000)
+                    wake.trySend(Unit)
                 }
             }
+        }
+        scope.launch {
+            combine(LanSession.mode,LanSession.state,LanSession.offline,RoomAudio.track){mode,state,offline,track->
+                val kind=when {
+                    mode=="ended" -> "retired"
+                    offline -> "offline"
+                    state.connected -> "connected"
+                    else -> "connecting"
+                }
+                kind to (track!=null)
+            }.distinctUntilChanged().collect {(kind,playing)->foreground(kind,playing)}
+        }
+    }
+    private fun foreground(kind:String,playing:Boolean){
+        val notification=chatNotification(this,kind)
+        if(android.os.Build.VERSION.SDK_INT>=29){
+            val media=if(playing)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+            startForeground(8711,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or media)
         }else startForeground(8711,notification)
     }
     override fun onDestroy(){
+        runCatching {getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(network)}
         scope.cancel()
         RoomAudio.close()
         super.onDestroy()
     }
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        if(LanSession.client.value==null) stopSelf()
-        return START_NOT_STICKY
+        wake.trySend(Unit)
+        return START_STICKY
     }
 }
 
 internal fun chatNotification(c:Context,kind:String):Notification {
     val t=stringsFor(SettingsRepository.get(c).settings.value.language)
-    val low=kind=="connected"
+    val low=kind in setOf("connected","connecting","offline","retired")
     val channel=if(low) "chat_connection" else "chat_events"
     val manager=c.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(channel,if(low) t.tr("Chat connection","Koneksi chat") else "LAN chat",
@@ -53,7 +86,11 @@ internal fun chatNotification(c:Context,kind:String):Notification {
         "join" -> t.tr("A participant joined","Peserta bergabung")
         "leave" -> t.tr("A participant left","Peserta keluar")
         "file" -> t.tr("New attachment","Lampiran baru")
-        "ended" -> t.tr("Room disconnected","Ruang terputus")
+        "ended" -> t.tr("Room dissolved","Ruang sudah dibubarkan")
+        "revoked" -> t.tr("Access revoked","Akses dicabut")
+        "offline" -> "Host offline"
+        "connecting" -> t.tr("Connecting…","Menyambungkan…")
+        "retired" -> t.tr("Room dissolved · notifying returning devices","Ruang dibubarkan · memberi tahu perangkat yang kembali")
         else -> t.tr("New message","Pesan baru")
     }
     return Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_notify_chat)

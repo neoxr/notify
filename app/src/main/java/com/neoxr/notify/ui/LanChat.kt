@@ -128,6 +128,8 @@ internal fun LanChat() {
     val t=LocalStrings.current
     val c=LocalContext.current.applicationContext
     val client by LanSession.client.collectAsStateWithLifecycle()
+    val mode by LanSession.mode.collectAsStateWithLifecycle()
+    val notice by LanSession.notice.collectAsStateWithLifecycle()
     // An active invite can outlive the tab. Only creating a room or tapping Invite opens it.
     val inviteDialog=remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
@@ -175,7 +177,25 @@ internal fun LanChat() {
         if(status.isNotEmpty()) Text(status,color=MaterialTheme.colorScheme.error)
         if(busy && client==null) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
         val active=client
-        if(active==null) {
+        if(active==null && mode in listOf("paused","host","guest")){
+            var custom by remember {mutableStateOf("")}
+            Panel(t.tr("Permanent room","Ruang permanen")){
+                if(mode=="paused"){
+                    Text(t.tr("Server stopped. Leave port blank to reuse the previous port.","Server mati. Kosongkan port untuk memakai port sebelumnya."))
+                    PortField(custom,true,false){custom=it}
+                    Button({run {LanSession.resumeHost(c,custom.toIntOrNull())}},enabled=!busy && (custom.isBlank() || parseRoomPort(custom)!=null)){
+                        Text(t.tr("Start server","Aktifkan server"))
+                    }
+                }else{
+                    Text(t.tr("Connecting… Waiting for LAN","Menyambungkan… Menunggu LAN"))
+                    if(mode=="host")TextButton({run {LanSession.pause(c)}}){Text(t.tr("Stop server","Matikan server"))}
+                }
+            }
+        }else if(active==null) {
+            if(notice.isNotEmpty())Text(if(notice=="ended")t.tr("Room dissolved","Ruang sudah dibubarkan") else t.tr("Access revoked","Akses dicabut"))
+            if(mode=="ended")TextButton({run {LanSession.stopResponder(c)}}){
+                Text(t.tr("Stop notifying offline devices","Berhenti memberi tahu perangkat offline"))
+            }
             var name by remember {mutableStateOf(android.os.Build.MODEL.take(32))}
             var address by remember {mutableStateOf("")}
             var port by remember {mutableStateOf("")}
@@ -220,6 +240,8 @@ internal fun LanChat() {
                     "Gunakan Wi-Fi tepercaya. HTTP lokal tidak terenkripsi. Semua peserta bisa melihat pesan dan file."),style=MaterialTheme.typography.bodySmall)
                 Field(t.tr("Display name","Nama tampilan"),name){name=it.take(32)}
                 Panel(t.tr("Create room","Buat ruang")) {
+                    Text(t.tr("Keeps 100 entries and 10 GiB. Oldest entries are removed first. Restarts automatically after reboot.",
+                        "Menyimpan 100 entri dan 10 GiB. Entri terlama dihapus lebih dulu. Server aktif kembali setelah HP dinyalakan."),style=MaterialTheme.typography.bodySmall)
                     Text(if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
                         else t.tr("Invite phones and browsers · 100 MiB per file","Undang HP dan browser · 100 MiB per file"),style=MaterialTheme.typography.bodyMedium)
                     if(ips.size>1) Chips(ips,ip){ip=it}
@@ -294,6 +316,14 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     }
     val groups=remember(messages,selecting){if(selecting)messages.map {listOf(it)} else chatAlbums(messages)}
     val connected=state.connected
+    val offline by LanSession.offline.collectAsStateWithLifecycle()
+    var rescan by remember {mutableStateOf(false)}
+    if(rescan)QrScanner({rescan=false}){raw->
+        rescan=false
+        runCatching {LanSession.scan(raw.substringBefore('#'))}.onFailure {
+            android.widget.Toast.makeText(c,t.tr("Invalid LAN QR","QR LAN tidak valid"),android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val people=state.people
     var show by inviteDialog
     LaunchedEffect(invite){if(invite.isEmpty()) show=false}
@@ -302,6 +332,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     var qr by remember {mutableStateOf(true)}
     var text by remember {mutableStateOf("")}
     var end by remember {mutableStateOf(false)}
+    var dissolve by remember {mutableStateOf(false)}
     var panel by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf("")}
     var quote by remember {mutableStateOf("")}
@@ -564,7 +595,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         Column(Modifier.weight(1f)){
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
             val status=if(connected)(if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+
-                (if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…")
+                (if(latency>=0)" · $latency ms" else "") else if(offline)"Host offline" else t.tr("Connecting…","Menyambungkan…")
             AnimatedContent(targetState=if(connected)state.typing else "",modifier=Modifier.fillMaxWidth(),transitionSpec={
                 (fadeIn(tween(160))+slideInVertically(tween(160)){it/3}) togetherWith
                     (fadeOut(tween(120))+slideOutVertically(tween(120)){-it/3})
@@ -578,21 +609,26 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 }
             }
         }
+        if(!host && offline)TextButton({rescan=true}){Text(t.tr("Scan QR","Pindai QR"))}
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
         IconButton({end=true},enabled=!busy){
-            Icon(painterResource(R.drawable.chat_exit),if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"))
+            Icon(painterResource(R.drawable.chat_exit),if(host)t.tr("End room","Bubarkan ruang") else t.tr("Leave","Keluar"))
         }
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
             RoomOptions(menu,{menu=false}) {
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_hide,19)},text={Text(t.tr("Select","Pilih"))},enabled=selectable.isNotEmpty(),onClick={menu=false;selecting=true})
-                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(if(admin)t.tr("Trusted devices","Perangkat tepercaya") else t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
                 if(admin)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
+                if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                    text={Text(t.tr("Stop server","Matikan server"))},onClick={menu=false;execute {LanSession.pause(c)}})
+                if(admin && !host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                    text={Text(t.tr("End room","Bubarkan ruang"),color=colors.error)},onClick={menu=false;dissolve=true;end=true})
                 HorizontalDivider()
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_clear,19,colors.error)},text={Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)},enabled=!busy && connected,onClick={menu=false;everyone=false;clear=true})
-                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_exit,19,colors.error)},text={Text(if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"),color=colors.error)},onClick={menu=false;end=true})
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_exit,19,colors.error)},text={Text(if(host)t.tr("End room","Bubarkan ruang") else t.tr("Leave","Keluar"),color=colors.error)},onClick={menu=false;end=true})
             }
         }
     }
@@ -611,12 +647,15 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         confirmButton={TextButton({val all=everyone;clear=false;execute {client.clear(all)}},enabled=!busy){
             Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)
         }},dismissButton={TextButton({clear=false}){Text(t.cancelColor)}})
-    if(end) AlertDialog(onDismissRequest={end=false},
-        title={Text(if(host)t.tr("End room and delete shared files?","Tutup ruang dan hapus file bersama?") else t.tr("Leave room?","Keluar dari ruang?"))},
-        confirmButton={Button({end=false;execute {
-            if(host) LanSession.stopHost() else {LanSession.drop(client);runCatching {client.leave()}}
+    if(end) AlertDialog(onDismissRequest={end=false;dissolve=false},
+        title={Text(if(host || dissolve)t.tr("End room?","Bubarkan ruang?") else t.tr("Leave room?","Keluar dari ruang?"))},
+        text={Text(if(host || dissolve)t.tr("Revoke all devices and permanently delete chat and shared files on this host. To keep the room, choose Stop server instead.",
+            "Semua akses dicabut. Riwayat dan file bersama di host dihapus permanen. Pilih Matikan server untuk mempertahankan ruang.")
+            else t.tr("Only this device will lose access.","Hanya perangkat ini yang kehilangan akses."))},
+        confirmButton={Button({val remote=dissolve;end=false;dissolve=false;execute {
+            if(host)LanSession.stopHost() else if(remote)client.action("end") else LanSession.leave(c,client)
         }},enabled=!busy){Text(t.tr("Confirm","Konfirmasi"))}},
-        dismissButton={TextButton({end=false}){Text(t.cancelColor)}})
+        dismissButton={TextButton({end=false;dissolve=false}){Text(t.cancelColor)}})
     if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {

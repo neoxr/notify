@@ -11,6 +11,7 @@ class BootReceiver : BroadcastReceiver() {
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
 
+        LanSession.ensure(context)
         val settings = SettingsRepository.get(context).settings.value
         if (settings.autoStart && settings.serverEnabled) {
             runCatching { WebhookService.start(context) }

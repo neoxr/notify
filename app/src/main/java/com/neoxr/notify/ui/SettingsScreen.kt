@@ -58,6 +58,7 @@ private val presets = listOf(
 )
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
     val context = LocalContext.current
     val t = LocalStrings.current
@@ -245,20 +246,18 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
-            val themes = listOf("system" to t.themeSystem, "glass" to "Glass Blur", "light" to t.themeLight, "dark" to t.themeDark, "amoled" to "AMOLED")
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            val themes = listOf("system" to t.themeSystem, "dark_blur" to "Dark Blur",
+                "light_blur" to "Light Blur", "light" to t.themeLight, "dark" to t.themeDark, "amoled" to "AMOLED")
+            val selectedTheme=resolveTheme(settings.themeMode,androidx.compose.foundation.isSystemInDarkTheme())
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 themes.forEach { (id, label) ->
                     FilterChip(
-                        selected = settings.themeMode == id,
+                        selected = selectedTheme.id == id,
                         onClick = { repo.update { it.copy(themeMode = id) } },
                         label = { Text(label) }
                     )
                 }
             }
-            WallpaperSetting()
             Text(t.fontChoice, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(false to t.appFont, true to t.androidFont).forEach { (system, label) ->

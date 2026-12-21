@@ -167,15 +167,11 @@ internal object LanSession {
         next.style={
             val settings=SettingsRepository.get(c).settings.value
             val accent=resolveAccent(settings.accent)
-            val dark=when(settings.themeMode){
-                "dark","amoled" -> true
-                "light" -> false
-                else -> c.resources.configuration.uiMode and 48 == 32
-            }
-            JSONObject().put("lang",stringsFor(settings.language).language).put("dark",dark)
+            val theme=resolveTheme(settings.themeMode,c.resources.configuration.uiMode and 48 == 32)
+            JSONObject().put("lang",stringsFor(settings.language).language).put("dark",theme.dark)
                 .put("accent","#%06X".format(accent.toArgb() and 0xffffff))
                 .put("ink","#%06X".format(accent.foreground().toArgb() and 0xffffff))
-                .put("glass",settings.themeMode=="glass").put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
+                .put("glass",theme.blur).put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
         }
         try { next.start(name) } catch(e:Exception) {next.close();throw e}
         room=next

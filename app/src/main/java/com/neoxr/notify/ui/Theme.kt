@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -83,15 +82,37 @@ private fun typography(family: FontFamily) = Typography().let {
 private val appType = typography(jakarta)
 private val systemType = typography(FontFamily.Default)
 
+internal data class ResolvedTheme(val id:String,val dark:Boolean,val blur:Boolean)
+
+// Keep the appearance of backups created before the two blur variants were split.
+internal fun resolveTheme(mode:String,systemDark:Boolean):ResolvedTheme {
+    val id=when(mode){
+        "glass" -> if(systemDark)"dark_blur" else "light_blur"
+        "light","dark","amoled","dark_blur","light_blur" -> mode
+        else -> "system"
+    }
+    val dark=when(id){
+        "system" -> systemDark
+        "light","light_blur" -> false
+        else -> true
+    }
+    return ResolvedTheme(id,dark,id=="dark_blur" || id=="light_blur")
+}
+
 @Composable
 internal fun SystemBarColors(background: Color) {
     val view = LocalView.current
-    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        ?: (view.context as? android.app.Activity)?.window ?: return
+    val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    val window = dialog ?: generateSequence(view.context) {
+        (it as? android.content.ContextWrapper)?.baseContext
+    }.filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return
+    val light = background.luminance() > .5f
     SideEffect {
-        val light = background.luminance() > .5f
+        // The activity draws a solid backdrop under navigationBars, even on Android 15.
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        if (android.os.Build.VERSION.SDK_INT < 35) window.navigationBarColor = background.toArgb()
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = if(dialog==null)android.graphics.Color.TRANSPARENT
+            else if(light)android.graphics.Color.WHITE else android.graphics.Color.BLACK
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         bars.isAppearanceLightStatusBars = light
         bars.isAppearanceLightNavigationBars = light
@@ -100,7 +121,8 @@ internal fun SystemBarColors(background: Color) {
 
 @Composable
 fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, shape: String, content: @Composable () -> Unit) {
-    val dark = mode == "amoled" || mode == "dark" || (mode != "light" && isSystemInDarkTheme())
+    val theme = resolveTheme(mode,isSystemInDarkTheme())
+    val dark = theme.dark
     val accent = resolveAccent(accentId)
     val ink = if (dark) Color.White else Color(0xFF19191B)
     val paper = if (dark) Color(0xFF242426) else Color(0xFFF4F4F2)
@@ -124,6 +146,6 @@ fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, shape: Stri
             RoundedCornerShape(radius.dp), RoundedCornerShape((radius+6).dp)
         ),
         typography = if (systemFont) systemType else appType,
-        content = {androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides (mode=="glass"),content=content)}
+        content = {androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides theme.blur,content=content)}
     )
 }

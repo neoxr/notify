@@ -263,6 +263,12 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 .glass #room{background:color-mix(in srgb,var(--paper) 72%,transparent);border:1px solid #fff3;backdrop-filter:blur(22px)}
 .glass #room header,.glass .composer{background:linear-gradient(140deg,#ffffff19,#80808015)}
 .glass #log article:not(.mine) :is(.bubble,.attachment){background:color-mix(in srgb,var(--paper) 80%,transparent);box-shadow:inset 0 1px #ffffff29}
+.zoom.swipeAlbum[open]{animation:none;touch-action:pan-y pinch-zoom}
+.zoom.swipeAlbum.zoomed{touch-action:auto}
+.zoom .adjacent{position:absolute;inset:0;pointer-events:none;z-index:4;background:center/contain no-repeat var(--paper);will-change:transform}
+.zoom .adjacent.movie{background-color:#111}
+.zoom .adjacent.busy:after{content:"";position:absolute;left:calc(50% - 12px);top:calc(50% - 12px);height:24px;width:24px;border-radius:50%;border:3px solid #aaa8;border-top-color:white;animation:albumWait .8s linear infinite}
+@keyframes albumWait{to{transform:rotate(360deg)}}
 </style>
 <body hidden>
 <main id="welcome">
@@ -1309,7 +1315,7 @@ const visible=new IntersectionObserver(entries=>{
   }
 },{root:$('log'),rootMargin:'160px'})
 async function fileURL(row,preview){
-  if(row.size>32*1048576){
+  if(row.size>32*1048576 || (preview && row.type?.startsWith("video/") && row.size>1048576)){
     const session=user
     const ticket=await post('ticket',{id:row.id,preview})
     if(user!==session||!/^\/stream\/[a-f0-9-]{36}$/.test(ticket.url))throw Error()
@@ -1366,17 +1372,71 @@ function previewGesture(element,open){
 function albumGestures(dialog,el,row){
   const album=el.closest('.album')
   if(!album)return
-  let down=null,moving=false
-  async function move(step){
-    if(moving||!dialog.open)return
-    const ids=album.dataset.ids.split(',')
-    const at=ids.indexOf(row.id)
+  const events=dialog.slide.signal
+  const listen=(name,fn,capture=false)=>dialog.addEventListener(name,fn,{signal:events,capture})
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+  let down=null,moving=false,dx=0,width=0,frame=0,neighbor=null,layer=null
+  const surface=()=>dialog.querySelector('.imageView,.plyr,video')
+  const shift=x=>'translate3d('+x+'px,0,0)'
+  function adjacent(step){
+    const ids=album.dataset.ids.split(','),at=ids.indexOf(row.id)
     if(at<0)return
     const id=ids[at+step],next=find(id),item=nodes.get(id)?.querySelector('.attachment')
-    if(!next||!item||!album.contains(item))return
-    dialog.querySelector('video')?.pause()
+    if(next&&item&&album.contains(item))return {step,next,item}
+  }
+  function paint(x){
+    const step=x<0?1:-1
+    if(neighbor?.step!==step){
+      neighbor=adjacent(step)
+      layer?.remove()
+      layer=null
+      if(neighbor){
+        layer=add(dialog,'div','','adjacent')
+        layer.classList.toggle('movie',neighbor.next.type.startsWith('video/'))
+        const thumb=neighbor.item.thumb
+        if(thumb)layer.style.backgroundImage='url("'+thumb+'")'
+      }
+    }
+    dx=Math.max(-width,Math.min(width,neighbor?x:x*.16))
+    const media=surface()
+    if(media)media.style.transform=shift(dx)
+    if(layer)layer.style.transform=shift(dx+step*width)
+  }
+  async function settle(target){
+    const media=surface()
+    const travel=(node,offset)=>{
+      if(!node)return
+      const transform=shift(target+offset)
+      node.style.transform=transform
+      if(!reduced&&dx!==target)return node.animate([{transform:shift(dx+offset)},{transform}],
+        {duration:target?210:160,easing:'cubic-bezier(.2,.75,.25,1)'}).finished.catch(()=>{})
+    }
+    await Promise.all([travel(media,0),travel(layer,(neighbor?.step||0)*width)])
+    dx=target
+  }
+  async function restore(){
     moving=true
-    try{await openVisual(item,next,dialog)}finally{moving=false}
+    await settle(0)
+    layer?.remove();layer=null;neighbor=null
+    const media=surface()
+    if(media&&!events.aborted)media.style.transform=''
+    moving=false
+  }
+  async function move(step){
+    if(moving||!dialog.open||down)return
+    const target=adjacent(step)
+    if(!target)return restore()
+    width=dialog.clientWidth
+    if(neighbor?.next.id!==target.next.id)paint(-step*.01)
+    moving=true
+    dialog.querySelector('video')?.pause()
+    const timer=setTimeout(()=>layer?.classList.add('busy'),280)
+    const motion=settle(-step*width)
+    try{
+      await openVisual(target.item,target.next,dialog,motion)
+      await motion
+      if(!events.aborted&&dialog.open)await restore()
+    }finally{clearTimeout(timer);moving=false}
   }
   dialog.classList.add('swipeAlbum')
   function arrow(step,label){
@@ -1394,121 +1454,147 @@ function albumGestures(dialog,el,row){
   }
   const observer=new MutationObserver(bounds)
   observer.observe(album,{attributes:true,attributeFilter:['data-ids']})
-  dialog.addEventListener('close',()=>observer.disconnect(),{once:true})
+  events.addEventListener('abort',()=>{observer.disconnect();cancelAnimationFrame(frame)},{once:true})
   bounds()
-  dialog.addEventListener('keydown',e=>{
+  listen('keydown',e=>{
     if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.altKey||e.metaKey||e.ctrlKey)return
     e.preventDefault();e.stopPropagation()
     if(!e.repeat)(e.key==='ArrowLeft'?prev:next).click()
   },true)
-  dialog.addEventListener('dragstart',e=>e.preventDefault())
-  dialog.addEventListener('pointerdown',e=>{
-    down=e.isPrimary&&e.button===0&&!dialog.zoomed&&!e.target.closest('button,footer,input,.plyr__controls')?e:null
+  listen('dragstart',e=>e.preventDefault())
+  listen('pointerdown',e=>{
+    if(moving||!e.isPrimary||e.button!==0||dialog.zoomed||e.target.closest('button,footer,input,.plyr__controls'))return
+    width=dialog.clientWidth
+    down=e
   })
-  dialog.addEventListener('pointercancel',()=>{down=null})
-  dialog.addEventListener('pointerup',e=>{
+  listen('pointermove',e=>{
+    if(!down||moving||down.pointerId!==e.pointerId)return
+    const x=e.clientX-down.clientX,y=e.clientY-down.clientY
+    if(!dx&&(Math.abs(x)<6||Math.abs(x)<Math.abs(y)))return
+    if(!dialog.hasPointerCapture(e.pointerId))dialog.setPointerCapture(e.pointerId)
+    cancelAnimationFrame(frame)
+    frame=requestAnimationFrame(()=>paint(x))
+  })
+  function finish(e){
+    if(!down||down.pointerId!==e.pointerId)return
+    cancelAnimationFrame(frame)
     const start=down
     down=null
-    if(dialog.zoomed||!start||start.pointerId!==e.pointerId)return
-    const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY
-    if(Math.abs(dx)<48||Math.abs(dx)<1.6*Math.abs(dy))return
-    move(dx<0?1:-1)
-  })
+    const x=e.clientX-start.clientX,y=e.clientY-start.clientY
+    const quick=e.timeStamp-start.timeStamp<250
+    if(e.type==='pointerup'&&!dialog.zoomed&&Math.abs(x)>=Math.min(quick?32:65,width*.18)&&Math.abs(x)>1.3*Math.abs(y)){
+      paint(x)
+      move(x<0?1:-1)
+    }else if(dx)restore()
+  }
+  listen('pointercancel',finish)
+  listen('pointerup',finish)
 }
-function previewDialog(el,cls,row){
-  // Keep modal layout and focus changes out of the album's grid.
-  const log=$('log'),top=log.scrollTop
-  log.scrollTo({top,behavior:'instant'})
-  const dialog=add(document.body,'dialog','',cls)
-  albumGestures(dialog,el,row)
+function previewDialog(el,cls,row,previous){
+  const dialog=previous||add(document.body,'dialog','',cls)
+  if(!previous){
+    const log=$('log'),top=log.scrollTop
+    log.scrollTo({top,behavior:'instant'})
+    dialog.addEventListener('close',()=>{
+      dialog.slide.abort()
+      dialog.remove()
+      log.scrollTop=top
+    },{once:true})
+  }else{
+    dialog.slide.abort()
+    dialog.focus({preventScroll:true})
+    dialog.replaceChildren()
+    dialog.className=cls
+    dialog.zoomed=false
+  }
+  dialog.slide=new AbortController()
   el.preview=dialog
-  dialog.addEventListener('close',()=>{
-    el.preview=null
-    if(el.isConnected)log.scrollTop=top
-  },{once:true})
+  dialog.slide.signal.addEventListener('abort',()=>{el.preview=null},{once:true})
+  albumGestures(dialog,el,row)
   return dialog
 }
-async function openVisual(el,row,previous=null){
+async function openVisual(el,row,previous=null,motion=null){
   if(el.loading||(!previous&&previewActive()))return
   el.loading=true
   const stage=el.querySelector('.stage')
-  stage.classList.add('spin')
+  if(!previous)stage.classList.add('spin')
+  let url
   try{
-    const url=await fileURL(row,true)
-    if(!el.isConnected||(previous?!previous.open:document.querySelector('.zoom[open]'))){URL.revokeObjectURL(url);return}
-    previous?.close()
+    url=await fileURL(row,true)
     const video=row.type.startsWith('video/')
     const media=document.createElement(video?'video':'img')
+    if(video){
+      media.controls=true
+      media.playsInline=true
+      media.className='full'
+      if(el.thumb)media.poster=el.thumb
+    }
     media.src=url
     media.alt=row.file
-    if(!video){expandMedia(el,row,media);return}
-    const dialog=previewDialog(el,'zoom video',row)
-    media.controls=true
-    media.playsInline=true
-    media.className='full'
+    if(!video)await media.decode()
+    await motion
+    if(!el.isConnected||(previous?!previous.open:document.querySelector('.zoom[open]')))return
+    const dialog=previewDialog(el,video?'zoom video':'zoom photo',row,previous)
+    const slide=dialog.slide.signal
+    const source=url
+    url=null
+    slide.addEventListener('abort',()=>URL.revokeObjectURL(source),{once:true})
+    const footer=add(dialog,'footer','')
+    if(!video){
+      expandMedia(dialog,row,media,footer)
+      return
+    }
     if(row.download===false){
       media.setAttribute('controlsList','nodownload')
       media.oncontextmenu=e=>e.preventDefault()
     }
-    dialog.append(media)
-    const footer=add(dialog,'footer','')
+    dialog.insertBefore(media,footer)
     const error=add(footer,'span','')
     media.onerror=()=>{error.textContent=tr('Gagal membuka file','Cannot open file')}
     add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
-    dialog.showModal()
+    if(!dialog.open)dialog.showModal()
     if(window.Plyr){
       try{el.player=new Plyr(media,{iconUrl:'/plyr/plyr.svg',blankVideo:'',storage:{enabled:false},
         controls:['play-large','play','progress','current-time','mute','fullscreen'],settings:[]})}catch{}
     }
-    dialog.onclose=()=>{
+    slide.addEventListener('abort',()=>{
       media.onerror=null
       media.pause()
       el.player?.destroy()
       el.player=null
       media.removeAttribute('src')
       media.load()
-      URL.revokeObjectURL(url)
-      dialog.remove()
-    }
+    },{once:true})
     media.play().catch(()=>{})
   }catch{if(el.isConnected)toast(tr('Gagal membuka file','Cannot open file'))}
-  finally{el.loading=false;stage.classList.remove('spin')}
+  finally{if(url)URL.revokeObjectURL(url);el.loading=false;stage.classList.remove('spin')}
 }
-function expandMedia(el,row,media){
-  if(document.querySelector('.zoom[open]'))return
-  const dialog=previewDialog(el,'zoom photo',row)
-  const footer=add(dialog,'footer','')
-  if(media.tagName==='IMG'){
-    const view=add(dialog,'div','','imageView')
-    dialog.prepend(view)
-    const image=add(view,'img','')
-    image.alt=row.file
-    image.src=media.src
-    dialog.addEventListener('close',()=>URL.revokeObjectURL(image.src),{once:true})
-    if(!row.download){image.draggable=false;image.oncontextmenu=e=>e.preventDefault()}
-    let scale=1
-    const fit=()=>{
-      if(!image.naturalWidth||!view.clientWidth||!view.clientHeight)return
-      const ratio=Math.min(view.clientWidth/image.naturalWidth,view.clientHeight/image.naturalHeight)
-      image.style.width=image.naturalWidth*ratio*scale+'px'
-      image.style.height=image.naturalHeight*ratio*scale+'px'
-      view.scrollLeft=(view.scrollWidth-view.clientWidth)/2
-      view.scrollTop=(view.scrollHeight-view.clientHeight)/2
-    }
-    const resize=new ResizeObserver(fit)
-    resize.observe(view)
-    image.onload=fit
-    dialog.addEventListener('close',()=>resize.disconnect(),{once:true})
-    for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
-      scale=Math.min(4,Math.max(1,scale+step))
-      dialog.zoomed=scale>1
-      dialog.classList.toggle('zoomed',dialog.zoomed)
-      fit()
-    })
+function expandMedia(dialog,row,image,footer){
+  const view=add(dialog,'div','','imageView')
+  dialog.prepend(view)
+  view.append(image)
+  if(!row.download){image.draggable=false;image.oncontextmenu=e=>e.preventDefault()}
+  let scale=1
+  const fit=()=>{
+    if(!image.naturalWidth||!view.clientWidth||!view.clientHeight)return
+    const ratio=Math.min(view.clientWidth/image.naturalWidth,view.clientHeight/image.naturalHeight)
+    image.style.width=image.naturalWidth*ratio*scale+'px'
+    image.style.height=image.naturalHeight*ratio*scale+'px'
+    view.scrollLeft=(view.scrollWidth-view.clientWidth)/2
+    view.scrollTop=(view.scrollHeight-view.clientHeight)/2
   }
+  const resize=new ResizeObserver(fit)
+  resize.observe(view)
+  dialog.slide.signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
+  for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
+    scale=Math.min(4,Math.max(1,scale+step))
+    dialog.zoomed=scale>1
+    dialog.classList.toggle('zoomed',dialog.zoomed)
+    fit()
+  })
   add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
-  dialog.onclose=()=>dialog.remove()
-  dialog.showModal()
+  if(!dialog.open)dialog.showModal()
+  fit()
 }
 let activeAudio=null,playRequest=0
 function closeMini(){

@@ -184,6 +184,7 @@ internal fun MediaViewer(group:List<JSONObject>,startId:String,client:RoomClient
     }
     androidx.compose.ui.window.Dialog(onDismissRequest=close,
         properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        SystemBarColors(androidx.compose.ui.graphics.Color.Black)
         Surface(color=androidx.compose.ui.graphics.Color.Black,contentColor=androidx.compose.ui.graphics.Color.White){
             Column(Modifier.fillMaxSize().systemBarsPadding()){
                 Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){

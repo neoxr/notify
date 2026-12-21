@@ -211,6 +211,15 @@ adb shell input keyevent 4
 screen menu "Appearance"
 tap menu "Appearance"
 screen font "System font" scroll
+# Record the actual OS navigation area in every theme, then restore System.
+previous=font
+for mode in 'Dark Blur' 'Light Blur' Dark Light AMOLED System; do
+  label="theme-${mode// /-}"
+  tap "$previous" "$mode"
+  screen "$label" "$mode"
+  if grep -Eq 'text="(Glass Blur|Chat wallpaper)"' "preview/$label.xml"; then exit 1; fi
+  previous=$label
+done
 adb shell input keyevent 4
 screen menu-storage "storage" scroll
 tap menu-storage "History & storage"

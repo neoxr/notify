@@ -1,10 +1,6 @@
 package com.neoxr.notify.ui
 
 internal val translations by lazy { mapOf(
-    "Choose Downloads when saving" to ("保存先にダウンロードを選択" to "저장 시 다운로드를 선택하세요"),
-    "Wallpaper unavailable" to ("壁紙を使用できません" to "배경을 사용할 수 없습니다"),
-    "Choose image" to ("画像を選択" to "이미지 선택"),
-    "Chat wallpaper" to ("チャットの壁紙" to "채팅 배경"),
     "Message deleted" to ("メッセージは削除されました" to "삭제된 메시지입니다"),
     "Latest messages" to ("最新のメッセージ" to "최신 메시지"),
     "Select all" to ("すべて選択" to "모두 선택"),

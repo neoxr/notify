@@ -46,7 +46,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.R
-import androidx.compose.ui.draw.alpha
 import com.neoxr.notify.push.validCode
 import com.neoxr.notify.server.*
 import com.neoxr.notify.util.Network
@@ -540,9 +539,13 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 (fadeIn(tween(160))+slideInVertically(tween(160)){it/3}) togetherWith
                     (fadeOut(tween(120))+slideOutVertically(tween(120)){-it/3})
             },label="Room status"){name->
-                Text(if(name.isEmpty())status else t.tr("$name is typing","$name sedang mengetik")+"…",
-                    maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,
-                    color=if(name.isEmpty())colors.onSurfaceVariant else colors.onSurface)
+                if(name.isEmpty()){
+                    Text(status,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                }else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    Text(t.tr("$name is typing","$name sedang mengetik"),Modifier.weight(1f,false),
+                        maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurface)
+                    TypingDots(resumed && !albumPlaying && !appLock.locked)
+                }
             }
         }
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
@@ -599,9 +602,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val selectMessage=remember { {id:String->selected=id} }
     val replyTo=remember { {id:String->quote=id} }
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
-        RoomWallpaper(Modifier.matchParentSize()){
-            RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
-        }
+        RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
         val timeline=Modifier.fillMaxSize()
         if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
             Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -847,6 +848,24 @@ private fun LazyItemScope.MessageBubble(
                         (if(!mine)"" else if(read)"  ●" else "  ○"),Modifier.align(Alignment.End).padding(end=8.dp,bottom=4.dp),style=MaterialTheme.typography.labelSmall)
                 }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),openVisual={viewing=mid}){select(mid)} else ChatText(row.getString("text"))
             }
+        }
+    }
+}
+
+@Composable private fun TypingDots(active:Boolean){
+    val ink=MaterialTheme.colorScheme.onSurface
+    val phase=if(active && android.animation.ValueAnimator.areAnimatorsEnabled()){
+        rememberInfiniteTransition(label="Typing").animateFloat(0f,1f,
+            animationSpec=infiniteRepeatable(tween(1050,easing=LinearEasing)),label="Typing wave")
+    }else null
+    // Read progress during drawing, keeping the header and message list out of the animation.
+    Canvas(Modifier.size(18.dp,12.dp)){
+        val step=size.width/3
+        repeat(3){index->
+            val progress=((phase?.value ?: 0f)-index*.15f).coerceIn(0f,.4f)
+            val lift=kotlin.math.sin(progress*2.5*Math.PI).toFloat().coerceIn(0f,1f)
+            drawCircle(ink.copy(alpha=.5f+.5f*lift),step*.32f,
+                androidx.compose.ui.geometry.Offset(step*(index+.5f),center.y+(1f-3f*lift)*1.dp.toPx()))
         }
     }
 }

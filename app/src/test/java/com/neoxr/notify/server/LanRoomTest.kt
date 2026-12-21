@@ -109,7 +109,7 @@ class LanRoomTest {
             val photo=File(dir,"x").apply {writeText("test")}
             host.action("limit","1")
             assertEquals(1,next().getInt("limit"))
-            denied(400){host.action("limit","201")}
+            denied(400){host.action("limit","5121")}
             host.upload(photo,"x.png","image/png",false)
             val key=messages().getJSONObject(2).getString("id")
             denied(403){guest.download(key,ByteArrayOutputStream())}
@@ -277,5 +277,71 @@ class LanRoomTest {
             worker.join(5000)
             assertArrayEquals(bytes,dest.toByteArray())
         }
+    }
+    @Test fun fiveGiBOffsetsAndScopedDownload(){
+        val dir=Files.createTempDirectory("large").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val guest=RoomClient(room.url).join(room.code,"Guest")
+            fun connection(path:String)=java.net.URL(room.url+path).openConnection() as java.net.HttpURLConnection
+            fun slice(offset:Long,size:Long):Int {
+                val c=connection("/file")
+                c.setRequestProperty("Authorization","Bearer "+guest.token)
+                c.setRequestProperty("X-Upload","a".repeat(32))
+                c.setRequestProperty("X-Size",size.toString())
+                c.setRequestProperty("X-Offset",offset.toString())
+                c.setRequestProperty("Content-Type","video/mp4")
+                c.doOutput=true
+                c.outputStream.use {it.write(77)}
+                return c.responseCode.also {c.disconnect()}
+            }
+            assertEquals(413,slice(0,100L*1048576+1))
+            host.action("limit","5120")
+            assertEquals(413,slice(0,FILE_LIMIT+1))
+            assertEquals(200,slice(0,FILE_LIMIT))
+            val file=dir.listFiles()!!.single()
+            // Sparse hole between the first and last chunk keeps this boundary test disk-safe.
+            RandomAccessFile(file,"rw").use {it.setLength(FILE_LIMIT-1)}
+            assertEquals(200,slice(FILE_LIMIT-1,FILE_LIMIT))
+            assertEquals(5368709120L,file.length())
+            val c=connection("/ticket")
+            c.setRequestProperty("Authorization","Bearer "+guest.token)
+            c.setRequestProperty("Content-Type","application/json")
+            c.doOutput=true
+            c.outputStream.use {it.write(JSONObject().put("id",file.name).toString().toByteArray())}
+            val url=JSONObject(c.inputStream.bufferedReader().use {it.readText()}).getString("url")
+            val get=connection(url)
+            get.setRequestProperty("Range","bytes=${FILE_LIMIT-2}-")
+            assertEquals(206,get.responseCode)
+            assertArrayEquals(byteArrayOf(0,77),get.inputStream.use {it.readBytes()})
+            guest.leave()
+            assertEquals(401,connection(url).responseCode)
+        }
+    }
+
+    @Test fun mediaCaptionAndGrouping(){
+        val dir=Files.createTempDirectory("album").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val group=java.util.UUID.randomUUID().toString()
+            for(type in listOf("image/png","video/mp4"))host.upload(byteArrayOf(1).inputStream(),1L,"f",type,true,"Pagi + 🌤",group)
+            val queue=LinkedBlockingQueue<JSONObject>()
+            thread(isDaemon=true){runCatching {host.events {queue.add(it)}}}
+            val items=queue.poll(5,TimeUnit.SECONDS)!!.getJSONArray("messages")
+            val rows=List(items.length()){items.getJSONObject(it)}
+            assertEquals("Pagi + 🌤",rows.first().getString("caption"))
+            assertEquals(2,com.neoxr.notify.ui.chatAlbums(rows).single().size)
+            rows.last().put("sender","other")
+            assertEquals(2,com.neoxr.notify.ui.chatAlbums(rows).size)
+            host.stopEvents()
+        }
+    }
+    @Test fun clickableLinksKeepPunctuationOutside(){
+        val text="Buka (https://example.org/a?q=7) dan www.example.net. javascript:alert(1) https://someone@example.com"
+        val links=com.neoxr.notify.ui.chatLinks(text).toList()
+        assertEquals(listOf("https://example.org/a?q=7","https://www.example.net"),links.map {it.third})
+        assertEquals("www.example.net",text.substring(links[1].first,links[1].second))
     }
 }

@@ -20,8 +20,8 @@ android {
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()
-        versionCode = 1403 + (buildNumber ?: 0)
-        versionName = "1.6.3" + (buildNumber?.let { ".$it" } ?: "")
+        versionCode = 1404 + (buildNumber ?: 0)
+        versionName = "1.6.4" + (buildNumber?.let { ".$it" } ?: "")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")

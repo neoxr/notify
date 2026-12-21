@@ -15,11 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.UUID
 
-internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false, val members:List<JSONObject> = emptyList(),val locked:Boolean=false,val limit:Int=50)
+internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false, val members:List<JSONObject> = emptyList(),val locked:Boolean=false,val limit:Int=100)
 
 internal object LanSession {
     val state=MutableStateFlow(RoomState())
-    val unread=MutableStateFlow(false)
+    val unread=MutableStateFlow(0)
     @Volatile var visible=false
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var events:Job?=null
@@ -27,15 +27,21 @@ internal object LanSession {
     private var context:Context?=null
 
     fun read(c:Context) {
-        unread.value=false
+        unread.value=0
         c.getSystemService(NotificationManager::class.java).cancel(8712)
     }
     private fun alert(c:Context,kind:String) {
         if(visible && kind!="ended") return
-        unread.value=true
         runCatching { c.getSystemService(NotificationManager::class.java).notify(8712,chatNotification(c,kind)) }
     }
     val automatic=MutableStateFlow<Set<String>>(emptySet())
+    val savedFiles=MutableStateFlow<Map<String,android.net.Uri>>(emptyMap())
+    fun saved(session:RoomClient,id:String,uri:android.net.Uri){
+        if(client.value===session)savedFiles.update {it+ (id to uri)}
+    }
+    fun missing(id:String,uri:android.net.Uri){
+        savedFiles.update {if(it[id]==uri)it-id else it}
+    }
     private val downloads=Mutex()
     fun autoSave(id:String,enabled:Boolean){
         automatic.update {if(enabled) it+id else it-id}
@@ -51,6 +57,7 @@ internal object LanSession {
                     val target=requireNotNull(folderFile(c,row.getString("file"),row.getString("type")))
                     dest=target
                     requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {next.download(row.getString("id"),it)}
+                    saved(next,row.getString("id"),target)
                 } catch(_:Exception){
                     dest?.let {runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,it)}}
                     val t=stringsFor(SettingsRepository.get(c).settings.value.language)
@@ -81,6 +88,10 @@ internal object LanSession {
                             if(items!=null){
                                 val previous=seen
                                 if(previous!=null) rows.filter {it.has("file") && it.optString("id") !in previous}.forEach {receive(c,next,it)}
+                                if(previous!=null && !visible){
+                                    val count=rows.count {!it.has("kind") && it.getString("id") !in previous && it.getString("sender")!=next.id}
+                                    if(count>0)unread.update {it+count}
+                                }
                                 if(previous!=null) rows.lastOrNull {it.getString("id") !in previous && it.getString("sender")!=next.id}?.let {
                                     alert(c,if(it.has("file")) "file" else it.optString("kind"))
                                 }
@@ -89,7 +100,7 @@ internal object LanSession {
                             if(!data.optBoolean("invited") && room?.code=="") invitation.value=""
                             val members=data.getJSONArray("members")
                             state.value=RoomState(rows,data.getInt("people"),data.optString("typing"),true,
-                                List(members.length()){members.getJSONObject(it)},data.optBoolean("locked"),data.optInt("limit",50))
+                                List(members.length()){members.getJSONObject(it)},data.optBoolean("locked"),data.optInt("limit",100))
                         }
                     }
                 } catch(e:Exception) {
@@ -112,6 +123,7 @@ internal object LanSession {
         }
     }
     private fun disconnect(){
+        savedFiles.value=emptyMap()
         automatic.value=emptySet()
         events?.cancel()
         events=null

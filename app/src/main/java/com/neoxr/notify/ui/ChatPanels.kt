@@ -1,6 +1,7 @@
 package com.neoxr.notify.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,7 +96,7 @@ import org.json.JSONObject
                         if(denied && pending==id)Text(t.tr("Folder access denied","Akses folder ditolak"),color=MaterialTheme.colorScheme.error)
                     }
                 }
-                "limit" -> Field("1–200 MiB",mb){mb=it.filter(Char::isDigit).take(3)}
+                "limit" -> Field("1–5120 MiB · 5 GiB",mb){mb=it.filter(Char::isDigit).take(4)}
                 else -> {
                     val msgs=state.rows.filterNot {it.has("kind")}
                     val files=msgs.filter {it.has("file")}
@@ -122,15 +123,34 @@ import org.json.JSONObject
                             Box(Modifier.fillMaxWidth(n.toFloat()/msgs.size.coerceAtLeast(1)).fillMaxHeight().background(memberColor(person),MaterialTheme.shapes.small))
                         }
                     }
-                    if(files.isNotEmpty())HorizontalDivider()
-                    files.groupingBy {it.getString("file").substringAfterLast('.',"—").uppercase()}.eachCount().forEach {(ext,n)->
-                        Row{Text(ext,Modifier.weight(1f),style=MaterialTheme.typography.labelLarge);Text("× $n")}
+                    if(files.isNotEmpty()){
+                        HorizontalDivider()
+                        Text(t.tr("File types","Jenis file"),style=MaterialTheme.typography.titleSmall)
+                    }
+                    val bytes=files.sumOf {it.optLong("size")}.coerceAtLeast(1L)
+                    files.groupBy {it.getString("file").substringAfterLast('.',"—").uppercase().take(10)}
+                        .entries.sortedByDescending {e->e.value.sumOf {it.optLong("size")}}.forEach {(ext,items)->
+                        val total=items.sumOf {it.optLong("size")}
+                        Row(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.medium).padding(12.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            Text(ext,Modifier.widthIn(max=74.dp).background(colors.tertiary.copy(alpha=.2f),MaterialTheme.shapes.small)
+                                .padding(8.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                Row{
+                                    Text("× ${items.size}",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
+                                    Text(android.text.format.Formatter.formatShortFileSize(c,total),style=MaterialTheme.typography.labelMedium)
+                                }
+                                Box(Modifier.fillMaxWidth().height(5.dp).background(colors.outlineVariant,CircleShape)){
+                                    Box(Modifier.fillMaxWidth(total.toFloat()/bytes).fillMaxHeight().background(colors.onSurfaceVariant,CircleShape))
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     },confirmButton={
-        if(panel=="limit")Button({run {client.action("limit",mb)};close()},enabled=(mb.toIntOrNull() ?: 0) in 1..200){Text(t.tr("Save","Simpan"))}
+        if(panel=="limit")Button({run {client.action("limit",mb)};close()},enabled=(mb.toIntOrNull() ?: 0) in 1..5120){Text(t.tr("Save","Simpan"))}
         else TextButton(close){Text(t.tr("Done","Selesai"))}
     },dismissButton={if(panel=="limit")TextButton(close){Text(t.cancelColor)}})
     kick?.let {who->
@@ -142,7 +162,8 @@ import org.json.JSONObject
 }
 
 @Composable internal fun SendFiles(uris:List<android.net.Uri>,limit:Int,allow:Boolean,
-    update:(Boolean)->Unit,close:()->Unit,send:()->Unit){
+    update:(Boolean)->Unit,close:()->Unit,send:(String)->Unit){
+    var caption by remember(uris){mutableStateOf("")}
     val c=LocalContext.current
     val t=LocalStrings.current
     val colors=MaterialTheme.colorScheme
@@ -169,12 +190,14 @@ import org.json.JSONObject
                     }
                 }
             }
+            if(files.any {it.mime.substringBefore('/') in listOf("image","video")})
+                Field(t.tr("Caption (optional)","Keterangan (opsional)"),caption){caption=it.take(512)}
             Text(t.tr("File size limit","Batas ukuran file")+" · $limit MiB",color=if(tooBig)colors.error else colors.onSurfaceVariant)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text(t.tr("Allow downloads","Izinkan unduhan"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
                 Switch(allow,update,colors=chatSwitchColors())
             }
             if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
-        }},confirmButton={Button(send,enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
+        }},confirmButton={Button({send(caption.trim())},enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
         dismissButton={TextButton(close){Text(t.cancelColor)}})
 }

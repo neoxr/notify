@@ -267,7 +267,16 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                                 Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
                                     .border(1.dp,palette.outlineVariant,CircleShape).padding(3.dp),contentAlignment=Alignment.Center) {
                                     NotifyMark(44,icons[index])
-                                    if(unread) Badge(Modifier.align(Alignment.TopEnd).size(10.dp))
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible=unread>0 && !active,modifier=Modifier.align(Alignment.TopEnd).offset(x=6.dp,y=(-4).dp),
+                                        enter=fadeIn()+scaleIn(),exit=fadeOut()+scaleOut()){
+                                        Box(Modifier.background(palette.background,CircleShape).padding(2.dp)
+                                            .background(palette.error,CircleShape).height(18.dp).widthIn(min=18.dp)
+                                            .padding(horizontal=4.dp),contentAlignment=Alignment.Center){
+                                            Text(if(unread>99)"99+" else unread.coerceAtLeast(1).toString(),
+                                                color=palette.onError,style=MaterialTheme.typography.labelSmall,maxLines=1)
+                                        }
+                                    }
                                 }
                             } else Glyph(icons[index], if (active) 23 else 20, tint)
                         }

@@ -10,7 +10,7 @@ import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Semaphore
 
-internal const val FILE_LIMIT=200*1024*1024
+internal const val FILE_LIMIT=5L*1024*1024*1024
 internal const val SESSION_GRACE_MS=30*60_000L
 internal const val CHUNK_SIZE=512*1024
 internal fun writeStatus(error:IOException):Int =
@@ -18,7 +18,7 @@ internal fun writeStatus(error:IOException):Int =
         it.message.orEmpty().contains("ENOSPC") || it.message.orEmpty().contains("No space left on device",true)
     }) 507 else 500
 
-internal const val ROOM_LIMIT=200L*1024*1024
+internal const val ROOM_LIMIT=2*FILE_LIMIT
 internal const val ROOM_ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 internal fun localAddress(ip:String):Boolean {
     val n=ip.split('.').map { it.toIntOrNull()?.takeIf { v -> v in 0..255 && v.toString()==it } ?: return false }
@@ -49,13 +49,13 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var serial=0L
     private var contentVersion=0L
     private val hiddenThrough=mutableMapOf<String,Long>()
-    private data class Partial(val key:String,val file:File,val size:Int,var touched:Long)
+    private data class Partial(val key:String,val file:File,val size:Long,var touched:Long)
     private val partials=mutableMapOf<String,Partial>()
     private fun discard(token:String) {
         partials.remove(token)?.file?.delete()
     }
     // Unfinished uploads are not delivered files. Account only for bytes already staged.
-    private fun fits(size:Int,except:String?=null):Boolean =
+    private fun fits(size:Long,except:String?=null):Boolean =
         total + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
     private fun expireIdle(){
         val now=clock()
@@ -65,6 +65,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
     private val streams=Semaphore(8)
+    private data class Ticket(val session:String,val file:String,val ip:String,val preview:Boolean,val until:Long)
+    private val tickets=linkedMapOf<String,Ticket>()
     private val downloads=Semaphore(3,true)
     private val uploads=Semaphore(2,true)
     private val thumbnails=Semaphore(2,true)
@@ -94,7 +96,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private val readThrough=mutableMapOf<String,Long>()
     private val palette=mutableMapOf("host" to 0)
     private var locked=false
-    @Volatile private var limit=50
+    @Volatile private var limit=100
     private fun canPost(id:String)=id in admins || (!locked && id !in muted)
     private fun members()=JSONArray(sessions.values.map {(id,name)->
         JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
@@ -108,7 +110,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             "limit" -> {
                 if(actor!="host")return 403
                 val mb=key.toIntOrNull() ?: return 400
-                if(mb !in 1..200)return 400
+                if(mb !in 1..5120)return 400
                 limit=mb
             }
             "ping" -> return 200
@@ -282,9 +284,9 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
 
     fun serve(socket:Socket,method:String,path:String,h:Map<String,String>,input:InputStream,out:OutputStream) {
         fun header(status:Int,length:Long,type:String,extra:String="") {
-            val text="HTTP/1.1 $status ${if(status==200) "OK" else "Error"}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
+            val text="HTTP/1.1 $status ${when(status){200->"OK";206->"Partial Content";else->"Error"}}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
                 "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"+
-                "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
+                "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
                 extra+"Connection: close\r\n\r\n"
             out.write(text.toByteArray())
         }
@@ -321,7 +323,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             return
         }
         val length=h["content-length"]?.toIntOrNull() ?: 0
-        if(length !in 0..FILE_LIMIT) return reply(413)
+        if(length !in 0..(200*1048576)) return reply(413)
         fun json():JSONObject?=runCatching {
             require(length in 1..24576 && h["content-type"]?.startsWith("application/json")==true)
             val bytes=ByteArray(length)
@@ -339,11 +341,31 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             socket.soTimeout=60000
             ByteArray(length).also {DataInputStream(input).readFully(it)}
         } else null
-        val token=h["authorization"]?.removePrefix("Bearer ") ?: return reply(401)
+        // Browsers cannot set Authorization on native downloads or on video range requests.
+        val ticket=if(method=="GET" && path.startsWith("/stream/")){
+            synchronized(monitor){tickets[path.removePrefix("/stream/")]?.takeIf {it.ip==remote && it.until>clock()}}
+                ?: return reply(403)
+        }else null
+        val token=ticket?.session ?: h["authorization"]?.removePrefix("Bearer ") ?: return reply(401)
         val user=synchronized(monitor){
             expireIdle()
             sessions[token]?.also { if(token!=host)lastSeen[token]=clock() }
         } ?: return reply(401)
+        if(path=="/ticket" && method=="POST"){
+            val data=json() ?: return reply(400)
+            val id=data.optString("id")
+            val preview=data.optBoolean("preview")
+            val handle=UUID.randomUUID().toString()
+            synchronized(monitor){
+                val row=history.find {it.has("size") && it.optString("id")==id} ?: return reply(404)
+                if(preview && row.optString("type")=="application/octet-stream")return reply(403)
+                if(!preview && !row.optBoolean("download",true))return reply(403)
+                tickets.entries.removeAll {it.value.until<=clock()}
+                if(tickets.size>=512)tickets.remove(tickets.keys.first())
+                tickets[handle]=Ticket(token,id,remote,preview,clock()+if(preview)1800000L else 120000L)
+            }
+            return reply(200,JSONObject().put("url","/stream/"+handle).toString())
+        }
         if(path=="/events" && method=="GET") {
             if(!streams.tryAcquire()) return reply(503)
             try {events(token,out)} finally {streams.release()}
@@ -424,7 +446,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(!transfers.tryAcquire(1200,java.util.concurrent.TimeUnit.MILLISECONDS))return reply(503)
         try {
             if(path=="/file" && method=="POST") {
-                if(length>limit*1048576)return reply(413)
+                if(length>limit*1048576L)return reply(413)
                 if(length==0) return reply(400)
                 val name=runCatching { URLDecoder.decode(h["x-file-name"] ?: "file","UTF-8") }.getOrNull()
                     ?.filter { it>=' ' && it!='/' && it!='\\' }?.take(150)?.trim('.',' ')?.ifEmpty { "file" } ?: return reply(400)
@@ -433,17 +455,23 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 val type=mime?.takeIf { it in setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav","audio/x-wav","audio/webm","audio/aac","audio/flac","audio/x-m4a","video/quicktime","video/3gpp","image/avif") } ?: "application/octet-stream"
                 if(chunk!=null){
                     val key=h.getValue("x-upload")
-                    val offset=h["x-offset"]?.toIntOrNull() ?: return reply(400)
-                    val size=h["x-size"]?.toIntOrNull() ?: return reply(400)
-                    if(size>limit*1048576)return reply(413)
+                    val offset=h["x-offset"]?.toLongOrNull() ?: return reply(400)
+                    val size=h["x-size"]?.toLongOrNull() ?: return reply(400)
+                    if(size>limit*1048576L)return reply(413)
                     if(!key.matches(Regex("[a-f0-9]{32}")) || size !in 1..FILE_LIMIT || length>524288 || offset !in 0..(size-length)) return reply(400)
+                    if(offset+length==size && (type.startsWith("image/") || type.startsWith("video/"))){
+                        val caption=runCatching {URLDecoder.decode(h["x-caption"].orEmpty(),"UTF-8")}.getOrNull() ?: return reply(400)
+                        if(caption.length>512)return reply(400)
+                        if(caption.isNotBlank())row.put("caption",caption.trim())
+                        h["x-album"]?.takeIf {it.matches(Regex("[a-f0-9-]{32,36}"))}?.let {row.put("album",it)}
+                    }
                     val result=appendPart(token,user.first,key,offset,size,chunk,row.put("file",name).put("type",type))
                     return reply(result)
                 }
                 synchronized(monitor) {
                     if(stopped)return reply(503)
                     if(!ensureFolder())return reply(500)
-                    if(!fits(length)) return reply(412)
+                    if(!fits(length.toLong())) return reply(412)
                     total+=length
                 }
                 val file=File(folder,id)
@@ -490,10 +518,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 out.write(bytes)
                 return
             }
-            if((path.startsWith("/file/") || path.startsWith("/preview/")) && method=="GET") {
-                val key=path.substringAfter("/file/").removePrefix("/preview/")
+            if((ticket!=null || path.startsWith("/file/") || path.startsWith("/preview/")) && method=="GET") {
+                val key=ticket?.file ?: path.substringAfter("/file/").removePrefix("/preview/")
                 val entry=synchronized(monitor){history.find {it.has("size") && it.getString("id")==key}} ?: return reply(404)
-                if(!entry.optBoolean("download",true) && !path.startsWith("/preview/")) return reply(403)
+                if(!entry.optBoolean("download",true) && ticket?.preview!=true && !path.startsWith("/preview/")) return reply(403)
                 val file=File(folder,key)
                 if(!file.isFile) return reply(404)
                 if(path.startsWith("/preview/") && entry.optString("type")=="application/octet-stream") {
@@ -508,8 +536,26 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     return
                 }
                 val filename=URLEncoder.encode(entry.getString("file"),"UTF-8").replace("+","%20")
-                header(200,file.length(),entry.getString("type"),"Content-Disposition: attachment; filename*=UTF-8''$filename\r\n")
-                file.inputStream().use {it.copyTo(out,65536)}
+                val totalBytes=file.length()
+                val range=h["range"]?.let {Regex("bytes=([0-9]+)-([0-9]*)").matchEntire(it)}
+                val start=range?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val end=minOf(totalBytes-1,range?.groupValues?.get(2)?.toLongOrNull() ?: Long.MAX_VALUE)
+                if(start>end || (h.containsKey("range") && range==null))return reply(416)
+                val disposition=if(ticket?.preview==true)"inline" else "attachment"
+                val extra="Accept-Ranges: bytes\r\nContent-Disposition: $disposition; filename*=UTF-8''$filename\r\n"+
+                    (if(range==null)"" else "Content-Range: bytes $start-$end/$totalBytes\r\n")
+                file.inputStream().use {source->
+                    source.channel.position(start)
+                    var left=end-start+1
+                    header(if(range==null)200 else 206,left,entry.getString("type"),extra)
+                    val buffer=ByteArray(65536)
+                    while(left>0){
+                        val n=source.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
+                        if(n<0)break
+                        out.write(buffer,0,n)
+                        left-=n
+                    }
+                }
                 return
             }
             reply(404)
@@ -517,7 +563,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     }
 
     // A retry of an acknowledged slice must not append its bytes twice.
-    private fun appendPart(token:String,sender:String,key:String,offset:Int,size:Int,bytes:ByteArray,row:JSONObject):Int =
+    private fun appendPart(token:String,sender:String,key:String,offset:Long,size:Long,bytes:ByteArray,row:JSONObject):Int =
         synchronized(monitor) {
             if(stopped || token !in sessions) return 401
             if(!canPost(sender)) return 403
@@ -525,7 +571,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(history.any {it.optString("upload")==key && it.getString("sender")==sender}) return 200
             val now=clock()
             if(partials[token]?.key!=key){
-                if(offset!=0) return 409
+                if(offset!=0L) return 409
                 discard(token)
                 if(!fits(size)) return 412
                 partials[token]=Partial(key,File(folder,UUID.randomUUID().toString()),size,now)
@@ -536,7 +582,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             part.touched=now
             val written=part.file.length()
             if(written>=offset+bytes.size) return 200
-            if(written!=offset.toLong()) return 409
+            if(written!=offset) return 409
             try {
                 RandomAccessFile(part.file,"rw").use {out->
                     out.seek(written)

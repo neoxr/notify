@@ -20,7 +20,7 @@ internal fun roomOrigin(raw:String):String {
 private val uploadTimeouts=ScheduledThreadPoolExecutor(1) { task->
     Thread(task,"notify-upload-timeout").apply {isDaemon=true}
 }.apply {removeOnCancelPolicy=true;setKeepAliveTime(10,TimeUnit.SECONDS);allowCoreThreadTimeOut(true)}
-private data class Slice(val key:String,val offset:Int,val size:Int,val bytes:ByteArray,val length:Int)
+private data class Slice(val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
 internal class RoomClient(val origin:String,val token:String="",val id:String="") {
@@ -43,6 +43,10 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
             if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
             if(!allowSave) append("X-Download: 0\r\n")
             if(part!=null) append("X-Upload: ${part.key}\r\nX-Offset: ${part.offset}\r\nX-Size: ${part.size}\r\n")
+            if(part!=null && part.offset+part.length==part.size){
+                if(part.caption.isNotBlank())append("X-Caption: ${URLEncoder.encode(part.caption,"UTF-8")}\r\n")
+                if(part.album.matches(Regex("[a-f0-9-]{32,36}")))append("X-Album: ${part.album}\r\n")
+            }
             if(part!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
             append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
         }
@@ -106,28 +110,31 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         .put("op",op).put("id",key).put("value",value)){_,_->Unit}
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
-    fun upload(file:File,name:String,mime:String,save:Boolean=true) {
+    fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="") {
         val length=file.length()
         if(length==0L)throw RoomError(400)
         if(length>FILE_LIMIT)throw RoomError(413)
-        file.inputStream().use {upload(it,length.toInt(),name,mime,save)}
+        file.inputStream().use {upload(it,length,name,mime,save,caption,album)}
     }
 
-    fun upload(input:InputStream,size:Int,name:String,mime:String,save:Boolean) {
+    fun upload(input:InputStream,size:Int,name:String,mime:String,save:Boolean)=
+        upload(input,size.toLong(),name,mime,save)
+
+    fun upload(input:InputStream,size:Long,name:String,mime:String,save:Boolean,caption:String="",album:String="") {
         require(size in 1..FILE_LIMIT)
         val key=UUID.randomUUID().toString().replace("-","")
-        val buffer=ByteArray(minOf(CHUNK_SIZE,size))
+        val buffer=ByteArray(minOf(CHUNK_SIZE.toLong(),size).toInt())
         val source=DataInputStream(input)
-        var offset=0
+        var offset=0L
         try {
             while(offset<size){
-                val count=minOf(buffer.size,size-offset)
+                val count=minOf(buffer.size.toLong(),size-offset).toInt()
                 try {
                     source.readFully(buffer,0,count)
                     if(offset+count==size && source.read()!=-1)throw RoomError(416)
                 }catch(e:RoomError){throw e}
                 catch(_:IOException){throw RoomError(416)}
-                val slice=Slice(key,offset,size,buffer,count)
+                val slice=Slice(key,offset,size,buffer,count,caption,album)
                 var attempt=0
                 while(true){
                     try {
@@ -164,17 +171,17 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
     }
     fun download(key:String,destination:OutputStream,preview:Boolean=false) {
         require(key.matches(Regex("[0-9a-f-]{36}")))
-        var written=0
+        var written=0L
         val buf=ByteArray(65536)
         retryRead {
             request(if(preview) "/preview/$key" else "/file/$key") {input,size->
                 require(size in 1..FILE_LIMIT.toLong() && size>=written)
                 // On reconnect, skip the prefix already committed to a non-seekable destination.
-                var offset=0
+                var offset=0L
                 while(offset<size) {
-                    val n=input.read(buf,0,minOf(buf.size,size.toInt()-offset))
+                    val n=input.read(buf,0,minOf(buf.size.toLong(),size-offset).toInt())
                     if(n<=0) throw EOFException()
-                    val skip=(written-offset).coerceIn(0,n)
+                    val skip=(written-offset).coerceIn(0L,n.toLong()).toInt()
                     if(skip<n){
                         try { destination.write(buf,skip,n-skip) }
                         catch(e:IOException){throw RoomError(if(writeStatus(e)==507)509 else 510)}

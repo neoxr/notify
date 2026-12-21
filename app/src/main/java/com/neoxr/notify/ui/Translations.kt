@@ -1,6 +1,11 @@
 package com.neoxr.notify.ui
 
 internal val translations by lazy { mapOf(
+    "Caption (optional)" to ("キャプション（任意）" to "설명 (선택)"),
+    "File types" to ("ファイル形式" to "파일 형식"),
+    "Expand" to ("拡大" to "확대"),
+    "Play" to ("再生" to "재생"),
+    "Pause" to ("一時停止" to "일시 정지"),
     "Backup" to ("バックアップ" to "백업"),
     "Downloading and verifying APK" to ("APK をダウンロードして検証中" to "APK 다운로드 및 확인 중"),
     "Install update" to ("更新をインストール" to "업데이트 설치"),
@@ -213,7 +218,7 @@ internal val translations by lazy { mapOf(
     "Empty file or invalid request." to ("空のファイルまたは無効なリクエストです。" to "빈 파일 또는 잘못된 요청입니다."),
     "File access denied. Select it again." to ("ファイルへのアクセスが拒否されました。選び直してください。" to "파일 접근 거부. 다시 선택하세요."),
     "Lost connection to the host. Check Wi-Fi." to ("ホストとの接続が切れました。Wi-Fi を確認してください。" to "호스트 연결이 끊겼습니다. Wi-Fi를 확인하세요."),
-    "Room quota reached (200 MiB). Delete shared files or send a smaller file." to ("ルーム上限 (200 MiB) です。共有ファイルを削除するか、小さいファイルを送ってください。" to "방 한도(200 MiB)에 도달했습니다. 공유 파일을 삭제하거나 더 작은 파일을 보내세요."),
+    "Room quota reached (10 GiB). Delete shared files or send a smaller file." to ("ルーム上限 (10 GiB) です。共有ファイルを削除するか、小さいファイルを送ってください。" to "방 한도(10 GiB)에 도달했습니다. 공유 파일을 삭제하거나 더 작은 파일을 보내세요."),
     "Session ended. Rejoin the room." to ("セッション終了。再参加してください。" to "세션이 종료되었습니다. 다시 참여하세요."),
     "The host could not write this file." to ("ホストで保存できませんでした。" to "호스트가 파일을 저장할 수 없습니다."),
     "The host device has no free space." to ("ホストの空き容量がありません。" to "호스트 저장 공간이 부족합니다."),
@@ -231,7 +236,7 @@ internal val translations by lazy { mapOf(
     "Create room" to ("ルームを作成" to "채팅방 만들기"),
     "Enable Network on this phone to host a room." to ("この端末でネットワークを有効にしてください。" to "이 기기의 네트워크를 켜세요."),
     "Connect to Wi-Fi or enable your hotspot." to ("Wi-Fi またはテザリングを有効にしてください。" to "Wi-Fi 또는 핫스팟을 켜세요."),
-    "Invite phones and browsers · 50 MB per file" to ("端末とブラウザを招待 · 1 ファイル 50 MB" to "기기 및 브라우저 초대 · 파일당 50 MB"),
+    "Invite phones and browsers · 100 MiB per file" to ("端末とブラウザを招待 · 1 ファイル 100 MiB" to "기기 및 브라우저 초대 · 파일당 100 MiB"),
     "Open Network" to ("ネットワークを開く" to "네트워크 열기"),
     "Start room" to ("開始" to "채팅방 시작"),
     "Join room" to ("ルームに参加" to "채팅방 참여"),

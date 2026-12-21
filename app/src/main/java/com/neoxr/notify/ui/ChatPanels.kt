@@ -1,6 +1,14 @@
 package com.neoxr.notify.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,33 +109,35 @@ import org.json.JSONObject
                     val msgs=state.rows.filterNot {it.has("kind")}
                     val files=msgs.filter {it.has("file")}
                     val colors=MaterialTheme.colorScheme
-                    Text(t.tr("Current history","Riwayat saat ini"),style=MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        listOf(t.tr("Messages","Pesan") to msgs.size,"File" to files.size).forEach {(label,n)->
-                            Column(Modifier.weight(1f).background(colors.background,MaterialTheme.shapes.medium).padding(12.dp)){
-                                Text(n.toString(),style=MaterialTheme.typography.titleLarge)
-                                Text(label,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                    val totalBytes=files.sumOf {it.optLong("size")}
+                    Column(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.large).padding(16.dp),
+                        verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text(t.tr("Current history","Riwayat saat ini"),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
+                        Text(android.text.format.Formatter.formatShortFileSize(c,totalBytes),style=MaterialTheme.typography.headlineMedium)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            listOf(t.tr("Messages","Pesan") to msgs.size,"File" to files.size).forEach {(label,n)->
+                                Text("$n  $label",Modifier.background(colors.surface,CircleShape).padding(horizontal=12.dp,vertical=6.dp),
+                                    style=MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
-                    Text(android.text.format.Formatter.formatFileSize(c,files.sumOf {it.optLong("size")})+" · "+t.tr("File size limit","Batas ukuran file")+" ${state.limit} MiB",style=MaterialTheme.typography.bodySmall)
-                    HorizontalDivider()
-                    Text(t.tr("Participants","Peserta"),style=MaterialTheme.typography.titleSmall)
-                    state.members.forEach {person->
+                    Text(t.tr("Participants","Peserta"),Modifier.padding(top=8.dp),style=MaterialTheme.typography.titleSmall)
+                    state.members.sortedByDescending {person->msgs.count {it.optString("sender")==person.optString("id")}}.forEach {person->
                         val n=msgs.count {it.getString("sender")==person.getString("id")}
-                        Row{
-                            Text(person.getString("name"),Modifier.weight(1f),color=memberColor(person))
-                            Text(n.toString(),style=MaterialTheme.typography.labelLarge)
-                        }
-                        Box(Modifier.fillMaxWidth().height(4.dp).background(colors.outlineVariant,MaterialTheme.shapes.small)){
-                            Box(Modifier.fillMaxWidth(n.toFloat()/msgs.size.coerceAtLeast(1)).fillMaxHeight().background(memberColor(person),MaterialTheme.shapes.small))
+                        val tint=memberColor(person)
+                        Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Box(Modifier.size(34.dp).background(tint.copy(alpha=.14f),CircleShape),contentAlignment=Alignment.Center){
+                                Text(person.getString("name").take(1).uppercase(),color=tint,style=MaterialTheme.typography.labelLarge)
+                            }
+                            Text(person.getString("name"),Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(n.toString(),style=MaterialTheme.typography.titleSmall)
+                            Text("${100*n/msgs.size.coerceAtLeast(1)}%",Modifier.width(45.dp),style=MaterialTheme.typography.labelMedium,
+                                color=colors.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.End)
                         }
                     }
-                    if(files.isNotEmpty()){
-                        HorizontalDivider()
-                        Text(t.tr("File types","Jenis file"),style=MaterialTheme.typography.titleSmall)
-                    }
-                    val bytes=files.sumOf {it.optLong("size")}.coerceAtLeast(1L)
+                    if(files.isNotEmpty())Text(t.tr("File types","Jenis file"),Modifier.padding(top=8.dp),style=MaterialTheme.typography.titleSmall)
+                    val bytes=totalBytes.coerceAtLeast(1L)
                     files.groupBy {it.getString("file").substringAfterLast('.',"—").uppercase().take(10)}
                         .entries.sortedByDescending {e->e.value.sumOf {it.optLong("size")}}.forEach {(ext,items)->
                         val total=items.sumOf {it.optLong("size")}
@@ -140,9 +150,7 @@ import org.json.JSONObject
                                     Text("× ${items.size}",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
                                     Text(android.text.format.Formatter.formatShortFileSize(c,total),style=MaterialTheme.typography.labelMedium)
                                 }
-                                Box(Modifier.fillMaxWidth().height(5.dp).background(colors.outlineVariant,CircleShape)){
-                                    Box(Modifier.fillMaxWidth(total.toFloat()/bytes).fillMaxHeight().background(colors.onSurfaceVariant,CircleShape))
-                                }
+                                Text("${total*100/bytes}%",color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -200,4 +208,23 @@ import org.json.JSONObject
             if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({send(caption.trim())},enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
         dismissButton={TextButton(close){Text(t.cancelColor)}})
+}
+
+@Composable internal fun RoomOptions(open:Boolean,dismiss:()->Unit,items:@Composable ColumnScope.()->Unit){
+    val state=remember {MutableTransitionState(false)}
+    state.targetState=open
+    if(!open && state.isIdle && !state.currentState)return
+    val y=with(LocalDensity.current){46.dp.roundToPx()}
+    Popup(alignment=Alignment.TopEnd,offset=IntOffset(0,y),onDismissRequest=dismiss,
+        properties=PopupProperties(focusable=true)){
+        val pivot=TransformOrigin(1f,0f)
+        AnimatedVisibility(visibleState=state,
+            enter=fadeIn(tween(100))+scaleIn(tween(135),initialScale=.94f,transformOrigin=pivot),
+            exit=fadeOut(tween(85))+scaleOut(tween(95),targetScale=.96f,transformOrigin=pivot)){
+            Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
+                shape=MaterialTheme.shapes.large,tonalElevation=4.dp,shadowElevation=4.dp){
+                Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)
+            }
+        }
+    }
 }

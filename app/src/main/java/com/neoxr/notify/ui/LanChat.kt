@@ -57,15 +57,17 @@ internal fun attachmentInfo(c:Context,uri:Uri):AttachmentInfo {
     }.getOrNull() ?: AttachmentInfo("file",null,mime)
 }
 
-private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String) {
+private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl) {
+    control.checkActive()
     val info=attachmentInfo(c,uri)
     val limit=LanSession.state.value.limit*1048576L
     if((info.bytes ?: 0)>limit)throw RoomError(413)
     val source=try {c.contentResolver.openInputStream(uri)}catch(_:java.io.IOException){null}
     if(source==null)throw RoomError(416)
     source.use {input->
+        control.track(input)
         if(info.bytes!=null){
-            client.upload(input,info.bytes,info.name,info.mime,allow,caption,album)
+            client.upload(input,info.bytes,info.name,info.mime,allow,caption,album,control)
             return
         }
         // Only providers without a declared size need local staging.
@@ -77,6 +79,7 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
                     val buffer=ByteArray(65536)
                     var count=0L
                     while(true){
+                        control.checkActive()
                         val n=try {input.read(buffer)}catch(_:java.io.IOException){throw RoomError(416)}
                         if(n<0)break
                         count+=n
@@ -86,7 +89,7 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
                 }
             }catch(e:RoomError){throw e}
             catch(e:java.io.IOException){throw RoomError(if(writeStatus(e)==507) 509 else 510)}
-            client.upload(temp,info.name,info.mime,allow,caption,album)
+            client.upload(temp,info.name,info.mime,allow,caption,album,control)
         }finally {temp.delete()}
     }
 }
@@ -258,7 +261,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     var panel by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf("")}
     var quote by remember {mutableStateOf("")}
-    var sendingFiles by remember {mutableStateOf(false)}
+    var sending by remember {mutableStateOf<UploadControl?>(null)}
+    DisposableEffect(client){onDispose {sending?.cancel()}}
     var upload by remember {mutableStateOf(listOf<Uri>())}
     var allow by remember {mutableStateOf(true)}
     var latency by remember {mutableLongStateOf(-1L)}
@@ -305,24 +309,26 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         val files=upload
         val save=allow
         upload=emptyList()
+        val control=UploadControl()
+        sending=control
         execute {
-            sendingFiles=true
             try {
                 var failure:Exception?=null
                 var remainingCaption=caption
                 for(uri in files){
                     try {
-                        transfer(c,client,uri,save,remainingCaption,album)
+                        transfer(c,client,uri,save,remainingCaption,album,control)
                         if(attachmentInfo(c,uri).mime.substringBefore('/') in listOf("image","video"))remainingCaption=""
                     }
                     catch(e:CancellationException){throw e}
                     catch(e:Exception){
+                        control.checkActive()
                         if(failure==null)failure=e
                         if(e is RoomError && e.status in listOf(401,403,507))break
                     }
                 }
                 failure?.let {throw it}
-            } finally {sendingFiles=false}
+            } finally {sending=null}
         }
     }
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
@@ -354,6 +360,10 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                     }
                     HorizontalDivider()
                 }
+                val body=row.optString("text").ifBlank {row.optString("caption")}
+                if(body.isNotBlank())actionItem(R.drawable.line_copy,t.tr("Copy","Salin")){
+                    copyText(c,"Notify",body)
+                }
                 actionItem(R.drawable.chat_hide,t.tr("Delete for me","Hapus untuk saya")){execute {client.action("hide",id)}}
                 if(mine || admin)actionItem(R.drawable.chat_trash,t.tr("Delete for everyone","Hapus untuk semua"),true){
                     execute {client.action("delete",id)}
@@ -372,9 +382,12 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     var opened by remember {mutableStateOf(false)}
     LaunchedEffect(messages.lastOrNull()?.optString("id")){
         if(groups.isNotEmpty()){
+            val atEnd=(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=groups.lastIndex-1
             if(!opened)list.scrollToItem(groups.lastIndex)
-            else if((list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=groups.lastIndex-1 ||
-                messages.last().optString("sender")==client.id)list.animateScrollToItem(groups.lastIndex)
+            else if(atEnd || messages.last().optString("sender")==client.id){
+                withFrameNanos {}
+                list.animateScrollToItem(groups.lastIndex)
+            }
             opened=true
         }
     }
@@ -386,7 +399,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
-            DropdownMenu(menu,{menu=false},modifier=Modifier.widthIn(min=230.dp)) {
+            RoomOptions(menu,{menu=false}) {
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
@@ -450,7 +463,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             var slide by remember {mutableFloatStateOf(0f)}
             val translation by androidx.compose.animation.core.animateFloatAsState(slide,label="reply")
             val attachment=row.has("file")
-            Column(Modifier.fillMaxWidth().animateItem().graphicsLayer {translationX=translation},
+            Column(Modifier.fillMaxWidth().animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=androidx.compose.animation.core.tween(200),fadeOutSpec=null).graphicsLayer {translationX=translation},
                 horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
                 verticalArrangement=Arrangement.spacedBy(5.dp)){
                 Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
@@ -463,7 +476,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                 }
                 val ink=if(mine) colors.onTertiary else colors.onSurface
                 val shape=RoundedCornerShape(21.dp,21.dp,if(mine)7.dp else 21.dp,if(mine)21.dp else 7.dp)
-                Surface(Modifier.widthIn(max=290.dp).then(Modifier.animateContentSize())
+                Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
                     .pointerInput(mid,writable,editing){
                         detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
                             if(writable && editing.isEmpty() && kotlin.math.abs(slide)>42.dp.toPx())quote=mid
@@ -490,6 +503,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                                             }
                                         }
                                     }
+                                    // Reserve the second cell while the next upload is pending.
+                                    if(pair.size==1)Spacer(Modifier.weight(1f))
                                 }
                             }
                             group.mapNotNull {it.optString("caption").takeIf(String::isNotBlank)}.forEach {
@@ -505,7 +520,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             }
         }
     }
-    if(state.typing.isNotBlank()){
+    Box(Modifier.fillMaxWidth().height(20.dp),contentAlignment=Alignment.CenterStart){
+      if(state.typing.isNotBlank()){
         var step by remember {mutableIntStateOf(0)}
         LaunchedEffect(Unit){while(isActive){delay(280);step=(step+1)%3}}
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -515,6 +531,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                 Box(Modifier.size(5.dp).alpha(opacity).background(MaterialTheme.colorScheme.onSurface,androidx.compose.foundation.shape.CircleShape))
             }
         }
+      }
     }
     if(connected && !writable)Text(t.tr("Read only","Hanya baca"))
     if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
@@ -532,8 +549,13 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         animationSpec=androidx.compose.animation.core.tween(200),label="composer")
     Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        IconButton({picker.launch(arrayOf("*/*"))},enabled=writable && !busy && editing.isEmpty()){
-            if(sendingFiles) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp) else Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
+        val batch=sending
+        IconButton({if(batch!=null)batch.cancel() else picker.launch(arrayOf("*/*"))},
+            enabled=batch!=null || (writable && !busy && editing.isEmpty())){
+            if(batch!=null)Box(contentAlignment=Alignment.Center){
+                CircularProgressIndicator(Modifier.size(31.dp),strokeWidth=2.dp,color=colors.onSurface)
+                Icon(painterResource(R.drawable.chat_cancel),t.cancelColor,Modifier.size(16.dp))
+            }else Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
             text=it.take(4000)

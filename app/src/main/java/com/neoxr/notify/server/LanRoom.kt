@@ -50,6 +50,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var contentVersion=0L
     private val hiddenThrough=mutableMapOf<String,Long>()
     private data class Partial(val key:String,val file:File,val size:Long,var touched:Long)
+    // Ignore late slices even if cancellation arrived before the first slice.
+    private val cancelled=linkedMapOf<Pair<String,String>,Long>()
     private val partials=mutableMapOf<String,Partial>()
     private fun discard(token:String) {
         partials.remove(token)?.file?.delete()
@@ -59,6 +61,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         total + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
     private fun expireIdle(){
         val now=clock()
+        cancelled.entries.removeAll {it.value<=now}
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
         lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
     }
@@ -143,6 +146,9 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 }
             }
             "cancelUpload" -> {
+                if(!key.matches(Regex("[a-f0-9]{32}")))return 400
+                if(cancelled.size>=128)cancelled.remove(cancelled.keys.first())
+                cancelled[token to key]=clock()+120000L
                 if(partials[token]?.key==key) discard(token)
                 return 200
             }
@@ -567,6 +573,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         synchronized(monitor) {
             if(stopped || token !in sessions) return 401
             if(!canPost(sender)) return 403
+            if((token to key) in cancelled)return 409
             if(!ensureFolder())return 500
             if(history.any {it.optString("upload")==key && it.getString("sender")==sender}) return 200
             val now=clock()

@@ -344,4 +344,26 @@ class LanRoomTest {
         assertEquals(listOf("https://example.org/a?q=7","https://www.example.net"),links.map {it.third})
         assertEquals("www.example.net",text.substring(links[1].first,links[1].second))
     }
+    @Test fun cancelCleansPartialAndKeepsSession(){
+        val dir=Files.createTempDirectory("cancel").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val guest=RoomClient(room.url).join(room.code,"Guest")
+            val control=UploadControl()
+            val source=object:ByteArrayInputStream(ByteArray(CHUNK_SIZE+30)){
+                override fun read(buf:ByteArray,off:Int,len:Int):Int {
+                    if(pos>=CHUNK_SIZE)control.cancel()
+                    return super.read(buf,off,len)
+                }
+            }
+            val result=runCatching {
+                guest.upload(source,(CHUNK_SIZE+30).toLong(),"stop.bin","application/octet-stream",true,control=control)
+            }
+            assertTrue(result.exceptionOrNull() is CancellationException)
+            assertTrue(dir.listFiles()!!.isEmpty())
+            guest.send("still connected")
+            guest.upload(byteArrayOf(7).inputStream(),1,"ok.bin","application/octet-stream",true)
+            assertArrayEquals(byteArrayOf(7),dir.listFiles()!!.single().readBytes())
+        }
+    }
 }

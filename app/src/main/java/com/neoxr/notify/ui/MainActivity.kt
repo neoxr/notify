@@ -264,11 +264,14 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                         Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                             if(index==Tab.Chat.ordinal) {
                                 val unread by com.neoxr.notify.server.LanSession.unread.collectAsStateWithLifecycle()
-                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
+                                Box(Modifier.offset(y=(-8).dp).requiredSize(42.dp).background(palette.background,CircleShape)
                                     .border(1.dp,palette.outlineVariant,CircleShape).padding(3.dp),contentAlignment=Alignment.Center) {
-                                    NotifyMark(44,icons[index])
+                                    Box(Modifier.fillMaxSize().background(palette.tertiary.copy(alpha=1f),CircleShape),
+                                        contentAlignment=Alignment.Center){
+                                        Glyph(icons[index],20,palette.onTertiary)
+                                    }
                                     androidx.compose.animation.AnimatedVisibility(
-                                        visible=unread>0 && !active,modifier=Modifier.align(Alignment.TopEnd).offset(x=6.dp,y=(-4).dp),
+                                        visible=unread>0 && !active,modifier=Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-5).dp),
                                         enter=fadeIn()+scaleIn(),exit=fadeOut()+scaleOut()){
                                         Box(Modifier.background(palette.background,CircleShape).padding(2.dp)
                                             .background(palette.error,CircleShape).height(18.dp).widthIn(min=18.dp)

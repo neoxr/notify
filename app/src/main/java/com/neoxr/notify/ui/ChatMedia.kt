@@ -1,7 +1,5 @@
 package com.neoxr.notify.ui
 
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -17,7 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.server.LanSession
@@ -59,8 +56,6 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     }
     var saving by remember {mutableStateOf(false)}
     var expanded by remember {mutableStateOf(false)}
-    var videoPosition by remember {mutableIntStateOf(0)}
-    var videoPlaying by remember {mutableStateOf(true)}
     var opening by remember {mutableStateOf(false)}
     var message by remember {mutableStateOf("")}
     var snippet by remember {mutableStateOf("")}
@@ -124,6 +119,8 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
         }
     }
     val image=photo ?: thumb
+    // Keep the same frame and crop when the full image replaces a thumbnail.
+    val frame=if(tile)1f else thumb?.let {(it.width.toFloat()/it.height).coerceIn(.9f,1.85f)} ?: 1.55f
     @Composable
     fun SaveIcon(modifier:Modifier=Modifier,tint:androidx.compose.ui.graphics.Color=ink){
         IconButton({if(tree(c)!=null)save(null) else picker.launch(name)},modifier,enabled=!saving){
@@ -131,43 +128,28 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
             else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
         }
     }
-    @Composable
-    fun Video(){
-        var player by remember {mutableStateOf<VideoView?>(null)}
-        AndroidView(factory={ctx->VideoView(ctx).apply {
-            player=this
-            val controls=MediaController(ctx)
-            setMediaController(controls)
-            setOnErrorListener {_,_,_->
-                message=t.tr("Preview unavailable","Pratinjau tidak tersedia")
-                media=null;expanded=false;true
-            }
-            setOnPreparedListener {
-                if(videoPosition>0)seekTo(videoPosition)
-                if(videoPlaying)start()
-                if(expanded)controls.show(3000)
-            }
-            setVideoPath(file.path)
-        }},modifier=Modifier.fillMaxSize())
-        LifecycleResumeEffect(Unit){onPauseOrDispose {
-            player?.let {videoPosition=it.currentPosition;videoPlaying=it.isPlaying;it.pause()}
-        }}
-        DisposableEffect(Unit){onDispose {player?.stopPlayback()}}
+    val playback=rememberVideo(if(video && (!tile || expanded))media else null){
+        message=t.tr("Preview unavailable","Pratinjau tidak tersedia")
+        media=null
+        expanded=false
     }
     Column(if(tile)Modifier.fillMaxWidth() else Modifier.width(254.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         if(visual){
-            Box(Modifier.fillMaxWidth().aspectRatio(if(tile)1f else if(image==null)1.55f else (image.width.toFloat()/image.height).coerceIn(.9f,1.85f))
+            Box(Modifier.fillMaxWidth().aspectRatio(frame)
                 .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))){
-                if(image!=null)Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),
-                    contentScale=if(photo!=null)androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
-                if(video && media!=null && !expanded)Video()
-                if(media==null && photo==null)IconButton({preview()},Modifier.align(Alignment.Center).size(46.dp)
+                if(image!=null && (playback==null || expanded))Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),
+                    contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                if(!tile && playback!=null && !expanded)ChatVideo(playback,inline=true)
+                if(video && (media==null || tile))IconButton({
+                    if(tile)expanded=true
+                    if(media==null)preview()
+                },Modifier.align(Alignment.Center).size(46.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.52f),androidx.compose.foundation.shape.CircleShape),enabled=!opening){
                     if(opening) CircularProgressIndicator(Modifier.size(21.dp),strokeWidth=2.dp,color=androidx.compose.ui.graphics.Color.White)
-                    else Icon(androidx.compose.ui.res.painterResource(if(video)R.drawable.chat_play else R.drawable.line_picture),
+                    else Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_play),
                         t.tr("Preview","Pratinjau"),modifier=Modifier.size(24.dp),tint=androidx.compose.ui.graphics.Color.White)
                 }
-                if(image!=null || media!=null)IconButton({
+                if(photoType || (!tile && video && (image!=null || media!=null)))IconButton({
                     if(photoType && photo==null)preview()
                     if(video && media==null)preview()
                     expanded=true
@@ -178,7 +160,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                 if(saveAllowed && local==null)SaveIcon(Modifier.align(Alignment.TopEnd).padding(7.dp).size(40.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.5f),androidx.compose.foundation.shape.CircleShape),
                     androidx.compose.ui.graphics.Color.White)
-                Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                if(playback==null || expanded)Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f))))
                     .padding(start=10.dp,end=8.dp,top=17.dp,bottom=7.dp),horizontalArrangement=Arrangement.SpaceBetween){
                     Text(if(saveAllowed)size else size+" · "+t.tr("View only","Lihat saja"),color=androidx.compose.ui.graphics.Color.White,style=MaterialTheme.typography.labelSmall)
@@ -220,7 +202,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                     TextButton({expanded=false},colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.Color.White)){Text(t.tr("Done","Selesai"))}
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
-                    if(video && media!=null)Video()
+                    if(playback!=null)ChatVideo(playback)
                     else if(photoType && image!=null){
                         var zoom by remember {mutableFloatStateOf(1f)}
                         var pan by remember {mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)}

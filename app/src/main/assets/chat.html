@@ -39,7 +39,7 @@ header{padding:14px 20px;border-bottom:1px solid var(--line)}
 .soft:hover:enabled,.edit:hover:enabled{background:var(--hover)}
 #room{box-shadow:none}
 #room>*{padding-inline:18px}
-#log{overflow:auto;overscroll-behavior:contain;padding-block:14px;scrollbar-width:thin}
+#log{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none;padding-block:14px;scrollbar-width:thin}
 article{max-width:78%;width:fit-content;margin:6px 0 14px;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
 .mine{margin-left:auto}
 .bubble,.attachment{background:var(--bg);border-radius:19px 19px 19px 5px;padding:10px 15px;white-space:pre-wrap;width:fit-content;max-width:100%}
@@ -49,14 +49,14 @@ article>.meta{display:inline-flex;color:var(--muted);margin-inline:4px}
 .mine:has(>.meta){text-align:right}
 .bubble{text-align:start}
 .bubble a,.caption a{color:inherit;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
-.album article:last-of-type:nth-of-type(odd) .stage:not(:has(.full)){aspect-ratio:1.8}
+.album article:last-of-type:nth-of-type(odd) .stage{aspect-ratio:1.8}
 #attach:hover:enabled{background:transparent}
 small{display:block;font-size:12px;margin-bottom:3px;font-weight:600}
 .system{text-align:center;margin:14px auto;overflow-wrap:anywhere;background:var(--paper);padding:5px 13px;border-radius:18px;width:fit-content}
 .meta{justify-content:flex-end;font-size:11px;gap:5px;margin-top:3px;opacity:.75}
 .edit{padding:4px;color:inherit;display:grid;place-items:center}
 .file{display:block;color:inherit;padding:5px 0;background:none;text-align:left;max-width:100%;font-weight:600;overflow-wrap:anywhere}
-img,video,audio{display:block;max-width:100%;max-height:300px;border-radius:10px}
+img,audio{display:block;max-width:100%;max-height:300px;border-radius:10px}
 #typing,#editbar{padding:2px 20px;min-height:22px;overflow-wrap:anywhere}
 #editbar button{margin-left:auto}
 progress{flex:1;min-width:0;accent-color:var(--action)}
@@ -67,7 +67,7 @@ footer{padding:0 18px max(15px,env(safe-area-inset-bottom))}
 .composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:6px;}
 textarea{flex:1;resize:none;max-height:110px;padding:9px 0;background:none;line-height:1.5}
 #attach,#send,#options{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%}
-#toast{position:fixed;right:18px;bottom:96px;z-index:5;pointer-events:none;max-width:min(340px,88vw);background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
+#toast{position:fixed;right:18px;bottom:18px;z-index:5;pointer-events:none;max-width:min(340px,88vw);background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
 dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
 dialog button{margin-top:20px}
@@ -114,8 +114,9 @@ article .attachment{position:relative;padding:4px;width:min(308px,73vw);border-r
 .doc span{display:block;font-size:12px;opacity:.78}
 .attachment .meta{padding:2px 8px 3px;margin:0}
 .stage{position:relative;background:#151619;border-radius:12px;overflow:hidden;display:grid;place-items:center;min-height:164px;color:white}
-.stage>img{width:100%;max-height:340px;object-fit:cover}
-.stage>img.full{object-fit:contain}
+.stage{width:100%;aspect-ratio:1.5;touch-action:manipulation;cursor:zoom-in}
+.stage>img{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;pointer-events:none}
+.stage .kind{position:absolute;top:12px;left:12px;font-size:11px;padding:4px 9px;background:#0008;border-radius:15px}
 .stage>.meta{position:absolute;inset:auto 0 0;opacity:1;background:linear-gradient(transparent,#000a);padding:28px 10px 7px;pointer-events:none}
 .stage .size{margin-right:auto}
 .doc button,.stage>.file,.save{display:grid;place-items:center;width:40px;height:40px;flex:none;background:#80808022;padding:0;color:inherit;border-radius:50%}
@@ -142,7 +143,10 @@ article{touch-action:pan-y;transition:transform .12s}
 #attach.spin svg{display:none}
 #attach.spin:before{margin:0;width:18px;height:18px}
 #attach.spin{opacity:1}
-#toast,dialog[open],.fresh,.sentMark{animation:appear .24s cubic-bezier(.17,.83,.35,1)}
+#toast,dialog[open],.sentMark{animation:appear .2s ease-out}
+.fresh{animation:arrive .22s cubic-bezier(.2,.7,.3,1)}
+@keyframes arrive{from{opacity:.35;translate:0 10px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
+#typing{height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toast.out{opacity:0;transform:translateY(5px);transition:.22s ease}
 @keyframes appear{from{opacity:0;translate:0 9px}to{opacity:1;translate:0 0}}
 @media(prefers-reduced-motion:reduce){#toast,dialog[open],.fresh,.sentMark{animation:none}}
@@ -154,9 +158,8 @@ article{touch-action:pan-y;transition:transform .12s}
 .album article .attachment{padding:0;width:100%;background:transparent}
 .album .stage{min-height:0;aspect-ratio:1}
 .album img:not(.full){height:100%}
-.album article:last-of-type:nth-of-type(odd),.album>.caption,.album>small,.album article:has(.full){grid-column:1/-1}
+.album article:last-of-type:nth-of-type(odd),.album>.caption,.album>small{grid-column:1/-1}
 .album>small{padding:4px 6px 0}
-.album .stage:has(.full){aspect-ratio:auto}
 .album .stage>.meta{font-size:10px;padding:20px 5px 5px;gap:4px}
 .album .attachment>.caption{display:none}
 .ext{display:flex;align-items:center;gap:12px;background:var(--bg);padding:12px;border-radius:15px;margin-top:8px}
@@ -175,9 +178,22 @@ article{touch-action:pan-y;transition:transform .12s}
 .wave span.played{opacity:1}
 .wave input{position:absolute;inset:0;opacity:0;cursor:pointer;padding:0;margin:0}
 .wave:focus-within{outline:1px dotted currentColor}
-.expand{display:grid;place-items:center;border-radius:50%;padding:0;width:34px;height:34px;color:inherit;background:#80808024}
-.stage>.expand{position:absolute;top:9px;left:9px;background:#0009;color:white}
-.meta>.expand{margin-right:auto}
+#attach.spin{position:relative}
+#attach.spin:before{width:28px;height:28px}
+#attach.spin:after{content:"×";position:absolute;font-size:20px;font-weight:500}
+.voice{touch-action:manipulation;cursor:zoom-in}
+.zoom .voice{cursor:default}
+.zoom.video{width:min(980px,96vw);padding:12px;background:#111;color:white}
+.zoom.video .plyr,.zoom.video video{display:block;width:100%;height:auto;max-width:100%;max-height:76dvh;object-fit:contain}
+.zoom.video .plyr__video-wrapper{max-height:76dvh}
+.zoom.video .plyr:fullscreen,.zoom.video .plyr--fullscreen-fallback,.zoom.video video:fullscreen,
+.zoom.video .plyr:is(:fullscreen,.plyr--fullscreen-fallback) :is(.plyr__video-wrapper,video){
+  width:100%!important;height:100%!important;max-height:none!important;max-width:none!important;object-fit:contain;border-radius:0
+}
+.zoom.video .plyr:fullscreen .plyr__video-wrapper,.zoom.video .plyr--fullscreen-fallback .plyr__video-wrapper{padding:0!important;aspect-ratio:auto!important}
+.stage.spin:before{position:absolute;z-index:2;color:white;box-shadow:0 0 0 7px #0007}
+.zoom.video footer{margin-top:10px}
+.zoom .plyr button{margin:0}
 .zoom{width:min(92vw,740px);max-height:94dvh;padding:16px;overflow:auto}
 .zoom .voice{padding:24px 6px}
 .zoom .wave{height:90px}
@@ -361,6 +377,23 @@ function beginReply(row){
   field.focus()
 }
 $('actions').onclose=()=>{if(!$('actions').open)$('actions').replaceChildren()}
+async function copyMessage(text){
+  try{
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text)
+    else{
+      // The Clipboard API is unavailable on ordinary HTTP LAN addresses.
+      const field=add(document.body,'textarea','')
+      field.style.cssText='position:fixed;left:-10000px;top:0;opacity:0'
+      field.value=text
+      try{
+        field.select()
+        field.setSelectionRange(0,text.length)
+        if(!document.execCommand('copy'))throw Error()
+      }finally{field.remove()}
+    }
+    toast(tr('Disalin','Copied'))
+  }catch{toast(tr('Gagal menyalin','Copy failed'))}
+}
 function menu(row){
   const dialog=$('actions')
   if(dialog.open)return
@@ -369,7 +402,7 @@ function menu(row){
   add(dialog,'strong',row.name).style.color=nameColor(row)
   add(dialog,'p',row.text||row.caption||row.file)
   add(dialog,'hr','')
-  const icons={"reply":"M10 5L3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z","hide":"M3 3l18 18 M10 5c5-1 9 3 12 7l-3 4 M6 6l-4 6q8 11 16 5 M10 10a3 3 0 0 0 4 4","trash":"M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7","clear":"M3 5h18 M3 11h10 M3 17h8 M15 14l6 6 M21 14l-6 6","edit":"M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"}
+  const icons={"copy":"M8 8h12v13H8z M4 16V3h12","reply":"M10 5L3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z","hide":"M3 3l18 18 M10 5c5-1 9 3 12 7l-3 4 M6 6l-4 6q8 11 16 5 M10 10a3 3 0 0 0 4 4","trash":"M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7","clear":"M3 5h18 M3 11h10 M3 17h8 M15 14l6 6 M21 14l-6 6","edit":"M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"}
   function option(icon,label,fn){
     const item=button(dialog,label,()=>{dialog.close();fn()})
     if(!icon)return
@@ -394,7 +427,8 @@ function menu(row){
       field.focus()
     })
   }
-  if(writable)add(dialog,'hr','')
+  if(row.text||row.caption)option('copy',tr('Salin','Copy'),()=>copyMessage(row.text||row.caption))
+  if(writable||row.text||row.caption)add(dialog,'hr','')
   option('hide',tr('Hapus untuk saya','Delete for me'),()=>action('hide',row.id))
   if(me()?.admin||row.sender===user.id)option('trash',tr('Hapus untuk semua','Delete for everyone'),()=>action('delete',row.id))
   option('clear',tr('Bersihkan chat','Clear chat'),()=>$('clear').click())
@@ -410,7 +444,8 @@ function gestures(el,id){
   el.onpointerdown=e=>{
     if(e.target.closest('a,button,input,video,audio,dialog,.plyr'))return
     x=e.clientX;y=e.clientY
-    el.setPointerCapture(e.pointerId)
+    const target=e.target.closest('.stage,.voice')||el
+    target.setPointerCapture(e.pointerId)
     timer=setTimeout(()=>{x=null;show()},530)
   }
   el.onpointermove=e=>{
@@ -431,7 +466,8 @@ function decorate(el,row){
   const admin=person?.admin??row.admin
   if(!mine||admin){
     if(!name){name=document.createElement('small');el.prepend(name)}
-    name.textContent=row.name+(admin?' · Admin':'')
+    const label=row.name+(admin?' · Admin':'')
+    if(name.textContent!==label)name.textContent=label
     name.style.color=mine?'inherit':nameColor(row)
   }else name?.remove()
   let ref=el.querySelector('blockquote')
@@ -444,7 +480,8 @@ function decorate(el,row){
   if(mine){
     const seen=members.some(p=>p.id!==user.id&&p.read>=row.seq)
     const dot=meta.querySelector('.dot')||add(meta,'span','','dot')
-    dot.textContent=seen?'●':'○'
+    const mark=seen?'●':'○'
+    if(dot.textContent!==mark)dot.textContent=mark
     dot.title=seen?tr('Dibaca','Read'):tr('Belum dibaca','Unread')
   }
 }
@@ -452,6 +489,9 @@ function decorate(el,row){
 let en=false,editing='',draft=''
 let lang='id'
 const languages={
+ "Copy":["コピー","복사"],"Copied":["コピーしました","복사됨"],"Copy failed":["コピーに失敗しました","복사 실패"],
+ "Double-click to preview":["ダブルクリックでプレビュー","두 번 클릭하여 미리보기"],
+ "Upload cancelled":["送信をキャンセルしました","전송 취소됨"],
  "Expand":["拡大","확대"],
  "Size":["サイズ","크기"],
  "Play":["再生","재생"],"Pause":["一時停止","일시 정지"],
@@ -921,6 +961,7 @@ async function fetchAttachment(path,signal){
   }
 }
 async function upload(file,signal,allow,caption,album){
+  const owner=user
   const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
   $('attach').classList.add('spin')
   try{
@@ -962,7 +1003,7 @@ async function upload(file,signal,allow,caption,album){
       }
     }
   }catch(error){
-    if(!signal.aborted)post('action',{op:'cancelUpload',id:key}).catch(()=>{})
+    if(user===owner)post('action',{op:'cancelUpload',id:key}).catch(()=>{})
     throw error
   }
 }
@@ -1040,13 +1081,78 @@ async function saveRow(row,button){
   }catch{toast(tr('Gagal membuka file','Cannot open file'))}
   finally{button.disabled=false;button.classList.remove('spin')}
 }
-function expandButton(parent,open){
-  const b=add(parent,'button','','expand')
-  b.ariaLabel=b.title=tr('Perbesar','Expand')
-  b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M4 10V4H10 M14 4H20V10 M20 14V20H14 M10 20H4V14"/></svg>'
-  b.onclick=open
+function previewGesture(element,open){
+  const title=tr('Klik dua kali untuk pratinjau','Double-click to preview')
+  element.title=title
+  element.tabIndex=0
+  element.setAttribute('aria-label',title)
+  const valid=e=>!e.target.closest('button,a,dialog')
+  let last=null,down=null
+  element.ondblclick=e=>{
+    if(valid(e)){e.preventDefault();open()}
+  }
+  element.onkeydown=e=>{
+    if(e.target===element&&(e.key==='Enter'||e.key===' ')){
+      e.preventDefault();e.stopPropagation();open()
+    }
+  }
+  element.addEventListener('pointerdown',e=>{
+    down=valid(e)&&e.pointerType==='touch'?e:null
+  })
+  element.addEventListener('pointerup',e=>{
+    if(!down||e.timeStamp-down.timeStamp>320||Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>12)return
+    if(last&&e.timeStamp-last.timeStamp<350&&Math.hypot(e.clientX-last.clientX,e.clientY-last.clientY)<32){
+      last=null;open()
+    }else last=e
+    down=null
+  })
+}
+async function openVisual(el,row){
+  if(el.loading||document.querySelector('.zoom[open]'))return
+  el.loading=true
+  const stage=el.querySelector('.stage')
+  stage.classList.add('spin')
+  try{
+    const url=await fileURL(row,true)
+    if(!el.isConnected||document.querySelector('.zoom[open]')){URL.revokeObjectURL(url);return}
+    const video=row.type.startsWith('video/')
+    const media=document.createElement(video?'video':'img')
+    media.src=url
+    media.alt=row.file
+    if(!video){expandMedia(el,row,media);return}
+    const dialog=add(el,'dialog','','zoom video')
+    media.controls=true
+    media.playsInline=true
+    media.className='full'
+    if(row.download===false){
+      media.setAttribute('controlsList','nodownload')
+      media.oncontextmenu=e=>e.preventDefault()
+    }
+    dialog.append(media)
+    const footer=add(dialog,'footer','')
+    const error=add(footer,'span','')
+    media.onerror=()=>{error.textContent=tr('Gagal membuka file','Cannot open file')}
+    add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
+    dialog.showModal()
+    if(window.Plyr){
+      try{el.player=new Plyr(media,{iconUrl:'/plyr/plyr.svg',blankVideo:'',storage:{enabled:false},
+        controls:['play-large','play','progress','current-time','mute','fullscreen'],settings:[]})}catch{}
+    }
+    dialog.onclose=()=>{
+      media.pause()
+      el.player?.destroy()
+      el.player=null
+      media.removeAttribute('src')
+      media.load()
+      URL.revokeObjectURL(url)
+      dialog.remove()
+    }
+    media.play().catch(()=>{})
+  }catch{if(el.isConnected)toast(tr('Gagal membuka file','Cannot open file'))}
+  finally{el.loading=false;stage.classList.remove('spin')}
 }
 function expandMedia(el,row,media){
+  if(document.querySelector('.zoom[open]'))return
   const dialog=add(el,'dialog','','zoom')
   const footer=add(dialog,'footer','')
   if(media.tagName==='IMG'){
@@ -1055,6 +1161,7 @@ function expandMedia(el,row,media){
     const image=add(view,'img','')
     image.alt=row.file
     image.src=media.src
+    dialog.addEventListener('close',()=>URL.revokeObjectURL(image.src),{once:true})
     if(!row.download){image.draggable=false;image.oncontextmenu=e=>e.preventDefault()}
     let scale=1
     for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
@@ -1128,69 +1235,49 @@ function voice(el,row,allowed){
     save.onclick=()=>saveRow(row,save)
   }
   const meta=add(el,'div',time(row),'meta')
-  expandButton(meta,()=>expandMedia(el,row,box))
+  previewGesture(box,()=>expandMedia(el,row,box))
   if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
 }
 function attachment(el,row){
   el.className='attachment'
   const kind=row.type.split('/')[0], visual=['image','video'].includes(kind)
-  const media=visual||kind==='audio', allowed=row.download!==false
+  const allowed=row.download!==false
   if(kind==='audio'){voice(el,row,allowed);return}
   const box=visual?add(el,'div','','stage'):documentRow(el,row.file,row.size)
-  const open=iconButton(box,'file',row.file,kind==='video'||kind==='audio')
   const meta=add(visual?box:el,'div',time(row),'meta')
   if(row.caption)chatText(el,row.caption,'caption')
+  if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
   if(visual){
-    const size=add(meta,'span',sizeText(row.size),'size')
-    meta.prepend(size)
+    meta.prepend(add(meta,'span',sizeText(row.size),'size'))
+    previewGesture(box,()=>openVisual(el,row))
+    box.setAttribute('aria-label',row.file+' · '+box.title)
+    add(box,'span',kind==='video'?'VIDEO':row.file.split('.').pop().slice(0,5).toUpperCase(),'kind')
+    if(allowed){
+      const save=iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false)
+      save.onclick=()=>saveRow(row,save)
+    }
     el.loadThumb=async()=>{
-      if(!el.isConnected||el.blob)return
+      if(!el.isConnected)return
       const blob=await fetchAttachment('/thumb/'+row.id,stream.signal)
-      if(!el.isConnected||el.blob)return
-      const img=add(box,'img','')
+      if(!el.isConnected)return
+      const img=document.createElement('img')
       img.alt=row.file
+      img.draggable=false
       img.src=el.thumb=URL.createObjectURL(blob)
       box.prepend(img)
     }
     visible.observe(el)
+    return
   }
-  if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
+  const open=iconButton(box,'file',row.file,!allowed)
   open.onclick=async()=>{
+    if(allowed){await saveRow(row,open);return}
     open.disabled=true
     open.classList.add('spin')
     try{
-      if(!media){
-        if(allowed){await saveRow(row,open);return}
-        const data=await fetchAttachment('/preview/'+row.id,stream.signal)
-        add(el,'div',await data.text(),'snippet')
-        open.remove()
-        return
-      }
-      const url=await fileURL(row,true)
-      if(!el.isConnected){URL.revokeObjectURL(url);return}
-      el.blob=url
-      box.querySelector('img')?.remove()
-      if(el.thumb)URL.revokeObjectURL(el.thumb)
+      const data=await fetchAttachment('/preview/'+row.id,stream.signal)
+      add(el,'div',await data.text(),'snippet')
       open.remove()
-      const preview=add(visual?box:el,kind==='image'?'img':kind,'','full')
-      if(kind!=='image'){preview.controls=true;el.append(meta)}
-      if(kind==='audio')meta.before(preview)
-      if(!allowed){
-        preview.setAttribute('controlsList','nodownload')
-        preview.oncontextmenu=e=>e.preventDefault()
-        preview.draggable=false
-      }
-      preview.playsInline=true
-      preview.src=url
-      if(kind==='image')expandButton(box,()=>expandMedia(el,row,preview))
-      if(kind==='video'&&window.Plyr){
-        try{el.player=new Plyr(preview,{iconUrl:'/plyr/plyr.svg',blankVideo:'',storage:{enabled:false},controls:['play-large','play','progress','current-time','mute','fullscreen'],settings:[]})}catch{}
-      }
-      if(allowed){
-        const save=iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false)
-        save.onclick=()=>saveRow(row,save)
-      }
-      if(kind!=='image')preview.play().catch(()=>{})
     }catch{if(el.isConnected)toast(tr('Gagal membuka file','Cannot open file'))}
     finally{open.disabled=false;open.classList.remove('spin')}
   }
@@ -1200,7 +1287,9 @@ function remove(el){
   if(item){
     visible.unobserve(item)
     item.querySelector('audio')?.pause()
-    item.player?.destroy()
+    const preview=item.querySelector('dialog[open]')
+    if(preview)preview.close()
+    else item.player?.destroy()
     if(item.blob)URL.revokeObjectURL(item.blob)
     if(item.thumb)URL.revokeObjectURL(item.thumb)
   }
@@ -1255,13 +1344,17 @@ function display(data){
   if(data.messages)rows=data.messages
   if($('settings').open)panel()
   if(!data.messages)for(const row of rows)if(row.sender===user.id&&!row.kind&&nodes.has(row.id))decorate(nodes.get(row.id),row)
-  $('typing').textContent=data.typing?data.typing+tr(' sedang mengetik',' is typing'):''
-  if(data.typing)for(let i=0;i<3;i++)add($('typing'),'i','')
+  const typing=$('typing')
+  if(typing.dataset.name!==data.typing){
+    typing.dataset.name=data.typing
+    typing.textContent=data.typing?data.typing+tr(' sedang mengetik',' is typing'):''
+    if(data.typing)for(let i=0;i<3;i++)add(typing,'i','')
+  }
   if(!data.messages)return
   const log=$('log'), ids=new Set(data.messages.map(r=>r.id))
   const actions=$('actions')
   if(actions.open && !ids.has(actions.dataset.message))actions.close()
-  let bottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
+  let bottom=log.scrollHeight-log.scrollTop-log.clientHeight<90,added=false
   for(const [id,node] of nodes)if(!ids.has(id)){remove(node);nodes.delete(id)}
   if((quote&&!ids.has(quote))||(editing&&!ids.has(editing)))cancelEdit()
   for(const row of data.messages){
@@ -1274,6 +1367,7 @@ function display(data){
     }
     const event=row.name+(row.kind==='join'?tr(' bergabung',' joined'):row.kind==='leave'?tr(' keluar',' left'):row.file?tr(' mengirim file',' sent a file'):tr(' mengirim pesan',' sent a message'))
     const el=row.kind?add(log,'div',event,'system'):add(log,'article','',mine?'mine':'')
+    added=true
     if(!initial)el.classList.add('fresh')
     nodes.set(row.id,el)
     if(!row.kind){
@@ -1292,7 +1386,10 @@ function display(data){
     if(mine)bottom=true
   }
   groupMedia(log,data.messages)
-  if(initial||bottom)log.scrollTop=log.scrollHeight
+  if(initial)log.scrollTop=log.scrollHeight
+  else if(added&&bottom&&log.scrollHeight>log.clientHeight)log.scrollTo({
+    top:log.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'
+  })
   initial=false
   acknowledge()
 }
@@ -1340,7 +1437,7 @@ async function listen(signal){
     if(signal.aborted)return
     if(Date.now()-lastPacket>=1800000)break
     $('count').textContent=tr('Menghubungkan ulang…','Reconnecting…')
-    $('typing').textContent=''
+    $('typing').textContent='';$('typing').dataset.name=''
     await new Promise(resolve=>setTimeout(resolve,1000*2**Math.min(4,failures++)))
   }
   if(!signal.aborted){leave(false);toast(tr('Ruang terputus','Disconnected'))}
@@ -1363,7 +1460,7 @@ function leave(explicit=true){
   field.value=''
   $('room').hidden=true
   $('welcome').hidden=false
-  $('typing').textContent=''
+  $('typing').textContent='';$('typing').dataset.name=''
   controls()
 }
 $('leave').onclick=leave
@@ -1371,7 +1468,8 @@ window.addEventListener('pagehide',()=>stream?.abort())
 window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
 function controls(){
   $('send').disabled=!writable||busy||!field.value.trim()
-  $('attach').disabled=!writable||busy||!!editing
+  $('attach').disabled=!batchControl&&(!writable||busy||!!editing)
+  $('attach').ariaLabel=batchControl?tr('Batal','Cancel'):tr('Lampirkan file','Attach file')
   if(field.measured===field.value)return
   field.measured=field.value
   field.style.height='auto'
@@ -1385,6 +1483,7 @@ field.oninput=()=>{
     post('typing',{active}).catch(()=>{})
   }
 }
+let batchControl=null
 async function send(file,allow=true,caption='',album=''){
   const text=field.value
   if(!user||!writable||busy||(file&&editing)||(!file&&!text.trim()))return
@@ -1393,15 +1492,19 @@ async function send(file,allow=true,caption='',album=''){
   controls()
   const current=stream
   try{
-    if(file)await upload(file,current.signal,allow,caption,album)
+    if(file)await upload(file,batchControl.signal,allow,caption,album)
     else if(editing){await post('edit',{id:editing,text});cancelEdit()}
     else{await post('message',{text,quote});cancelEdit();if(field.value===text)field.value='';last=0}
-  }catch(err){if(!current.signal.aborted)toast(failure(err))}
+  }catch(err){if(!current.signal.aborted&&!batchControl?.signal.aborted)toast(failure(err))}
   finally{busy=false;$('attach').classList.remove('spin');controls()}
 }
 $('send').onclick=()=>send()
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
-$('attach').onclick=()=>$('pick').click()
+$('attach').onclick=()=>{
+  if(!batchControl){$('pick').click();return}
+  batchControl.abort()
+  toast(tr('Pengiriman dibatalkan','Upload cancelled'))
+}
 let selection=[]
 function selectFiles(list){
   if(!user||busy||!writable||editing||!list.length)return
@@ -1427,13 +1530,23 @@ $('uploadNow').onclick=async()=>{
   let caption=$('caption').value.trim()
   const batch=selection
   $('uploadPanel').close()
-  for(const file of batch){
-    if(user!==active)break
-    await send(file,allow,caption,album)
-    if(/^(video|image)\//.test(file.type))caption=''
+  const session=stream.signal,controller=new AbortController()
+  const abort=()=>controller.abort()
+  session.addEventListener('abort',abort)
+  batchControl=controller
+  try{
+    for(const file of batch){
+      if(user!==active||controller.signal.aborted)break
+      await send(file,allow,caption,album)
+      if(/^(video|image)\//.test(file.type))caption=''
+    }
+  }finally{
+    session.removeEventListener('abort',abort)
+    batchControl=null
+    selection=[]
+    $('pick').value=''
+    controls()
   }
-  selection=[]
-  $('pick').value=''
 }
 $('skip').onclick=()=>$('uploadPanel').close()
 $('uploadPanel').onclose=()=>{selection=[];$('pick').value=''}

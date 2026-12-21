@@ -20,7 +20,28 @@ internal fun roomOrigin(raw:String):String {
 private val uploadTimeouts=ScheduledThreadPoolExecutor(1) { task->
     Thread(task,"notify-upload-timeout").apply {isDaemon=true}
 }.apply {removeOnCancelPolicy=true;setKeepAliveTime(10,TimeUnit.SECONDS);allowCoreThreadTimeOut(true)}
-private data class Slice(val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String)
+internal class UploadControl {
+    private val cancelled=java.util.concurrent.CountDownLatch(1)
+    @Volatile private var active:Socket?=null
+    @Volatile private var source:InputStream?=null
+    fun checkActive(){
+        if(cancelled.count==0L)throw java.util.concurrent.CancellationException()
+    }
+    fun track(socket:Socket){active=socket;checkActive()}
+    fun track(input:InputStream){source=input;checkActive()}
+    fun retryAfter(ms:Long){if(cancelled.await(ms,TimeUnit.MILLISECONDS))checkActive()}
+    fun cancel(){
+        cancelled.countDown()
+        val connection=active
+        val input=source
+        uploadTimeouts.execute {
+            runCatching {connection?.close()}
+            runCatching {input?.close()}
+        }
+    }
+}
+
+private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
 internal class RoomClient(val origin:String,val token:String="",val id:String="") {
@@ -51,6 +72,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
             append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
         }
         return Socket().use {socket->
+            part?.control?.track(socket)
             if(path=="/events") stream=socket
             socket.connect(InetSocketAddress(uri.host,uri.port),5000)
             socket.soTimeout=if(part!=null)60000 else 45000
@@ -110,45 +132,49 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         .put("op",op).put("id",key).put("value",value)){_,_->Unit}
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
-    fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="") {
+    fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="",control:UploadControl=UploadControl()) {
         val length=file.length()
         if(length==0L)throw RoomError(400)
         if(length>FILE_LIMIT)throw RoomError(413)
-        file.inputStream().use {upload(it,length,name,mime,save,caption,album)}
+        file.inputStream().use {upload(it,length,name,mime,save,caption,album,control)}
     }
 
     fun upload(input:InputStream,size:Int,name:String,mime:String,save:Boolean)=
         upload(input,size.toLong(),name,mime,save)
 
-    fun upload(input:InputStream,size:Long,name:String,mime:String,save:Boolean,caption:String="",album:String="") {
+    fun upload(input:InputStream,size:Long,name:String,mime:String,save:Boolean,caption:String="",album:String="",control:UploadControl=UploadControl()) {
         require(size in 1..FILE_LIMIT)
         val key=UUID.randomUUID().toString().replace("-","")
         val buffer=ByteArray(minOf(CHUNK_SIZE.toLong(),size).toInt())
+        control.track(input)
         val source=DataInputStream(input)
         var offset=0L
         try {
             while(offset<size){
+                control.checkActive()
                 val count=minOf(buffer.size.toLong(),size-offset).toInt()
                 try {
                     source.readFully(buffer,0,count)
                     if(offset+count==size && source.read()!=-1)throw RoomError(416)
                 }catch(e:RoomError){throw e}
                 catch(_:IOException){throw RoomError(416)}
-                val slice=Slice(key,offset,size,buffer,count,caption,album)
+                val slice=Slice(control,key,offset,size,buffer,count,caption,album)
                 var attempt=0
                 while(true){
                     try {
                         request("/file",part=slice,filename=name,mime=mime,allowSave=save){_,_->Unit}
                         break
                     } catch(e:IOException) {
+                        control.checkActive()
                         if(attempt>=3 || e is RoomError && e.status !in listOf(408,500,503))throw e
-                        Thread.sleep(400L shl attempt++)
+                        control.retryAfter(400L shl attempt++)
                     }
                 }
                 offset+=count
             }
         } catch(e:Exception) {
             runCatching {action("cancelUpload",key)}
+            control.checkActive()
             throw e
         }
     }

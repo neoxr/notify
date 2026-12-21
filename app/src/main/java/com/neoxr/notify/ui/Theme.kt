@@ -8,7 +8,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
@@ -107,15 +108,29 @@ internal fun SystemBarColors(background: Color) {
         (it as? android.content.ContextWrapper)?.baseContext
     }.filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return
     val light = background.luminance() > .5f
-    SideEffect {
-        // The activity draws a solid backdrop under navigationBars, even on Android 15.
-        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = if(dialog==null)android.graphics.Color.TRANSPARENT
-            else if(light)android.graphics.Color.WHITE else android.graphics.Color.BLACK
-        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        bars.isAppearanceLightStatusBars = light
-        bars.isAppearanceLightNavigationBars = light
+    DisposableEffect(window, background) {
+        val decor=window.decorView
+        fun applyAppearance() {
+            // Also set the window color for three-button navigation on Android 15.
+            // Gesture navigation can ignore this and draw over the solid inset instead.
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = background.toArgb()
+            if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = true
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, decor)
+            bars.isAppearanceLightStatusBars = light
+            bars.isAppearanceLightNavigationBars = light
+        }
+        val focusListener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {focused->
+            if(focused)applyAppearance()
+        }
+        val update=Runnable {applyAppearance()}
+        applyAppearance()
+        decor.postOnAnimation(update)
+        decor.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        onDispose {
+            decor.removeCallbacks(update)
+            if(decor.viewTreeObserver.isAlive)decor.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+        }
     }
 }
 

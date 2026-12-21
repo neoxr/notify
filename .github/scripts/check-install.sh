@@ -217,9 +217,11 @@ for mode in 'Dark Blur' 'Light Blur' Dark Light AMOLED System; do
   label="theme-${mode// /-}"
   tap "$previous" "$mode"
   screen "$label" "$mode"
+  adb shell dumpsys window windows | grep -E "appearance=|mAppearance=|appearanceLight" | head -8 || true
   if grep -Eq 'text="(Glass Blur|Chat wallpaper)"' "preview/$label.xml"; then exit 1; fi
   previous=$label
 done
+java -Djava.awt.headless=true .github/scripts/CheckNavigation.java
 adb shell input keyevent 4
 screen menu-storage "storage" scroll
 tap menu-storage "History & storage"

@@ -11,6 +11,7 @@ import java.util.UUID
 import java.util.concurrent.Semaphore
 
 internal const val FILE_LIMIT=5L*1024*1024*1024
+private const val HEARTBEAT_MS=5000L
 internal const val SESSION_GRACE_MS=30*60_000L
 internal const val CHUNK_SIZE=512*1024
 internal fun writeStatus(error:IOException):Int =
@@ -70,6 +71,13 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     }
     private fun expireIdle(){
         val now=clock()
+        // An open TCP socket can outlive Wi-Fi. Expire only its presence, never the trusted session.
+        if(store!=null && listeners.values.removeAll { stream ->
+            val stale=stream.token!=host && if(stream.heartbeat) now-stream.ack>=3*HEARTBEAT_MS
+                else now-(lastSeen[stream.token] ?: stream.ack)>=50000L
+            if(stale)runCatching {stream.socket.close()}
+            stale
+        })changed()
         cancelled.entries.removeAll {it.value<=now}
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
         if(store==null)lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
@@ -111,12 +119,14 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var locked=false
     @Volatile private var limit=100
     private fun canPost(id:String)=id in admins || (!locked && id !in muted)
-    private val listeners=mutableMapOf<String,Int>()
+    private class Listener(val token:String,val socket:Socket,val heartbeat:Boolean,var ack:Long)
+    private val listeners=mutableMapOf<String,Listener>()
+    private fun online(token:String)=token==host || listeners.values.any {it.token==token}
     private fun members()=JSONArray(sessions.map {(token,user)->
         val (id,name)=user
         JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
             .put("color",palette[id]).put("read",readThrough[id] ?: 0L)
-            .put("online",token==host || token in listeners).put("device",deviceTypes[id] ?: "Android")
+            .put("online",online(token)).put("device",deviceTypes[id] ?: "Android")
     })
     private fun action(token:String,data:JSONObject):Int=synchronized(monitor) {
         val actor=sessions[token]?.first ?: return 401
@@ -129,7 +139,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(mb !in 1..5120)return 400
                 limit=mb
             }
-            "ping" -> return 200
+            "ping" -> {
+                listeners[key]?.takeIf {it.token==token && it.heartbeat}?.ack=clock()
+                return 200
+            }
             "read" -> {
                 val seq=history.find {it.getString("id")==key}?.getLong("seq") ?: return 404
                 if(seq>(readThrough[actor] ?: 0L)){readThrough[actor]=seq;changed(true)}
@@ -422,21 +435,35 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         200 to credentials(token,if(data.optBoolean("android"))"android" else "web").toString()
     }
 
-    private fun events(token:String,out:OutputStream) {
+    private fun events(id:String,listener:Listener,out:OutputStream) {
+        val token=listener.token
+        var nextBeat=clock()+HEARTBEAT_MS
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").toByteArray())
         var seen=-1L
         var sentVersion=-1L
         while(!stopped) {
             val packet=synchronized(monitor) {
-                if(seen==revision) monitor.wait(if(typing.isEmpty()) 15000L else 1800L)
+                if(seen==revision && id in listeners){
+                    val idle=if(typing.isEmpty()) 15000L else 1800L
+                    val wait=when {
+                        listener.heartbeat -> minOf(idle,nextBeat-clock())
+                        store!=null && listeners.values.any {it.token!=host} -> minOf(idle,HEARTBEAT_MS)
+                        else -> idle
+                    }
+                    if(wait>0)monitor.wait(wait)
+                }
                 if(stopped) return
                 val now=System.currentTimeMillis()
-                if(token!=host && token in sessions) lastSeen[token]=clock()
                 expireIdle()
                 if(typing.entries.removeAll {it.value<=now}) changed()
                 if(code.isNotBlank() && expires<=now){code="";changed()}
-                if(stopped || token !in sessions) return
-                if(seen==revision) "" else {
+                if(stopped || token !in sessions || id !in listeners) return
+                val beat=if(listener.heartbeat && clock()>=nextBeat){
+                    nextBeat=clock()+HEARTBEAT_MS
+                    JSONObject().put("heartbeat",id).toString()
+                }else ""
+                if(seen==revision) beat else {
+                    val prefix=if(beat.isEmpty()) "" else beat+"\n"
                     seen=revision
                     val data=JSONObject().put("members",members()).put("locked",locked).put("limit",limit)
                     if(sentVersion!=contentVersion) {
@@ -445,8 +472,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                         sentVersion=contentVersion
                     }
                     val peer=sessions.values.firstOrNull {it.first in typing && it!=sessions[token]}
-                    data.put("typing",peer?.second.orEmpty())
-                        .put("people",if(store==null)sessions.size else sessions.keys.count {it==host || it in listeners}).put("invited",code.isNotBlank() && System.currentTimeMillis()<expires).toString()
+                    prefix+data.put("typing",peer?.second.orEmpty())
+                        .put("people",if(store==null)sessions.size else sessions.keys.count(::online)).put("invited",code.isNotBlank() && System.currentTimeMillis()<expires).toString()
                 }
             }
             out.write((packet+"\n").toByteArray())
@@ -561,15 +588,16 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         }
         if(path=="/events" && method=="GET") {
             if(!streams.tryAcquire()) return reply(503)
+            val id=UUID.randomUUID().toString()
+            val listener=Listener(token,socket,store!=null && token!=host && h["x-presence"]=="1",clock())
             synchronized(monitor){
-                listeners[token]=(listeners[token] ?: 0)+1
-                if(store!=null)changed()
+                val wasOnline=online(token)
+                listeners[id]=listener
+                if(store!=null && !wasOnline)changed()
             }
-            try {events(token,out)} finally {
+            try {events(id,listener,out)} finally {
                 synchronized(monitor){
-                    val count=(listeners[token] ?: 1)-1
-                    if(count==0)listeners.remove(token) else listeners[token]=count
-                    if(store!=null)changed()
+                    if(listeners.remove(id)!=null && store!=null && !online(token))changed()
                 }
                 streams.release()
             }

@@ -83,6 +83,45 @@ class PermanentRoomTest {
         }
     }
 
+    @Test fun silentWifiLossExpiresPresenceButKeepsTrust(){
+        host().use {room->
+            val time=java.util.concurrent.atomic.AtomicLong()
+            room.clock={time.get()}
+            val guest=room.add("Phone")
+            val owner=room.owner()
+            fun open()=(URL(room.url+"/events").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Authorization","Bearer "+guest.token)
+                setRequestProperty("X-Presence","1")
+                readTimeout=3000
+            }.inputStream.bufferedReader()
+            fun checkPhone(expected:Boolean){
+                val state=owner.snapshot()
+                assertEquals(if(expected)2 else 1,state.getInt("people"))
+                val members=state.getJSONArray("members")
+                assertEquals(2,members.length())
+                val phone=(0 until members.length()).map {members.getJSONObject(it)}.single {it.getString("id")==guest.id}
+                assertEquals(expected,phone.getBoolean("online"))
+            }
+            open().use {stream->
+                stream.readLine()
+                checkPhone(true)
+                time.set(5000)
+                owner.send("one")
+                val beat=JSONObject(stream.readLine()).getString("heartbeat")
+                guest.action("ping",beat)
+                time.set(16000)
+                checkPhone(true)
+                owner.send("two")
+                // A different device or a server write cannot renew this socket.
+                owner.action("ping",beat)
+                time.set(20001)
+                checkPhone(false)
+            }
+            assertEquals(200,guest.reconnect(room.url))
+            open().use {it.readLine();checkPhone(true)}
+        }
+    }
+
     @Test fun idleIsNotLeaveAndAnotherHostCannotClaimDevice(){
         host().use {room->
             var time=0L

@@ -91,6 +91,9 @@ dialog button{margin-top:20px}
 #actions svg{flex:none}
 #people{overflow-wrap:anywhere;margin-bottom:16px}
 #people button{margin:0;padding:8px 12px}
+.memberActions{display:flex;flex-wrap:wrap;gap:6px}
+.memberActions button{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.memberActions svg{flex:none}
 .person,.doc,.statline,.tabs,.tileRow,#uploadPanel label{display:flex;align-items:center;gap:10px}
 .person{padding:14px 0;border-bottom:1px solid var(--line)}
 .person>div,.statline span,.doc>div,.tabs button,.tile{flex:1;min-width:0}
@@ -355,12 +358,27 @@ function button(el,label,handler){
   b.onclick=handler
   return b
 }
+function prependIcon(item,path,size=20){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('width',size)
+  svg.setAttribute('height',size)
+  svg.innerHTML='<path d="'+path+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'
+  item.prepend(svg)
+  svg.setAttribute('aria-hidden','true')
+}
+const memberIcons={
+  mute:'M3 9h4l5 -4v14l-5 -4H3z M16 9.5l5 5 M21 9.5l-5 5',
+  unmute:'M3 9h4l5 -4v14l-5 -4H3z M16 9a4.5 4.5 0 0 1 0 6 M19 6a8.5 8.5 0 0 1 0 12',
+  revoke:'M12 2L4 5v6c0 5 3 8.5 8 11c5 -2.5 8 -6 8 -11V5z M8.5 11.5h7',
+  kick:'M12.5 7.5a4 4 0 1 1 -8 0a4 4 0 1 1 8 0 M2 20v-1a4.5 4.5 0 0 1 4.5 -4.5h4a4.5 4.5 0 0 1 4.5 4.5v1 M16 6l6 6 M22 6l-6 6'
+}
 let stats=false,panelKey=''
 $('participants').onclick=()=>{stats=false;panel()}
 $('stats').onclick=()=>{stats=true;panel()}
 const audioExt={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/webm':'weba'}
 function panel(){
-  const key=JSON.stringify([stats,locked,members.map(p=>[p.id,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
+  const key=JSON.stringify([stats,locked,offline,members.map(p=>[p.id,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
   if(key===panelKey)return
   panelKey=key
   $('participants').textContent=(me()?.admin?tr('Perangkat tepercaya','Trusted devices'):tr('Peserta','Participants'))+' · '+members.length
@@ -380,7 +398,7 @@ function panel(){
       add(item,'span',Array.from(p.name)[0],'avatar').style.color=nameColor(p)
       const line=add(item,'div','')
       add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
-      if(me()?.admin && p.id!=='host')add(line,'small',p.device+' · '+(p.online?'Online':'Offline')+' · '+p.id.slice(0,6))
+      if(me()?.admin && p.id!=='host')add(line,'small',p.device+' · '+(offline?'—':p.online?'Online':'Offline')+' · '+p.id.slice(0,6))
       if(p.id!==user.id){
         const label=add(line,'label','')
         const check=add(label,'input','')
@@ -390,21 +408,26 @@ function panel(){
         label.append(' '+tr('Unduh otomatis file baru','Auto-download new files'))
       }
       if(me()?.admin&&!p.admin){
-        button(line,p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
-        button(line,tr('Cabut akses','Revoke access'),()=>{if(confirm(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
-        button(line,tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
+        const actions=add(line,'div','','memberActions')
+        const control=(icon,label,fn)=>prependIcon(button(actions,label,fn),memberIcons[icon],18)
+        control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
+        control('revoke',tr('Cabut akses','Revoke access'),()=>{if(confirm(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
+        control('kick',tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
       }
     }
     return
   }
-  const files=rows.filter(r=>r.file), msgs=rows.filter(r=>!r.kind)
+  // Keep offline members, but exclude departed IDs even if a name is reused.
+  const memberNames=new Map(members.map(p=>[p.id,p.name]))
+  const msgs=rows.filter(r=>!r.kind&&memberNames.has(r.sender))
+  const files=msgs.filter(r=>r.file)
   const grid=add(box,'div','','tileRow')
   for(const [title,value] of [[tr('Pesan','Message'),msgs.length],[tr('File','Files'),files.length],[tr('Ukuran','Size'),sizeText(files.reduce((n,r)=>n+r.size,0))]]){
     add(add(grid,'div',title,'tile'),'b',value)
   }
   const people=new Map(),extensions=new Map()
   for(const m of msgs){
-    people.set(m.name,(people.get(m.name)||0)+1)
+    people.set(m.sender,(people.get(m.sender)||0)+1)
     if(m.file){
       const ext=m.ext||(m.file.includes('.')?m.file.split('.').pop().toLowerCase():audioExt[m.type])||'—'
       const info=extensions.get(ext)||{n:0,size:0}
@@ -445,7 +468,7 @@ function panel(){
     add(box,'h4',tr('Peserta','Participants'))
     for(const [key,value] of [...people].sort((a,b)=>b[1]-a[1])){
       const line=add(box,'div','','statline')
-      add(line,'span',key)
+      add(line,'span',memberNames.get(key))
       add(line,'b',value)
       const bar=add(box,'progress','')
       bar.max=msgs.length
@@ -469,12 +492,11 @@ function count(){
   if(offline){$('count').textContent='Host offline';return}
   $('count').textContent=(me()?.admin?'Admin · ':'')+members.filter(p=>p.online!==false).length+tr(' peserta',' in room')+(latency?' · '+latency+' ms':'')
 }
-async function ping(){
-  if(!user||offline||document.hidden)return
+async function ping(id=""){
+  if(!user||offline)return
   const start=performance.now()
-  try{await post('action',{op:'ping'});latency=Math.max(1,Math.round(performance.now()-start));count()}catch{}
+  try{await post('action',{op:'ping',id});latency=Math.max(1,Math.round(performance.now()-start));count()}catch{}
 }
-setInterval(ping,15000)
 function beginReply(row){
   if(!writable)return
   cancelEdit()
@@ -516,12 +538,7 @@ function menu(row){
     if(icon==="trash")item.classList.add("noHover")
     if(!icon)return
     if(['clear','trash'].includes(icon))item.classList.add('danger')
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-    svg.setAttribute('viewBox','0 0 24 24')
-    svg.setAttribute('width','20')
-    svg.setAttribute('height','20')
-    svg.innerHTML='<path d="'+icons[icon]+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'
-    item.prepend(svg)
+    prependIcon(item,icons[icon])
   }
   if(writable){
     option('reply',tr('Balas','Reply'),()=>beginReply(row))
@@ -1930,7 +1947,7 @@ async function listen(signal){
         if(restored.denied){denied=restored.denied;break}
         user.token=restored.token
       }
-      const res=await fetch('/events',{headers:headers(),signal:attempt.signal})
+      const res=await fetch('/events',{headers:{...headers(),'X-Presence':'1'},signal:attempt.signal})
       if(res.status===401&&!user.ticket){denied=401;break}
       if(!res.ok)throw Error()
       const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -1945,7 +1962,11 @@ async function listen(signal){
         buf+=value
         let lines=buf.split('\n')
         buf=lines.pop()
-        for(const line of lines)if(line){display(JSON.parse(line));failures=0}
+        for(const line of lines)if(line){
+          const data=JSON.parse(line)
+          if(data.heartbeat)ping(data.heartbeat)
+          else display(data)
+        }
       }
     }catch{}finally{
       clearTimeout(watchdog)
@@ -1954,6 +1975,7 @@ async function listen(signal){
     }
     if(signal.aborted)return
     offline=true
+    if($('settings').open)panel()
     writable=false
     controls()
     $('count').textContent='Host offline'

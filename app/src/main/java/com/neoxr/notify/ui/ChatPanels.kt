@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.neoxr.notify.R
 import com.neoxr.notify.server.*
 import org.json.JSONObject
 
@@ -81,18 +82,26 @@ import org.json.JSONObject
                             }
                             Column(Modifier.weight(1f)){
                                 Text(name,style=MaterialTheme.typography.titleSmall,maxLines=2)
-                                if(admin && id!="host")Text(person.optString("device")+" · "+(if(person.optBoolean("online"))"Online" else "Offline")+" · "+id.take(6),style=MaterialTheme.typography.labelSmall)
+                                if(admin && id!="host")Text(person.optString("device")+" · "+(if(!state.connected)"—" else if(person.optBoolean("online"))"Online" else "Offline")+" · "+id.take(6),style=MaterialTheme.typography.labelSmall)
                                 if(elevated || silenced)Text(if(elevated)"Admin" else t.tr("Mute","Bisukan"),style=MaterialTheme.typography.labelSmall,color=color)
                             }
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
-                                IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(com.neoxr.notify.R.drawable.chat_options),name)}
+                                IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_options),name)}
                                 DropdownMenu(menu,{menu=false}){
-                                    if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
+                                    if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                                        leadingIcon={Glyph(if(silenced)R.drawable.chat_unmute else R.drawable.chat_mute,19)},
+                                        text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
                                         onClick={menu=false;run {client.action("mute",id,!silenced)}})
-                                    if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
+                                    if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                                        leadingIcon={Glyph(if(elevated)R.drawable.chat_demote else R.drawable.chat_promote,19)},
+                                        text={Text(if(elevated)t.tr("Demote","Turunkan admin") else t.tr("Promote","Jadikan admin"))},
                                         onClick={menu=false;run {client.action("promote",id,!elevated)}})
-                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(t.tr("Revoke access","Cabut akses"))},onClick={menu=false;run {client.action("revoke",id)}})
-                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
+                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                                        leadingIcon={Glyph(R.drawable.chat_revoke,19)},
+                                        text={Text(t.tr("Revoke access","Cabut akses"))},onClick={menu=false;run {client.action("revoke",id)}})
+                                    DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                                        leadingIcon={Glyph(R.drawable.chat_kick,19,MaterialTheme.colorScheme.error)},
+                                        text={Text(t.tr("Kick","Keluarkan"),color=MaterialTheme.colorScheme.error)},onClick={menu=false;kick=person})
                                 }
                             }
                         }
@@ -187,14 +196,14 @@ import org.json.JSONObject
     val tooBig=files.any {(it.bytes ?: 0)>limit*1048576L}
     AlertDialog(onDismissRequest=close,containerColor=colors.surface,
         title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            Glyph(com.neoxr.notify.R.drawable.chat_clip,22)
+            Glyph(R.drawable.chat_clip,22)
             Text(t.tr("Send files","Kirim file")+" · "+uris.size,style=MaterialTheme.typography.titleLarge)
         }},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             Column(Modifier.heightIn(max=218.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 files.forEach {file->
                     Row(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.medium).padding(12.dp),
                         horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
-                        Glyph(if(file.mime.startsWith("image/"))com.neoxr.notify.R.drawable.line_picture else if(file.mime.startsWith("video/"))com.neoxr.notify.R.drawable.chat_play else com.neoxr.notify.R.drawable.line_logs)
+                        Glyph(if(file.mime.startsWith("image/"))R.drawable.line_picture else if(file.mime.startsWith("video/"))R.drawable.chat_play else R.drawable.line_logs)
                         Column(Modifier.weight(1f)){
                             Text(file.name,style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             file.bytes?.let {Text(android.text.format.Formatter.formatFileSize(c,it),style=MaterialTheme.typography.bodySmall,

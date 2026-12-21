@@ -188,7 +188,11 @@ internal fun LanChat() {
                     }
                 }else{
                     Text(t.tr("Connecting… Waiting for LAN","Menyambungkan… Menunggu LAN"))
-                    if(mode=="host")TextButton({run {LanSession.pause(c)}}){Text(t.tr("Stop server","Matikan server"))}
+                    if(mode=="host")TextButton({run {LanSession.pause(c)}}){
+                        Glyph(R.drawable.chat_stop_server,19)
+                        Spacer(Modifier.width(8.dp))
+                        Text(t.tr("Stop server","Matikan server"))
+                    }
                 }
             }
         }else if(active==null) {
@@ -623,6 +627,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
                 if(admin)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                    leadingIcon={Glyph(R.drawable.chat_stop_server,19)},
                     text={Text(t.tr("Stop server","Matikan server"))},onClick={menu=false;execute {LanSession.pause(c)}})
                 if(admin && !host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                     text={Text(t.tr("End room","Bubarkan ruang"),color=colors.error)},onClick={menu=false;dissolve=true;end=true})

@@ -94,6 +94,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         val head=buildString {
             append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
             if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
+            if(path=="/events")append("X-Presence: 1\r\n")
             if(!allowSave) append("X-Download: 0\r\n")
             if(part!=null) append("X-Upload: ${part.key}\r\nX-Offset: ${part.offset}\r\nX-Size: ${part.size}\r\n")
             if(part!=null && part.offset+part.length==part.size){
@@ -148,7 +149,11 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
                 if(n<0) break
                 for(i in 0 until n) {
                     if(buffer[i].toInt()==10) {
-                        if(line.size()>0) onData(JSONObject(line.toString("UTF-8")))
+                        if(line.size()>0) {
+                            val data=JSONObject(line.toString("UTF-8"))
+                            if(data.has("heartbeat")) action("ping",data.getString("heartbeat"))
+                            else onData(data)
+                        }
                         line.reset()
                     } else {
                         require(line.size()<3*1024*1024)

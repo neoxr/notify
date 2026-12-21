@@ -522,8 +522,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         IconButton({everyone=false;confirmBatch=true},enabled=picked.isNotEmpty() && !busy && connected){
             Icon(painterResource(R.drawable.chat_trash),t.tr("Delete","Hapus"),tint=colors.error)
         }
-    } else
-    Row(verticalAlignment=Alignment.CenterVertically) {
+    } else Row(verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)){
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
             Text(if(connected) (if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+(if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…"),style=MaterialTheme.typography.labelSmall)
@@ -891,8 +890,9 @@ private fun LazyItemScope.MessageBubble(
             }else Text(t.tr("Message deleted","Pesan telah dihapus"),style=MaterialTheme.typography.bodySmall)
         }
         if(visual){
-            val image by produceState<android.graphics.Bitmap?>(null,id){
-                value=withContext(Dispatchers.IO){
+            var image by remember(id){mutableStateOf<android.graphics.Bitmap?>(null)}
+            LaunchedEffect(id,client){
+                image=withContext(Dispatchers.IO){
                     runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
                 }
             }

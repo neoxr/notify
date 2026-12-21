@@ -36,6 +36,8 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash .github/scripts/check-install.sh Notify-v1.7.1.apk previous.apk
+      - name: Check navigation contrast on each theme
+        run: java -Djava.awt.headless=true CheckNavigation.java
       - uses: actions/upload-artifact@v6
         if: always()
         with:

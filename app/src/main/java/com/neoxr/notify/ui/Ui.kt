@@ -18,11 +18,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-fun copyText(context: Context, label: String, text: String) {
+fun copyText(context: Context, label: String, text: String, confirmation: String? = null) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
     val language = SettingsRepository.get(context).settings.value.language
-    Toast.makeText(context, stringsFor(language).copied, Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, confirmation ?: stringsFor(language).copied, Toast.LENGTH_SHORT).show()
 }
 
 fun shareText(context: Context, text: String) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.neoxr.notify.data.SettingsRepository
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,12 @@ internal fun attachmentInfo(c:Context,uri:Uri):AttachmentInfo {
                 if(size>=0 && !it.isNull(size))it.getLong(size).takeIf {n->n>0} else null,mime)
         }
     }.getOrNull() ?: AttachmentInfo("file",null,mime)
+}
+
+private class OutgoingFile(val uri:Uri,val info:AttachmentInfo){
+    var visible by mutableStateOf(true)
+    var percent by mutableIntStateOf(0)
+    val control=UploadControl {percent=it}
 }
 
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl) {
@@ -261,8 +268,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     var panel by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf("")}
     var quote by remember {mutableStateOf("")}
-    var sending by remember {mutableStateOf<UploadControl?>(null)}
-    DisposableEffect(client){onDispose {sending?.cancel()}}
+    var sending by remember {mutableStateOf(emptyList<OutgoingFile>())}
+    DisposableEffect(client){onDispose {sending.forEach {it.control.cancel()}}}
     var upload by remember {mutableStateOf(listOf<Uri>())}
     var allow by remember {mutableStateOf(true)}
     var latency by remember {mutableLongStateOf(-1L)}
@@ -300,35 +307,39 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         }
     }
     val list=rememberLazyListState()
+    var albumPlaying by remember {mutableStateOf(false)}
+    fun albumPlayer(show:Boolean){
+        albumPlaying=show
+        if(show)scope.launch {list.stopScroll()}
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         allow=true
         upload=uris
     }
-    if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()}){caption->
+    if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()}){caption,info->
         val album=java.util.UUID.randomUUID().toString()
-        val files=upload
+        val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index])}
         val save=allow
         upload=emptyList()
-        val control=UploadControl()
-        sending=control
+        sending=files
         execute {
             try {
                 var failure:Exception?=null
                 var remainingCaption=caption
-                for(uri in files){
+                for(item in files){
+                    if(item.control.isCancelled)continue
                     try {
-                        transfer(c,client,uri,save,remainingCaption,album,control)
-                        if(attachmentInfo(c,uri).mime.substringBefore('/') in listOf("image","video"))remainingCaption=""
-                    }
-                    catch(e:CancellationException){throw e}
-                    catch(e:Exception){
-                        control.checkActive()
+                        transfer(c,client,item.uri,save,remainingCaption,album,item.control)
+                        if(item.info.mime.substringBefore('/') in listOf("image","video"))remainingCaption=""
+                    }catch(e:Exception){
+                        if(item.control.isCancelled)continue
+                        if(e is CancellationException)throw e
                         if(failure==null)failure=e
                         if(e is RoomError && e.status in listOf(401,403,507))break
-                    }
+                    }finally {item.visible=false}
                 }
                 failure?.let {throw it}
-            } finally {sending=null}
+            } finally {sending=emptyList()}
         }
     }
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
@@ -362,7 +373,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                 }
                 val body=row.optString("text").ifBlank {row.optString("caption")}
                 if(body.isNotBlank())actionItem(R.drawable.line_copy,t.tr("Copy","Salin")){
-                    copyText(c,"Notify",body)
+                    copyText(c,"Notify",body,t.tr("Message copied","Pesan disalin"))
                 }
                 actionItem(R.drawable.chat_hide,t.tr("Delete for me","Hapus untuk saya")){execute {client.action("hide",id)}}
                 if(mine || admin)actionItem(R.drawable.chat_trash,t.tr("Delete for everyone","Hapus untuk semua"),true){
@@ -381,12 +392,12 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     }
     var opened by remember {mutableStateOf(false)}
     LaunchedEffect(messages.lastOrNull()?.optString("id")){
-        if(groups.isNotEmpty()){
+        if(groups.isNotEmpty() && !albumPlaying){
             val atEnd=(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=groups.lastIndex-1
             if(!opened)list.scrollToItem(groups.lastIndex)
             else if(atEnd || messages.last().optString("sender")==client.id){
                 withFrameNanos {}
-                list.animateScrollToItem(groups.lastIndex)
+                if(!albumPlaying)list.animateScrollToItem(groups.lastIndex)
             }
             opened=true
         }
@@ -499,7 +510,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                                             Box(Modifier.weight(1f).combinedClickable(
                                                 interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                                                 indication=null,onClick={},onLongClick={selected=keyId})){
-                                                ChatMedia(part,client,"",true)
+                                                ChatMedia(part,client,"",true,::albumPlayer){selected=keyId}
                                             }
                                         }
                                     }
@@ -543,19 +554,28 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         Text(t.tr("Editing message","Mengedit pesan"),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
         TextButton({editing="";text=draft}){Text(t.cancelColor)}
     }
+    if(sending.isNotEmpty())Column(Modifier.heightIn(max=144.dp).verticalScroll(rememberScrollState())){
+        sending.filter {it.visible}.forEach {item->
+            Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                Text(item.info.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                Text("${item.percent}%",style=MaterialTheme.typography.labelMedium)
+                IconButton({
+                    item.control.cancel()
+                    if(item.control.isCancelled)item.visible=false
+                },enabled=item.percent<100){
+                    Icon(painterResource(R.drawable.chat_cancel),t.cancelColor+" "+item.info.name,Modifier.size(18.dp))
+                }
+            }
+        }
+    }
     var focused by remember {mutableStateOf(false)}
     val fill by androidx.compose.animation.animateColorAsState(
         if(focused)androidx.compose.ui.graphics.lerp(colors.surface,colors.onSurface,.055f) else colors.surface,
         animationSpec=androidx.compose.animation.core.tween(200),label="composer")
     Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        val batch=sending
-        IconButton({if(batch!=null)batch.cancel() else picker.launch(arrayOf("*/*"))},
-            enabled=batch!=null || (writable && !busy && editing.isEmpty())){
-            if(batch!=null)Box(contentAlignment=Alignment.Center){
-                CircularProgressIndicator(Modifier.size(31.dp),strokeWidth=2.dp,color=colors.onSurface)
-                Icon(painterResource(R.drawable.chat_cancel),t.cancelColor,Modifier.size(16.dp))
-            }else Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
+        IconButton({picker.launch(arrayOf("*/*"))},enabled=writable && !busy && editing.isEmpty()){
+            Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
             text=it.take(4000)

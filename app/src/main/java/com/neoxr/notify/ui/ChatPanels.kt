@@ -109,8 +109,9 @@ import org.json.JSONObject
                     val msgs=state.rows.filterNot {it.has("kind")}
                     val files=msgs.filter {it.has("file")}
                     val colors=MaterialTheme.colorScheme
+                    val card=androidx.compose.ui.graphics.lerp(colors.surface,colors.onSurface,.055f)
                     val totalBytes=files.sumOf {it.optLong("size")}
-                    Column(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.large).padding(16.dp),
+                    Column(Modifier.fillMaxWidth().background(card,MaterialTheme.shapes.large).padding(16.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)){
                         Text(t.tr("Current history","Riwayat saat ini"),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
                         Text(android.text.format.Formatter.formatShortFileSize(c,totalBytes),style=MaterialTheme.typography.headlineMedium)
@@ -121,11 +122,11 @@ import org.json.JSONObject
                             }
                         }
                     }
-                    Text(t.tr("Participants","Peserta"),Modifier.padding(top=8.dp),style=MaterialTheme.typography.titleSmall)
+                    Text(t.tr("Participants","Peserta"),Modifier.padding(top=12.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)
                     state.members.sortedByDescending {person->msgs.count {it.optString("sender")==person.optString("id")}}.forEach {person->
                         val n=msgs.count {it.getString("sender")==person.getString("id")}
                         val tint=memberColor(person)
-                        Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,
+                        Row(Modifier.fillMaxWidth().background(card,MaterialTheme.shapes.medium).padding(12.dp),verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             Box(Modifier.size(34.dp).background(tint.copy(alpha=.14f),CircleShape),contentAlignment=Alignment.Center){
                                 Text(person.getString("name").take(1).uppercase(),color=tint,style=MaterialTheme.typography.labelLarge)
@@ -136,12 +137,12 @@ import org.json.JSONObject
                                 color=colors.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.End)
                         }
                     }
-                    if(files.isNotEmpty())Text(t.tr("File types","Jenis file"),Modifier.padding(top=8.dp),style=MaterialTheme.typography.titleSmall)
+                    if(files.isNotEmpty())Text(t.tr("File types","Jenis file"),Modifier.padding(top=12.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)
                     val bytes=totalBytes.coerceAtLeast(1L)
                     files.groupBy {it.getString("file").substringAfterLast('.',"—").uppercase().take(10)}
                         .entries.sortedByDescending {e->e.value.sumOf {it.optLong("size")}}.forEach {(ext,items)->
                         val total=items.sumOf {it.optLong("size")}
-                        Row(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.medium).padding(12.dp),
+                        Row(Modifier.fillMaxWidth().background(card,MaterialTheme.shapes.medium).padding(12.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             Text(ext,Modifier.widthIn(max=74.dp).background(colors.tertiary.copy(alpha=.2f),MaterialTheme.shapes.small)
                                 .padding(8.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -170,7 +171,7 @@ import org.json.JSONObject
 }
 
 @Composable internal fun SendFiles(uris:List<android.net.Uri>,limit:Int,allow:Boolean,
-    update:(Boolean)->Unit,close:()->Unit,send:(String)->Unit){
+    update:(Boolean)->Unit,close:()->Unit,send:(String,List<AttachmentInfo>)->Unit){
     var caption by remember(uris){mutableStateOf("")}
     val c=LocalContext.current
     val t=LocalStrings.current
@@ -206,7 +207,7 @@ import org.json.JSONObject
                 Switch(allow,update,colors=chatSwitchColors())
             }
             if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
-        }},confirmButton={Button({send(caption.trim())},enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
+        }},confirmButton={Button({send(caption.trim(),files)},enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
         dismissButton={TextButton(close){Text(t.cancelColor)}})
 }
 
@@ -219,8 +220,8 @@ import org.json.JSONObject
         properties=PopupProperties(focusable=true)){
         val pivot=TransformOrigin(1f,0f)
         AnimatedVisibility(visibleState=state,
-            enter=fadeIn(tween(100))+scaleIn(tween(135),initialScale=.94f,transformOrigin=pivot),
-            exit=fadeOut(tween(85))+scaleOut(tween(95),targetScale=.96f,transformOrigin=pivot)){
+            enter=fadeIn(tween(150))+scaleIn(tween(150),initialScale=.94f,transformOrigin=pivot),
+            exit=fadeOut(tween(150))+scaleOut(tween(150),targetScale=.96f,transformOrigin=pivot)){
             Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
                 shape=MaterialTheme.shapes.large,tonalElevation=4.dp,shadowElevation=4.dp){
                 Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)

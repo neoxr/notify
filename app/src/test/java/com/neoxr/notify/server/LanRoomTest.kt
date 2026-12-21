@@ -366,4 +366,37 @@ class LanRoomTest {
             assertArrayEquals(byteArrayOf(7),dir.listFiles()!!.single().readBytes())
         }
     }
+
+    @Test fun cancelLastSliceBeforePublishAndContinueQueue(){
+        val dir=Files.createTempDirectory("cancel-final").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val sender=RoomClient(room.url).join(room.code,"Guest")
+            val progress=mutableListOf<Int>()
+            lateinit var active:UploadControl
+            active=UploadControl {
+                progress.add(it)
+                if(it==99)active.cancel()
+            }
+            val waiting=UploadControl()
+            waiting.cancel()
+            val bytes=ByteArray(CHUNK_SIZE*2)
+            for(control in listOf(active,waiting)){
+                val result=runCatching {
+                    sender.upload(bytes.inputStream(),bytes.size.toLong(),"cancel.bin","application/octet-stream",true,control=control)
+                }
+                assertTrue(result.exceptionOrNull() is CancellationException)
+                assertTrue(dir.listFiles()!!.isEmpty())
+            }
+            assertEquals(listOf(50,99),progress)
+            sender.upload(bytes.inputStream(),bytes.size.toLong(),"keep.bin","application/octet-stream",true,control=UploadControl {progress.add(it)})
+            assertEquals(listOf(50,99,50,99,100),progress)
+            val host=RoomClient(room.url,room.host,"host")
+            val events=LinkedBlockingQueue<JSONObject>()
+            thread(isDaemon=true){runCatching {host.events {events.add(it)}}}
+            val messages=requireNotNull(events.poll(5,TimeUnit.SECONDS)).getJSONArray("messages")
+            host.stopEvents()
+            assertEquals(listOf("keep.bin"),(0 until messages.length()).mapNotNull {messages.getJSONObject(it).optString("file").takeIf(String::isNotEmpty)})
+        }
+    }
 }

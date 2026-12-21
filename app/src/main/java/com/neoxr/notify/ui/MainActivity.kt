@@ -264,20 +264,17 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
                         Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                             if(index==Tab.Chat.ordinal) {
                                 val unread by com.neoxr.notify.server.LanSession.unread.collectAsStateWithLifecycle()
-                                Box(Modifier.offset(y=(-8).dp).requiredSize(42.dp).background(palette.background,CircleShape)
+                                Box(Modifier.offset(y=(-11).dp).requiredSize(50.dp).background(palette.background,CircleShape)
                                     .border(1.dp,palette.outlineVariant,CircleShape).padding(3.dp),contentAlignment=Alignment.Center) {
-                                    Box(Modifier.fillMaxSize().background(palette.tertiary.copy(alpha=1f),CircleShape),
-                                        contentAlignment=Alignment.Center){
-                                        Glyph(icons[index],20,palette.onTertiary)
-                                    }
+                                    NotifyMark(44,icons[index])
                                     androidx.compose.animation.AnimatedVisibility(
-                                        visible=unread>0 && !active,modifier=Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-5).dp),
+                                        visible=unread>0 && !active,modifier=Modifier.align(Alignment.TopEnd).offset(x=7.dp,y=(-2).dp),
                                         enter=fadeIn()+scaleIn(),exit=fadeOut()+scaleOut()){
                                         Box(Modifier.background(palette.background,CircleShape).padding(2.dp)
-                                            .background(palette.error,CircleShape).height(18.dp).widthIn(min=18.dp)
+                                            .background(palette.tertiary.copy(alpha=1f),CircleShape).heightIn(min=17.dp).widthIn(min=17.dp)
                                             .padding(horizontal=4.dp),contentAlignment=Alignment.Center){
                                             Text(if(unread>99)"99+" else unread.coerceAtLeast(1).toString(),
-                                                color=palette.onError,style=MaterialTheme.typography.labelSmall,maxLines=1)
+                                                color=palette.onTertiary,style=MaterialTheme.typography.labelSmall,maxLines=1)
                                         }
                                     }
                                 }

@@ -25,7 +25,8 @@ import org.json.JSONObject
 import java.io.File
 
 @Composable
-internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false) {
+@OptIn(ExperimentalFoundationApi::class)
+internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false,albumPlayer:(Boolean)->Unit={},hold:()->Unit={}) {
     val t=LocalStrings.current
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -128,6 +129,14 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
             else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
         }
     }
+    fun openAlbumVideo(){
+        expanded=true
+        if(media==null && !opening)preview()
+    }
+    if(tile && video && expanded)DisposableEffect(id){
+        albumPlayer(true)
+        onDispose {albumPlayer(false)}
+    }
     val playback=rememberVideo(if(video && (!tile || expanded))media else null){
         message=t.tr("Preview unavailable","Pratinjau tidak tersedia")
         media=null
@@ -136,13 +145,15 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     Column(if(tile)Modifier.fillMaxWidth() else Modifier.width(254.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         if(visual){
             Box(Modifier.fillMaxWidth().aspectRatio(frame)
-                .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))){
+                .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))
+                .then(if(tile && video)Modifier.combinedClickable(
+                    interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
+                    indication=null,onClick=::openAlbumVideo,onLongClick=hold) else Modifier)){
                 if(image!=null && (playback==null || expanded))Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),
                     contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                 if(!tile && playback!=null && !expanded)ChatVideo(playback,inline=true)
                 if(video && (media==null || tile))IconButton({
-                    if(tile)expanded=true
-                    if(media==null)preview()
+                    if(tile)openAlbumVideo() else preview()
                 },Modifier.align(Alignment.Center).size(46.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.52f),androidx.compose.foundation.shape.CircleShape),enabled=!opening){
                     if(opening) CircularProgressIndicator(Modifier.size(21.dp),strokeWidth=2.dp,color=androidx.compose.ui.graphics.Color.White)

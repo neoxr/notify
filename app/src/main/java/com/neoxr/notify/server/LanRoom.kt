@@ -49,7 +49,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private var serial=0L
     private var contentVersion=0L
     private val hiddenThrough=mutableMapOf<String,Long>()
-    private data class Partial(val key:String,val file:File,val size:Long,var touched:Long)
+    private data class Partial(val key:String,val file:File,val size:Long,var touched:Long,var pending:JSONObject?=null)
     // Ignore late slices even if cancellation arrived before the first slice.
     private val cancelled=linkedMapOf<Pair<String,String>,Long>()
     private val partials=mutableMapOf<String,Partial>()
@@ -144,6 +144,15 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     }
                     else -> if(enabled){admins.add(key);muted.remove(key)}else admins.remove(key)
                 }
+            }
+            "finishUpload" -> {
+                if(history.any {it.optString("upload")==key && it.optString("sender")==actor && it.has("upload")})return 200
+                if(!canPost(actor))return 403
+                val part=partials[token]?.takeIf {it.key==key} ?: return 409
+                val row=part.pending ?: return 409
+                if(part.file.length()!=part.size)return 409
+                publish(token,part,row)
+                return 200
             }
             "cancelUpload" -> {
                 if(!key.matches(Regex("[a-f0-9]{32}")))return 400
@@ -290,7 +299,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
 
     fun serve(socket:Socket,method:String,path:String,h:Map<String,String>,input:InputStream,out:OutputStream) {
         fun header(status:Int,length:Long,type:String,extra:String="") {
-            val text="HTTP/1.1 $status ${when(status){200->"OK";206->"Partial Content";else->"Error"}}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
+            val text="HTTP/1.1 $status ${when(status){200->"OK";202->"Accepted";206->"Partial Content";else->"Error"}}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
                 "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"+
                 "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
                 extra+"Connection: close\r\n\r\n"
@@ -471,7 +480,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                         if(caption.isNotBlank())row.put("caption",caption.trim())
                         h["x-album"]?.takeIf {it.matches(Regex("[a-f0-9-]{32,36}"))}?.let {row.put("album",it)}
                     }
-                    val result=appendPart(token,user.first,key,offset,size,chunk,row.put("file",name).put("type",type))
+                    val result=appendPart(token,user.first,key,offset,size,chunk,h["x-defer"]=="1",row.put("file",name).put("type",type))
                     return reply(result)
                 }
                 synchronized(monitor) {
@@ -568,8 +577,13 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         } finally {transfers.release()}
     }
 
+    private fun publish(token:String,part:Partial,row:JSONObject){
+        partials.remove(token)
+        total+=part.size
+        record(row.put("id",part.file.name).put("upload",part.key).put("size",part.size))
+    }
     // A retry of an acknowledged slice must not append its bytes twice.
-    private fun appendPart(token:String,sender:String,key:String,offset:Long,size:Long,bytes:ByteArray,row:JSONObject):Int =
+    private fun appendPart(token:String,sender:String,key:String,offset:Long,size:Long,bytes:ByteArray,defer:Boolean,row:JSONObject):Int =
         synchronized(monitor) {
             if(stopped || token !in sessions) return 401
             if(!canPost(sender)) return 403
@@ -588,7 +602,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(!fits(size,token)){discard(token);return 412}
             part.touched=now
             val written=part.file.length()
-            if(written>=offset+bytes.size) return 200
+            if(written>=offset+bytes.size) return if(part.pending!=null)202 else 200
             if(written!=offset) return 409
             try {
                 RandomAccessFile(part.file,"rw").use {out->
@@ -604,9 +618,9 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 return status
             }
             if(part.file.length()==size.toLong()){
-                partials.remove(token)
-                total+=size
-                record(row.put("id",part.file.name).put("upload",key).put("size",size))
+                // Staged clients can still cancel while the last HTTP response is in flight.
+                if(defer){part.pending=row;return 202}
+                publish(token,part,row)
             }
             200
         }

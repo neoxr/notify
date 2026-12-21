@@ -20,7 +20,13 @@ internal fun roomOrigin(raw:String):String {
 private val uploadTimeouts=ScheduledThreadPoolExecutor(1) { task->
     Thread(task,"notify-upload-timeout").apply {isDaemon=true}
 }.apply {removeOnCancelPolicy=true;setKeepAliveTime(10,TimeUnit.SECONDS);allowCoreThreadTimeOut(true)}
-internal class UploadControl {
+internal class UploadControl(val progress:(Int)->Unit={}) {
+    @Volatile private var committing=false
+    val isCancelled get()=cancelled.count==0L
+    @Synchronized fun finish(){
+        checkActive()
+        committing=true
+    }
     private val cancelled=java.util.concurrent.CountDownLatch(1)
     @Volatile private var active:Socket?=null
     @Volatile private var source:InputStream?=null
@@ -30,7 +36,8 @@ internal class UploadControl {
     fun track(socket:Socket){active=socket;checkActive()}
     fun track(input:InputStream){source=input;checkActive()}
     fun retryAfter(ms:Long){if(cancelled.await(ms,TimeUnit.MILLISECONDS))checkActive()}
-    fun cancel(){
+    @Synchronized fun cancel(){
+        if(committing || isCancelled)return
         cancelled.countDown()
         val connection=active
         val input=source
@@ -41,7 +48,7 @@ internal class UploadControl {
     }
 }
 
-private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String)
+private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String,var pending:Boolean=false)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
 internal class RoomClient(val origin:String,val token:String="",val id:String="") {
@@ -65,6 +72,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
             if(!allowSave) append("X-Download: 0\r\n")
             if(part!=null) append("X-Upload: ${part.key}\r\nX-Offset: ${part.offset}\r\nX-Size: ${part.size}\r\n")
             if(part!=null && part.offset+part.length==part.size){
+                append("X-Defer: 1\r\n")
                 if(part.caption.isNotBlank())append("X-Caption: ${URLEncoder.encode(part.caption,"UTF-8")}\r\n")
                 if(part.album.matches(Regex("[a-f0-9-]{32,36}")))append("X-Album: ${part.album}\r\n")
             }
@@ -92,7 +100,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
                 headers.append(byte.toChar())
             }
             val status=headers.toString().substringBefore("\r\n").split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException()
-            if(status!=200) throw RoomError(status)
+            if(status==202 && part!=null)part.pending=true else if(status!=200) throw RoomError(status)
             val size=headers.lines().firstOrNull {it.startsWith("Content-Length:",true)}?.substringAfter(':')?.trim()?.toLongOrNull() ?: -1L
             read(input,size)
         }
@@ -171,6 +179,12 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
                     }
                 }
                 offset+=count
+                control.progress((offset*100/size).toInt().coerceAtMost(99))
+                if(offset==size){
+                    control.finish()
+                    control.progress(100)
+                    if(slice.pending)retryRead {action("finishUpload",key)}
+                }
             }
         } catch(e:Exception) {
             runCatching {action("cancelUpload",key)}

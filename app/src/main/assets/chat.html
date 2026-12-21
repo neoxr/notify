@@ -31,7 +31,7 @@ input:not(#code):not([type=checkbox]):focus{background:color-mix(in srgb,var(--a
 .pin span{flex:1;display:grid;place-items:center;background:var(--bg);border-radius:12px;height:54px;font-size:21px;font-weight:650}
 .pin input{position:absolute;inset:0;opacity:0;cursor:text}
 #enter{width:100%;margin:24px 0 14px}
-#room{padding:0;width:min(760px,96vw);height:96dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;overflow:hidden}
+#room{padding:0;width:min(760px,96vw);height:96dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto auto;overflow:hidden}
 header{padding:14px 20px;border-bottom:1px solid var(--line)}
 #count:before{content:"";display:inline-block;width:8px;height:8px;background:#50bf86;border-radius:50%;margin-right:6px}
 .tools{margin-left:auto;gap:4px}
@@ -67,7 +67,7 @@ footer{padding:0 18px max(15px,env(safe-area-inset-bottom))}
 .composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:6px;}
 textarea{flex:1;resize:none;max-height:110px;padding:9px 0;background:none;line-height:1.5}
 #attach,#send,#options{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%}
-#toast{position:fixed;right:18px;bottom:18px;z-index:5;pointer-events:none;max-width:min(340px,88vw);background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
+#toast{position:fixed;right:24px;bottom:24px;z-index:5;pointer-events:none;max-width:min(340px,calc(100vw - 48px));background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
 dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
 dialog button{margin-top:20px}
@@ -140,9 +140,6 @@ article{touch-action:pan-y;transition:transform .12s}
 #uploadNow{float:right}
 #caption{resize:none;width:100%;background:var(--bg);margin-bottom:14px;padding:12px;font-size:14px}
 .caption{padding:6px 9px;white-space:pre-wrap;font-size:14px}
-#attach.spin svg{display:none}
-#attach.spin:before{margin:0;width:18px;height:18px}
-#attach.spin{opacity:1}
 #toast,dialog[open],.sentMark{animation:appear .2s ease-out}
 .fresh{animation:arrive .22s cubic-bezier(.2,.7,.3,1)}
 @keyframes arrive{from{opacity:.35;translate:0 10px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
@@ -178,25 +175,22 @@ article{touch-action:pan-y;transition:transform .12s}
 .wave span.played{opacity:1}
 .wave input{position:absolute;inset:0;opacity:0;cursor:pointer;padding:0;margin:0}
 .wave:focus-within{outline:1px dotted currentColor}
-#attach.spin{position:relative}
-#attach.spin:before{width:28px;height:28px}
-#attach.spin:after{content:"×";position:absolute;font-size:20px;font-weight:500}
-.voice{touch-action:manipulation;cursor:zoom-in}
-.zoom .voice{cursor:default}
-.zoom.video{width:min(980px,96vw);padding:12px;background:#111;color:white}
-.zoom.video .plyr,.zoom.video video{display:block;width:100%;height:auto;max-width:100%;max-height:76dvh;object-fit:contain}
-.zoom.video .plyr__video-wrapper{max-height:76dvh}
+#transfers{overflow:auto;max-height:22dvh;padding-inline:16px}
+#transfers>div{display:flex;gap:12px;align-items:center;font-size:13px;padding:3px 0}
+#transfers span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#transfers button{margin:0;padding:0;width:38px;height:38px;font-size:21px}
+.zoom.video{width:100vw;max-width:none;height:100dvh;max-height:none;padding:0;border-radius:0;background:#111;color:white;overflow:hidden}
+.zoom.video[open]{display:grid;grid-template-rows:minmax(0,1fr) auto}
+.zoom.video :is(.plyr,.plyr__video-wrapper,video){width:100%;height:100%;min-height:0;max-height:none;max-width:none;object-fit:contain;aspect-ratio:auto!important;padding:0!important;border-radius:0}
+.zoom.video footer{padding:6px 12px;margin:0}
 .zoom.video .plyr:fullscreen,.zoom.video .plyr--fullscreen-fallback,.zoom.video video:fullscreen,
 .zoom.video .plyr:is(:fullscreen,.plyr--fullscreen-fallback) :is(.plyr__video-wrapper,video){
   width:100%!important;height:100%!important;max-height:none!important;max-width:none!important;object-fit:contain;border-radius:0
 }
 .zoom.video .plyr:fullscreen .plyr__video-wrapper,.zoom.video .plyr--fullscreen-fallback .plyr__video-wrapper{padding:0!important;aspect-ratio:auto!important}
 .stage.spin:before{position:absolute;z-index:2;color:white;box-shadow:0 0 0 7px #0007}
-.zoom.video footer{margin-top:10px}
 .zoom .plyr button{margin:0}
 .zoom{width:min(92vw,740px);max-height:94dvh;padding:16px;overflow:auto}
-.zoom .voice{padding:24px 6px}
-.zoom .wave{height:90px}
 .zoom button{margin:0}
 .zoom .imageView{overflow:auto;max-height:74dvh;margin-bottom:12px}
 .zoom img{display:block;width:100%;max-width:none;max-height:none;height:auto}
@@ -220,6 +214,7 @@ article{touch-action:pan-y;transition:transform .12s}
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="log" role="log" aria-live="polite"></div>
 <div id="typing"></div>
+<div id="transfers" hidden></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
 <footer><div class="composer"><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
@@ -359,7 +354,12 @@ function acknowledge(){
     post('action',{op:'read',id}).catch(()=>{if(read===id)read=''})
   }
 }
+function previewActive(){
+  return !!document.querySelector('.zoom[open],.stage.spin')
+}
 function count(){
+  // A latency change can wrap the header and move the chat under the modal.
+  if(previewActive())return
   $('count').textContent=members.length+tr(' peserta',' in room')+' · '+limit+' MiB'+(latency?' · '+latency+' ms':'')
 }
 async function ping(){
@@ -391,7 +391,7 @@ async function copyMessage(text){
         if(!document.execCommand('copy'))throw Error()
       }finally{field.remove()}
     }
-    toast(tr('Disalin','Copied'))
+    toast(tr('Pesan disalin','Message copied'))
   }catch{toast(tr('Gagal menyalin','Copy failed'))}
 }
 function menu(row){
@@ -489,7 +489,7 @@ function decorate(el,row){
 let en=false,editing='',draft=''
 let lang='id'
 const languages={
- "Copy":["コピー","복사"],"Copied":["コピーしました","복사됨"],"Copy failed":["コピーに失敗しました","복사 실패"],
+ "Copy":["コピー","복사"],"Message copied":["メッセージをコピーしました","메시지를 복사했습니다"],"Copy failed":["コピーに失敗しました","복사 실패"],
  "Double-click to preview":["ダブルクリックでプレビュー","두 번 클릭하여 미리보기"],
  "Upload cancelled":["送信をキャンセルしました","전송 취소됨"],
  "Expand":["拡大","확대"],
@@ -960,10 +960,11 @@ async function fetchAttachment(path,signal){
     await new Promise(resolve=>setTimeout(resolve,350*2**attempt))
   }
 }
-async function upload(file,signal,allow,caption,album){
+async function upload(file,task,allow,caption,album){
+  const signal=task.controller.signal
   const owner=user
   const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
-  $('attach').classList.add('spin')
+  let staged=false
   try{
     for(let offset=0;offset<file.size;offset+=524288){
       if(signal.aborted)throw new DOMException('','AbortError')
@@ -973,6 +974,7 @@ async function upload(file,signal,allow,caption,album){
       const meta={'X-File-Name':encodeURIComponent(file.name),'Content-Type':file.type||'application/octet-stream',
         'X-Download':allow?'1':'0','X-Upload':key,'X-Size':String(file.size),'X-Offset':String(offset)}
       if(offset+body.byteLength===file.size){
+        meta['X-Defer']='1'
         meta['X-Album']=album
         if(caption)meta['X-Caption']=encodeURIComponent(caption)
       }
@@ -987,7 +989,11 @@ async function upload(file,signal,allow,caption,album){
           res=await fetch('/file',{method:'POST',headers:{...headers(),...meta},body,signal:chunk.signal})
         }catch(err){if(attempt===2||signal.aborted)throw err}
         finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
-        if(res?.ok)break
+        if(res?.ok){
+          staged=res.status===202
+          task.percent.textContent=Math.floor(100*(offset+body.byteLength)/file.size)+'%'
+          break
+        }
         if(res?.status===415)throw Error(tr('Lihat saja memerlukan format media yang didukung','View only requires supported media'))
         if(res?.status===413)throw Error(tr('File terlalu besar','File too large'))
         if(res?.status===412)throw Error(tr('Kuota ruang 10 GiB tercapai. Hapus file lama.','Room quota reached (10 GiB). Remove older files.'))
@@ -1002,6 +1008,9 @@ async function upload(file,signal,allow,caption,album){
         await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
       }
     }
+    if(signal.aborted)throw new DOMException('','AbortError')
+    task.cancel.disabled=true
+    if(staged)await post('action',{op:'finishUpload',id:key})
   }catch(error){
     if(user===owner)post('action',{op:'cancelUpload',id:key}).catch(()=>{})
     throw error
@@ -1107,8 +1116,20 @@ function previewGesture(element,open){
     down=null
   })
 }
+function previewDialog(el,cls){
+  // Keep modal layout and focus changes out of the album's grid.
+  const log=$('log'),top=log.scrollTop
+  log.scrollTo({top,behavior:'instant'})
+  const dialog=add(document.body,'dialog','',cls)
+  el.preview=dialog
+  dialog.addEventListener('close',()=>{
+    el.preview=null
+    if(el.isConnected)log.scrollTop=top
+  },{once:true})
+  return dialog
+}
 async function openVisual(el,row){
-  if(el.loading||document.querySelector('.zoom[open]'))return
+  if(el.loading||previewActive())return
   el.loading=true
   const stage=el.querySelector('.stage')
   stage.classList.add('spin')
@@ -1120,7 +1141,7 @@ async function openVisual(el,row){
     media.src=url
     media.alt=row.file
     if(!video){expandMedia(el,row,media);return}
-    const dialog=add(el,'dialog','','zoom video')
+    const dialog=previewDialog(el,'zoom video')
     media.controls=true
     media.playsInline=true
     media.className='full'
@@ -1139,6 +1160,7 @@ async function openVisual(el,row){
         controls:['play-large','play','progress','current-time','mute','fullscreen'],settings:[]})}catch{}
     }
     dialog.onclose=()=>{
+      media.onerror=null
       media.pause()
       el.player?.destroy()
       el.player=null
@@ -1153,7 +1175,7 @@ async function openVisual(el,row){
 }
 function expandMedia(el,row,media){
   if(document.querySelector('.zoom[open]'))return
-  const dialog=add(el,'dialog','','zoom')
+  const dialog=previewDialog(el,'zoom')
   const footer=add(dialog,'footer','')
   if(media.tagName==='IMG'){
     const view=add(dialog,'div','','imageView')
@@ -1168,15 +1190,6 @@ function expandMedia(el,row,media){
       scale=Math.min(4,Math.max(1,scale+step))
       image.style.width=scale*100+'%'
     })
-  }else{
-    const audio=media.querySelector('audio')
-    const move=target=>{
-      const active=!audio.paused
-      target.prepend(media)
-      if(active)audio.play().catch(()=>{})
-    }
-    move(dialog)
-    dialog.addEventListener('close',()=>move(el),{once:true})
   }
   add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
   dialog.onclose=()=>dialog.remove()
@@ -1235,7 +1248,6 @@ function voice(el,row,allowed){
     save.onclick=()=>saveRow(row,save)
   }
   const meta=add(el,'div',time(row),'meta')
-  previewGesture(box,()=>expandMedia(el,row,box))
   if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
 }
 function attachment(el,row){
@@ -1287,7 +1299,7 @@ function remove(el){
   if(item){
     visible.unobserve(item)
     item.querySelector('audio')?.pause()
-    const preview=item.querySelector('dialog[open]')
+    const preview=item.preview
     if(preview)preview.close()
     else item.player?.destroy()
     if(item.blob)URL.revokeObjectURL(item.blob)
@@ -1387,7 +1399,7 @@ function display(data){
   }
   groupMedia(log,data.messages)
   if(initial)log.scrollTop=log.scrollHeight
-  else if(added&&bottom&&log.scrollHeight>log.clientHeight)log.scrollTo({
+  else if(added&&bottom&&!previewActive()&&log.scrollHeight>log.clientHeight)log.scrollTo({
     top:log.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'
   })
   initial=false
@@ -1468,8 +1480,8 @@ window.addEventListener('pagehide',()=>stream?.abort())
 window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
 function controls(){
   $('send').disabled=!writable||busy||!field.value.trim()
-  $('attach').disabled=!batchControl&&(!writable||busy||!!editing)
-  $('attach').ariaLabel=batchControl?tr('Batal','Cancel'):tr('Lampirkan file','Attach file')
+  $('attach').disabled=!writable||busy||!!editing
+  $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(field.measured===field.value)return
   field.measured=field.value
   field.style.height='auto'
@@ -1483,27 +1495,30 @@ field.oninput=()=>{
     post('typing',{active}).catch(()=>{})
   }
 }
-let batchControl=null
-async function send(file,allow=true,caption='',album=''){
+async function send(){
   const text=field.value
-  if(!user||!writable||busy||(file&&editing)||(!file&&!text.trim()))return
-  if(file&&(!file.size||file.size>limit*1048576))return toast(tr('Maksimal ','Maximum ')+limit+' MiB')
+  if(!user||!writable||busy||!text.trim())return
   busy=true
   controls()
   const current=stream
   try{
-    if(file)await upload(file,batchControl.signal,allow,caption,album)
-    else if(editing){await post('edit',{id:editing,text});cancelEdit()}
+    if(editing){await post('edit',{id:editing,text});cancelEdit()}
     else{await post('message',{text,quote});cancelEdit();if(field.value===text)field.value='';last=0}
-  }catch(err){if(!current.signal.aborted&&!batchControl?.signal.aborted)toast(failure(err))}
-  finally{busy=false;$('attach').classList.remove('spin');controls()}
+  }catch(err){if(!current.signal.aborted)toast(failure(err))}
+  finally{busy=false;controls()}
 }
 $('send').onclick=()=>send()
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
-$('attach').onclick=()=>{
-  if(!batchControl){$('pick').click();return}
-  batchControl.abort()
-  toast(tr('Pengiriman dibatalkan','Upload cancelled'))
+$('attach').onclick=()=>$('pick').click()
+function transferRow(file){
+  const controller=new AbortController()
+  const row=add($('transfers'),'div','')
+  add(row,'span',file.name)
+  const percent=add(row,'output','0%')
+  const cancel=add(row,'button','×','soft')
+  cancel.setAttribute('aria-label',tr('Batal','Cancel')+' '+file.name)
+  cancel.onclick=()=>{controller.abort();row.remove()}
+  return {controller,row,percent,cancel,file}
 }
 let selection=[]
 function selectFiles(list){
@@ -1528,21 +1543,30 @@ $('uploadNow').onclick=async()=>{
   const active=user, allow=$('allow').checked
   const album=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
   let caption=$('caption').value.trim()
-  const batch=selection
+  const batch=selection.map(transferRow)
   $('uploadPanel').close()
-  const session=stream.signal,controller=new AbortController()
-  const abort=()=>controller.abort()
+  busy=true
+  controls()
+  $('transfers').hidden=false
+  const session=stream.signal
+  const abort=()=>batch.forEach(task=>task.controller.abort())
   session.addEventListener('abort',abort)
-  batchControl=controller
   try{
-    for(const file of batch){
-      if(user!==active||controller.signal.aborted)break
-      await send(file,allow,caption,album)
-      if(/^(video|image)\//.test(file.type))caption=''
+    for(const task of batch){
+      if(user!==active||session.aborted||!writable)break
+      if(task.controller.signal.aborted)continue
+      try{
+        await upload(task.file,task,allow,caption,album)
+        if(/^(video|image)\//.test(task.file.type))caption=''
+      }catch(err){
+        if(!task.controller.signal.aborted)toast(failure(err))
+      }finally{task.row.remove()}
     }
   }finally{
     session.removeEventListener('abort',abort)
-    batchControl=null
+    $('transfers').replaceChildren()
+    $('transfers').hidden=true
+    busy=false
     selection=[]
     $('pick').value=''
     controls()

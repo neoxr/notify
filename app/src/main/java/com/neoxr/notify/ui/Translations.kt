@@ -36,6 +36,7 @@ internal val translations by lazy { mapOf(
     "Settings" to ("設定" to "설정"),
     "Server active" to ("サーバー起動中" to "서버 실행 중"),
     "Server stopped" to ("サーバー停止中" to "서버 중지됨"),
+    "Message copied" to ("メッセージをコピーしました" to "메시지를 복사했습니다"),
     "Copied" to ("コピーしました" to "복사됨"),
     "Share" to ("共有" to "공유"),
     "Running" to ("稼働中" to "실행 중"),

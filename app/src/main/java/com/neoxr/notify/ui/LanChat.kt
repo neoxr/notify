@@ -636,7 +636,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         val timeline=Modifier.fillMaxSize()
         if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
             Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        } else LazyColumn(timeline,contentPadding=PaddingValues(vertical=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
+        } else LazyColumn(timeline,contentPadding=PaddingValues(top=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
             items(groups,key={it.first().getString("id")}) {group->
                 val row=group.first()
                 val mine=row.optString("sender")==client.id
@@ -666,7 +666,6 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
         }
     }
-    Spacer(Modifier.height(8.dp))
     if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
         val original=byId[quote]
         Box(Modifier.weight(1f)){ReplyQuote(original,quote,client,jumpTo)}
@@ -855,8 +854,11 @@ private fun MessageBubble(
                 indication=null,onClick={},onLongClick={select(mid)}),
             shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
             border=if(LocalGlass.current)glassEdge() else null){
-            Column(if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                if(row.has("quote"))ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo)
+            val quoted=row.has("quote")
+            val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp)
+            // Measure the widest child first so a short reply stays compact.
+            Column(if(quoted)padding.width(IntrinsicSize.Max) else padding,verticalArrangement=Arrangement.spacedBy(6.dp)){
+                if(quoted)ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo,inBubble=true)
                 if(group.size>1){
                     albumLines(group).forEach {pair->
                         Row(Modifier.width(264.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -927,15 +929,16 @@ private fun MessageBubble(
         })
 }
 
-@Composable private fun ReplyQuote(source:JSONObject?,id:String,client:RoomClient,jump:(String)->Unit){
+@Composable private fun ReplyQuote(source:JSONObject?,id:String,client:RoomClient,jump:(String)->Unit,inBubble:Boolean=false){
     val t=LocalStrings.current
     val ink=LocalContentColor.current
     val mime=source?.optString("type").orEmpty()
     val visual=mime.startsWith("image/") || mime.startsWith("video/")
-    Row(Modifier.widthIn(max=254.dp).clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha=.09f))
+    val width=if(inBubble)Modifier.fillMaxWidth() else Modifier.widthIn(max=254.dp)
+    Row(width.clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha=.09f))
         .clickable {jump(id)}.height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically){
         Box(Modifier.width(4.dp).fillMaxHeight().background(ink.copy(alpha=.68f),CircleShape))
-        Column(Modifier.weight(1f,false).padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+        Column(Modifier.weight(1f,fill=inBubble).padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
             if(source!=null){
                 Text(if(source.optString("sender")==client.id)t.tr("You","Kamu") else source.optString("name"),
                     style=MaterialTheme.typography.labelMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)

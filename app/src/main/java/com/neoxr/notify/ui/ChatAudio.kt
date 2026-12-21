@@ -71,7 +71,7 @@ internal fun audioTime(ms:Int):String {
     val progress=position.toFloat()/duration.coerceAtLeast(1)
     val animated by animateFloatAsState(progress,tween(if(playing)190 else 0,easing=LinearEasing),label="Audio progress")
     val ext=name.substringAfterLast('.',"").uppercase().takeIf {it.length in 1..6}
-    Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),RoundedCornerShape(17.dp))
+    Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),RoundedCornerShape(7.dp))
         .padding(start=12.dp,end=8.dp,top=6.dp,bottom=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){

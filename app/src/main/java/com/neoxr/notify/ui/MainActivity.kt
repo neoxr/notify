@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         var entered by remember { mutableStateOf(!lock.locked) }
                         if (!lock.locked) LaunchedEffect(Unit) { entered = true }
                         if (entered) NotifyApp(repo, if (lock.locked) null else pendingEntry) { pendingEntry = null }
+                        if (!lock.locked) CallScreen()
                         if (lock.locked) androidx.compose.ui.window.Dialog(onDismissRequest = {},
                             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress=false,
                                 dismissOnClickOutside=false,usePlatformDefaultWidth=false,
@@ -185,8 +186,11 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         selectedEntry = null
         tab = Tab.Home.name
     }
+    if(LocalGlass.current)GlassBackground()
     Scaffold(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing),
+        containerColor=if(LocalGlass.current)androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor=MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Column {

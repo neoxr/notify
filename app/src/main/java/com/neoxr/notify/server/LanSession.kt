@@ -85,6 +85,7 @@ internal object LanSession {
         client.value=next
         runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
         events=scope.launch {
+            runCatching {next.call("register")}
             var seen:Set<String>?=null
             var failures=0
             var offlineSince=0L
@@ -112,6 +113,7 @@ internal object LanSession {
                             }
                             if(!data.optBoolean("invited") && room?.code=="") invitation.value=""
                             val members=data.getJSONArray("members")
+                            LanCall.sync(c.applicationContext,next,data.optJSONObject("call"),members)
                             state.value=RoomState(rows,data.getInt("people"),data.optString("typing"),true,
                                 List(members.length()){members.getJSONObject(it)},data.optBoolean("locked"),data.optInt("limit",100))
                         }
@@ -140,6 +142,7 @@ internal object LanSession {
         automatic.value=emptySet()
         events?.cancel()
         events=null
+        client.value?.let(LanCall::detach)
         client.value?.let(RoomAudio::detach)
         client.value?.stopEvents()
         client.value=null
@@ -175,7 +178,7 @@ internal object LanSession {
             JSONObject().put("lang",stringsFor(settings.language).language).put("dark",dark)
                 .put("accent","#%06X".format(accent.toArgb() and 0xffffff))
                 .put("ink","#%06X".format(accent.foreground().toArgb() and 0xffffff))
-                .put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
+                .put("glass",settings.themeMode=="glass").put("amoled",settings.themeMode=="amoled").put("system",settings.systemFont).toString()
         }
         try { next.start(name) } catch(e:Exception) {next.close();throw e}
         room=next

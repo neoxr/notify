@@ -1,6 +1,8 @@
 package com.neoxr.notify.ui
 
 import android.content.Context
+import androidx.compose.animation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -397,7 +399,14 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         @Composable
         fun actionItem(icon:Int,label:String,danger:Boolean=false,enabled:Boolean=true,click:()->Unit){
             val tint=if(danger)colors.error else colors.onSurface
-            DropdownMenuItem(text={Text(label)},leadingIcon={Glyph(icon,20)},
+            if(icon==R.drawable.chat_trash){
+                Row(Modifier.fillMaxWidth().clickable(interactionSource=remember {MutableInteractionSource()},indication=null,
+                    enabled=enabled,role=Role.Button){selected="";click()}.heightIn(min=48.dp).padding(horizontal=8.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    Glyph(icon,20,tint)
+                    Text(label,color=tint,style=MaterialTheme.typography.labelLarge)
+                }
+            }else DropdownMenuItem(text={Text(label)},leadingIcon={Glyph(icon,20)},
                 colors=MenuDefaults.itemColors(textColor=tint,leadingIconColor=tint),
                 contentPadding=PaddingValues(horizontal=8.dp),enabled=enabled,
                 onClick={selected="";click()})
@@ -501,7 +510,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             title={Text(t.tr("Delete selected messages?","Hapus pesan terpilih?"))},
             text={Column{
                 Text(picked.size.toString()+" · "+if(everyone && canDelete)t.tr("Delete for everyone","Hapus untuk semua") else t.tr("Delete for me","Hapus untuk saya"))
-                if(canDelete)Row(Modifier.fillMaxWidth().toggleable(everyone,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
+                if(canDelete)Row(Modifier.fillMaxWidth().toggleable(everyone,interactionSource=remember {MutableInteractionSource()},indication=null,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     Checkbox(everyone,null)
                     Text(t.tr("Delete for everyone","Hapus untuk semua"))
@@ -525,7 +534,16 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     } else Row(verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)){
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
-            Text(if(connected) (if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+(if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…"),style=MaterialTheme.typography.labelSmall)
+            val status=if(connected)(if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+
+                (if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…")
+            AnimatedContent(targetState=if(connected)state.typing else "",transitionSpec={
+                (fadeIn(tween(160))+slideInVertically(tween(160)){it/3}) togetherWith
+                    (fadeOut(tween(120))+slideOutVertically(tween(120)){-it/3})
+            },label="Room status"){name->
+                Text(if(name.isEmpty())status else t.tr("$name is typing","$name sedang mengetik")+"…",
+                    maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,
+                    color=if(name.isEmpty())colors.onSurfaceVariant else colors.onSurface)
+            }
         }
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
         IconButton({end=true},enabled=!busy){
@@ -551,7 +569,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             Text(if(everyone)t.tr("Permanently delete messages and shared files for everyone?","Hapus permanen pesan dan file bersama untuk semua peserta?")
                 else t.tr("Hide previous messages for this session only. Others keep their history.","Sembunyikan riwayat untuk sesi ini saja. Riwayat peserta lain tetap ada."))
             if(host) Row(Modifier.fillMaxWidth().padding(top=8.dp)
-                .toggleable(everyone,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
+                .toggleable(everyone,interactionSource=remember {MutableInteractionSource()},indication=null,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 Checkbox(everyone,null)
                 Text(t.tr("Delete for everyone","Hapus untuk semua"))
@@ -581,7 +599,9 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val selectMessage=remember { {id:String->selected=id} }
     val replyTo=remember { {id:String->quote=id} }
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
-        RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
+        RoomWallpaper(Modifier.matchParentSize()){
+            RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
+        }
         val timeline=Modifier.fillMaxSize()
         if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
             Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -615,19 +635,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
         }
     }
-    Box(Modifier.fillMaxWidth().height(20.dp),contentAlignment=Alignment.CenterStart){
-      if(state.typing.isNotBlank()){
-        var step by remember {mutableIntStateOf(0)}
-        LaunchedEffect(Unit){while(isActive){delay(280);step=(step+1)%3}}
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-            Text(t.tr("${state.typing} is typing","${state.typing} sedang mengetik"),style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f,false),maxLines=1)
-            repeat(3){i->
-                val opacity by androidx.compose.animation.core.animateFloatAsState(if(i==step) 1f else .25f,label="typing")
-                Box(Modifier.size(5.dp).alpha(opacity).background(MaterialTheme.colorScheme.onSurface,androidx.compose.foundation.shape.CircleShape))
-            }
-        }
-      }
-    }
+    Spacer(Modifier.height(8.dp))
     if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
         val original=byId[quote]
         Box(Modifier.weight(1f)){ReplyQuote(original,quote,client,jumpTo)}
@@ -802,7 +810,7 @@ private fun LazyItemScope.MessageBubble(
                 (if(!mine)"" else if(seen)"  ●" else "  ○"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
         }
         val ink=if(mine) colors.onTertiary else colors.onSurface
-        val shape=RoundedCornerShape(21.dp,21.dp,if(mine)7.dp else 21.dp,if(mine)21.dp else 7.dp)
+        val shape=RoundedCornerShape(10.dp,10.dp,if(mine)8.dp else 10.dp,if(mine)10.dp else 8.dp)
         Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
             .pointerInput(mid,canReply){
                 detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
@@ -811,7 +819,8 @@ private fun LazyItemScope.MessageBubble(
                 }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
             }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                 indication=null,onClick={},onLongClick={select(mid)}),
-            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else colors.surface){
+            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
+            border=if(LocalGlass.current)glassEdge() else null){
             Column(if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 if(row.has("quote"))ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo)
                 if(group.size>1){
@@ -871,13 +880,13 @@ private fun LazyItemScope.MessageBubble(
     val ink=LocalContentColor.current
     val mime=source?.optString("type").orEmpty()
     val visual=mime.startsWith("image/") || mime.startsWith("video/")
-    Row(Modifier.widthIn(max=254.dp).background(ink.copy(alpha=.09f),MaterialTheme.shapes.small)
+    Row(Modifier.widthIn(max=254.dp).clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha=.09f))
         .clickable {jump(id)}.height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically){
-        Box(Modifier.width(3.dp).fillMaxHeight().background(ink.copy(alpha=.7f)))
-        Column(Modifier.weight(1f,false).padding(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Box(Modifier.width(4.dp).fillMaxHeight().background(ink.copy(alpha=.68f),CircleShape))
+        Column(Modifier.weight(1f,false).padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
             if(source!=null){
                 Text(if(source.optString("sender")==client.id)t.tr("You","Kamu") else source.optString("name"),
-                    style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    style=MaterialTheme.typography.labelMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     if(source.has("file"))Icon(painterResource(when{
                         mime.startsWith("audio/")->R.drawable.chat_note
@@ -885,7 +894,7 @@ private fun LazyItemScope.MessageBubble(
                         else->R.drawable.chat_clip
                     }),null,Modifier.size(16.dp))
                     Text(source.optString("text",source.optString("caption",source.optString("file"))),
-                        style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        style=MaterialTheme.typography.bodySmall,color=ink.copy(.84f),maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
             }else Text(t.tr("Message deleted","Pesan telah dihapus"),style=MaterialTheme.typography.bodySmall)
         }
@@ -896,7 +905,7 @@ private fun LazyItemScope.MessageBubble(
                     runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
                 }
             }
-            val size=Modifier.size(54.dp).clip(MaterialTheme.shapes.small)
+            val size=Modifier.padding(end=4.dp).size(46.dp).clip(RoundedCornerShape(5.dp))
             image?.let {Image(it.asImageBitmap(),null,size,contentScale=ContentScale.Crop)} ?: Spacer(size)
         }
     }

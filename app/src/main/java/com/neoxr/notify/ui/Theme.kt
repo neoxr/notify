@@ -124,6 +124,6 @@ fun NotifyTheme(mode: String, accentId: String, systemFont: Boolean, shape: Stri
             RoundedCornerShape(radius.dp), RoundedCornerShape((radius+6).dp)
         ),
         typography = if (systemFont) systemType else appType,
-        content = content
+        content = {androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides (mode=="glass"),content=content)}
     )
 }

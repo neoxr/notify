@@ -244,6 +244,25 @@ blockquote img{width:48px;height:48px;object-fit:cover;border-radius:8px;margin-
 #editbar blockquote{flex:1;margin:0}
 #editbar blockquote span{white-space:normal}
 article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink));outline-offset:2px;border-radius:15px}
+#actions .noHover,#actions .noHover:hover:enabled,#actions .noHover:active{background:transparent;transform:none}
+#room header>div:nth-child(2){min-width:0;flex:1}
+.roomStatus{position:relative;height:21px;overflow:hidden}
+.roomStatus :is(#typing,#count){position:absolute;inset:0;line-height:20px;padding:0;height:21px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .16s,transform .16s}
+.roomStatus #typing{transform:translateY(7px);opacity:0;color:var(--ink)}
+.roomStatus.writing #typing{transform:none;opacity:1}
+.roomStatus.writing #count{transform:translateY(-7px);opacity:0}
+@media(prefers-reduced-motion:reduce){.roomStatus :is(#typing,#count){transition:none}}
+#room article :is(.bubble,.attachment),#room .album{border-radius:10px}
+#room article :is(.stage,.doc,.voice){border-radius:7px}
+#room blockquote{position:relative;border:0;border-radius:6px;overflow:hidden;margin:0 0 6px;padding:6px 6px 6px 13px;gap:8px;line-height:1.4}
+#room blockquote:before{content:"";position:absolute;inset:0 auto 0 0;width:4px;border-radius:4px;background:currentColor;opacity:.7}
+#room blockquote b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
+#room blockquote span{opacity:.84;white-space:normal}
+#room blockquote img{border-radius:5px;flex:none}
+.glass body{background:radial-gradient(ellipse at 25% 20%,#8888,transparent 60%),linear-gradient(140deg,var(--bg),#8889,var(--bg))}
+.glass #room{background:color-mix(in srgb,var(--paper) 72%,transparent);border:1px solid #fff3;backdrop-filter:blur(22px)}
+.glass #room header,.glass .composer{background:linear-gradient(140deg,#ffffff19,#80808015)}
+.glass #log article:not(.mine) :is(.bubble,.attachment){background:color-mix(in srgb,var(--paper) 80%,transparent);box-shadow:inset 0 1px #ffffff29}
 </style>
 <body hidden>
 <main id="welcome">
@@ -257,13 +276,13 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <p>Gunakan Wi-Fi tepercaya. Koneksi HTTP lokal tidak terenkripsi. Semua peserta bisa membaca riwayat dan mengunduh file.</p>
 </main>
 <main id="room" hidden>
-<header><div class="logo"></div><div><strong id="heading">LAN Chat</strong><div id="count">Menghubungkan…</div></div>
+<header><div class="logo"></div><div><strong id="heading">LAN Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
-<div id="typing"></div>
+
 <div id="mini" hidden><button id="miniPlay"></button><div><span></span><progress max="1" value="0"></progress></div><button id="miniClose" class="soft">✕</button></div>
 <div id="transfers" hidden></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
@@ -430,7 +449,7 @@ function previewActive(){
 function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
-  $('count').textContent=members.length+tr(' peserta',' in room')+' · '+limit+' MiB'+(latency?' · '+latency+' ms':'')
+  $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+(latency?' · '+latency+' ms':'')
 }
 async function ping(){
   if(!user||document.hidden)return
@@ -476,6 +495,7 @@ function menu(row){
   const icons={"copy":"M8 8h12v13H8z M4 16V3h12","reply":"M10 5L3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z","hide":"M3 3l18 18 M10 5c5-1 9 3 12 7l-3 4 M6 6l-4 6q8 11 16 5 M10 10a3 3 0 0 0 4 4","trash":"M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7","clear":"M3 5h18 M3 11h10 M3 17h8 M15 14l6 6 M21 14l-6 6","edit":"M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"}
   function option(icon,label,fn){
     const item=button(dialog,label,()=>{dialog.close();fn()})
+    if(icon==="trash")item.classList.add("noHover")
     if(!icon)return
     if(['clear','trash'].includes(icon))item.classList.add('danger')
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -655,7 +675,7 @@ function quoteCard(id,composer=false){
   add(col,'b',source.sender===user.id?tr('Kamu','You'):source.name)
   const visual=/^(image|video)\//.test(source.type)
   const icon=source.type?.startsWith('audio/')?'♫ ':source.type?.startsWith('video/')?'▶ ':source.file&&!visual?'📄 ':''
-  add(col,'span',icon+(source.text||source.caption||source.file).slice(0,140))
+  add(col,'span',icon+(source.text||source.caption||source.file))
   if(visual){
     const image=add(ref,'img','')
     image.alt=source.file
@@ -1014,6 +1034,7 @@ async function configure(){
     lang=style.lang||'id'
     en=lang!=='id'
     root.classList.toggle('dark',!!style.dark)
+    root.classList.toggle('glass',!!style.glass)
     if(style.amoled){root.style.setProperty('--bg','#000');root.style.setProperty('--paper','#111')}
     if(style.accent)root.style.setProperty('--action',style.accent)
     if(style.ink)root.style.setProperty('--on',style.ink)
@@ -1682,6 +1703,7 @@ function display(data){
   if(!data.messages)for(const row of rows)if(row.sender===user.id&&!row.kind&&nodes.has(row.id))decorate(nodes.get(row.id),row)
   const typing=$('typing')
   if(typing.dataset.name!==data.typing){
+    typing.parentElement.classList.toggle('writing',!!data.typing)
     typing.dataset.name=data.typing
     typing.textContent=data.typing?data.typing+tr(' sedang mengetik',' is typing'):''
     if(data.typing)for(let i=0;i<3;i++)add(typing,'i','')
@@ -1779,7 +1801,7 @@ async function listen(signal){
     if(signal.aborted)return
     if(Date.now()-lastPacket>=1800000)break
     $('count').textContent=tr('Menghubungkan ulang…','Reconnecting…')
-    $('typing').textContent='';$('typing').dataset.name=''
+    $('typing').textContent='';$('typing').dataset.name='';$('typing').parentElement.classList.remove('writing')
     await new Promise(resolve=>setTimeout(resolve,1000*2**Math.min(4,failures++)))
   }
   if(!signal.aborted){leave(false);toast(tr('Ruang terputus','Disconnected'))}
@@ -1808,7 +1830,7 @@ function leave(explicit=true){
   field.value=''
   $('room').hidden=true
   $('welcome').hidden=false
-  $('typing').textContent='';$('typing').dataset.name=''
+  $('typing').textContent='';$('typing').dataset.name='';$('typing').parentElement.classList.remove('writing')
   controls()
 }
 $('leave').onclick=leave

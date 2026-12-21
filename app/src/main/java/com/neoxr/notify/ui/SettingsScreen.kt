@@ -245,7 +245,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
-            val themes = listOf("system" to t.themeSystem, "light" to t.themeLight, "dark" to t.themeDark, "amoled" to "AMOLED")
+            val themes = listOf("system" to t.themeSystem, "glass" to "Glass Blur", "light" to t.themeLight, "dark" to t.themeDark, "amoled" to "AMOLED")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -258,6 +258,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
                     )
                 }
             }
+            WallpaperSetting()
             Text(t.fontChoice, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(false to t.appFont, true to t.androidFont).forEach { (system, label) ->

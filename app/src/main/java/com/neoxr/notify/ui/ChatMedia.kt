@@ -105,7 +105,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     val audio=mime.startsWith("audio/")
     val visual=photoType || video
     val size=android.text.format.Formatter.formatFileSize(c,row.getLong("size"))
-    val shape=androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(7.dp)
     var thumb by remember {mutableStateOf<android.graphics.Bitmap?>(null)}
     if(visual)LaunchedEffect(id){
         thumb=withContext(Dispatchers.IO){

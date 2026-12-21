@@ -14,14 +14,15 @@ android {
 
     defaultConfig {
         applicationId = "com.neoxr.notify"
+        testInstrumentationRunner = "com.neoxr.notify.server.CallProbe"
         val repository = providers.environmentVariable("GITHUB_REPOSITORY").orElse("neoxr/notify").get()
         require(repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
         buildConfigField("String", "UPDATE_REPO", "\"$repository\"")
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("NOTIFY_BUILD_NUMBER").orNull?.toInt()
-        versionCode = 1409 + (buildNumber ?: 0)
-        versionName = "1.6.9" + (buildNumber?.let { ".$it" } ?: "")
+        versionCode = 1410 + (buildNumber ?: 0)
+        versionName = "1.7.0" + (buildNumber?.let { ".$it" } ?: "")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -69,6 +70,7 @@ android {
 }
 
 dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.10@aar")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("androidx.work:work-runtime-ktx:2.10.0")

@@ -418,3 +418,10 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 33 ]]; then
     exit 1
   fi
 fi
+
+if [[ "$1" == *debug.apk && -d rtc-test && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]; then
+  adb install -r rtc-test/*-androidTest.apk
+  adb shell pm grant "$package" android.permission.RECORD_AUDIO
+  adb shell am instrument -w com.neoxr.notify.test/com.neoxr.notify.server.CallProbe | tee preview/rtc.txt
+  grep -Fq 'RTC_CHECK=passed' preview/rtc.txt
+fi

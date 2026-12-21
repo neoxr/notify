@@ -19,15 +19,24 @@ class ChatService:Service() {
         val notification=chatNotification(this,"connected")
         if(android.os.Build.VERSION.SDK_INT>=29){
             scope.launch {
-                RoomAudio.track.map {it!=null}.distinctUntilChanged().collect {active->
-                    val media=if(active)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-                    startForeground(8711,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or media)
+                combine(RoomAudio.track,LanCall.state){track,call->
+                    var flags=if(track!=null)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+                    if(android.os.Build.VERSION.SDK_INT>=30 && call?.accepted==true){
+                        flags=flags or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        if(call.video)flags=flags or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                    }
+                    flags
+                }.distinctUntilChanged().collect {media->
+                    try{
+                        startForeground(8711,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or media)
+                    }catch(_:SecurityException){LanCall.end()}
                 }
             }
         }else startForeground(8711,notification)
     }
     override fun onDestroy(){
         scope.cancel()
+        LanCall.end()
         RoomAudio.close()
         super.onDestroy()
     }
@@ -48,6 +57,7 @@ internal fun chatNotification(c:Context,kind:String):Notification {
     val open=Intent(c,MainActivity::class.java).setAction("com.neoxr.notify.OPEN_CHAT")
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val text=when(kind){
+        "ring" -> t.tr("Incoming call","Panggilan masuk")
         "failed" -> t.tr("Reply failed","Balasan gagal")
         "connected" -> t.tr("Connected to a room","Terhubung ke ruang")
         "join" -> t.tr("A participant joined","Peserta bergabung")

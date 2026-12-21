@@ -59,7 +59,9 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     // Unfinished uploads are not delivered files. Account only for bytes already staged.
     private fun fits(size:Long,except:String?=null):Boolean =
         total + size + partials.entries.sumOf {if(it.key==except)0L else it.value.file.length()} <= quotaBytes
+    private val calls=CallRegistry {clock()}
     private fun expireIdle(){
+        if(calls.expire())changed()
         val now=clock()
         cancelled.entries.removeAll {it.value<=now}
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
@@ -102,7 +104,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     @Volatile private var limit=100
     private fun canPost(id:String)=id in admins || (!locked && id !in muted)
     private fun members()=JSONArray(sessions.values.map {(id,name)->
-        JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
+        JSONObject().put("id",id).put("name",name).put("calls",calls.available(id)).put("admin",id in admins).put("muted",id in muted)
             .put("color",palette[id]).put("read",readThrough[id] ?: 0L)
     })
     private fun action(token:String,data:JSONObject):Int=synchronized(monitor) {
@@ -203,6 +205,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         addresses.remove(token)
         sessions.remove(token)?.let {
             val id=it.first
+            calls.leave(id)
             admins.remove(id);muted.remove(id);palette.remove(id);readThrough.remove(id)
             presence(it,"leave")
         }
@@ -292,7 +295,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(stopped || token !in sessions) return
                 if(seen==revision) "" else {
                     seen=revision
-                    val data=JSONObject().put("members",members()).put("locked",locked).put("limit",limit)
+                    val data=JSONObject().put("call",calls.snapshot(sessions.getValue(token).first)).put("members",members()).put("locked",locked).put("limit",limit)
                     if(sentVersion!=contentVersion) {
                         val cutoff=hiddenThrough[token] ?: 0L
                         data.put("messages",JSONArray(history.filter {it.getLong("seq")>cutoff && it.optString("id") !in hidden[token].orEmpty()}))
@@ -377,6 +380,17 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             expireIdle()
             sessions[token]?.also { if(token!=host)lastSeen[token]=clock() }
         } ?: return reply(401)
+        if(path=="/call" && method=="POST"){
+            val data=json() ?: return reply(400)
+            val result=synchronized(monitor){
+                val actor=sessions[token]?.first ?: return@synchronized 401
+                if(data.optString("op")=="register"){
+                    if(calls.register(actor))changed()
+                    200
+                }else calls.update(actor,data,::canPost).also {if(it==200)changed()}
+            }
+            return reply(result)
+        }
         if(path=="/ticket" && method=="POST"){
             val data=json() ?: return reply(400)
             val id=data.optString("id")

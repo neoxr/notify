@@ -9,8 +9,10 @@ class CheckNavigation {
     }
     public static void main(String[] args) throws Exception {
         boolean pass=true;
-        for(String theme: new String[]{"Light","Light-Blur","Dark","Dark-Blur","AMOLED","System"}) {
-            BufferedImage im=ImageIO.read(new File("preview/theme-"+theme+".png"));
+        int sdk = Integer.parseInt(java.nio.file.Files.readString(java.nio.file.Path.of("preview/sdk.txt")).trim());
+        String[] themes = {"Light","Light-Blur","Dark","Dark-Blur","AMOLED","System"};
+        for(String theme: args.length == 0 ? themes : args) {
+            BufferedImage im=ImageIO.read(new File("preview/"+(args.length==0 ? "theme-" : "")+theme+".png"));
             int w=im.getWidth(), h=im.getHeight();
             int depth=Math.min(90,w/10);
             int[] bottom=new int[w*6];
@@ -18,7 +20,10 @@ class CheckNavigation {
             Arrays.sort(bottom);
             int bg=bottom[bottom.length/2];
             boolean light=bg>=150;
-            boolean correct=theme.equals("System") || light==theme.startsWith("Light");
+            // The emulator starts in day mode. home-dark is captured after switching OS mode.
+            boolean expectLight = !theme.equals("home-dark") &&
+                (sdk >= 35 || theme.equals("System") || theme.startsWith("Light"));
+            boolean correct = light == expectLight;
             int count=0, maxContrast=0;
             System.out.printf("%s %dx%d background=%d%n",theme,w,h,bg);
             for(int y=h-depth;y<h;y+=6){

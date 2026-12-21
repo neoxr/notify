@@ -6,7 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.clipToBounds
@@ -270,6 +269,10 @@ internal fun chatAlbums(rows:List<JSONObject>):List<List<JSONObject>> {
     return groups
 }
 
+internal fun shouldFollowTail(
+    tail:Long?, previous:Long, away:Boolean, following:Boolean, mine:Boolean, blocked:Boolean
+):Boolean = tail!=null && tail>previous && !blocked && (previous<0 || !away || following || mine)
+
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
 @Composable
 private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
@@ -452,30 +455,57 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     var jumpJob by remember {mutableStateOf<Job?>(null)}
     // Capture before LazyColumn lays out the new tail (also covers a growing album).
     var following by remember {mutableStateOf(false)}
-    val pinned=remember(messages){!list.canScrollForward || following}
+    val tail=messages.lastOrNull()?.optLong("seq")
+    // Decide before layout. Appending a row makes canScrollForward true for
+    // the duration of the scroll, even if the reader never left the bottom.
+    val followTail=remember(tail){
+        shouldFollowTail(tail,lastSeq,list.canScrollForward,following,
+            messages.lastOrNull()?.optString("sender")==client.id,selecting || albumPlaying)
+    }
+    val enteringId=remember(tail){messages.lastOrNull()?.takeIf {lastSeq>=0 && it.optLong("seq")>lastSeq && followTail}?.optString("id")}
+    val startingFollow=followTail && tail!=null && tail>lastSeq
     val currentGroups by rememberUpdatedState(groups)
     suspend fun latest(animate:Boolean){
         val index=currentGroups.lastIndex
         if(index<0)return
-        if(animate)list.animateScrollToItem(index) else list.scrollToItem(index)
-        // A tall album can exceed the viewport.
-        if(list.canScrollForward && list.layoutInfo.visibleItemsInfo.lastOrNull()?.index==index){
-            if(animate)list.animateScrollBy(list.layoutInfo.visibleItemsInfo.last().size.toFloat())
-            else list.scrollToItem(index,list.layoutInfo.visibleItemsInfo.last().size)
+        if(!animate){
+            list.scrollToItem(index)
+            if(list.canScrollForward)list.scrollToItem(index,list.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0)
+            return
         }
+        // Long jumps may start far from the tail. For normal arrivals scroll
+        // once, using measured pixels instead of snapping the last row to top.
+        if(index>(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1)+1)
+            list.animateScrollToItem(index)
+        if(!list.canScrollForward)return
+        list.scroll {
+            var progress=0f
+            animate(0f,1f,animationSpec=tween(240,easing=FastOutSlowInEasing)){value,_->
+                val info=list.layoutInfo
+                val last=info.visibleItemsInfo.lastOrNull()
+                if(last!=null && progress<1f && list.canScrollForward){
+                    // Estimate only until the newly appended row is measured.
+                    val distance=if(last.index==index)
+                        (last.offset+last.size+info.afterContentPadding-info.viewportEndOffset).coerceAtLeast(0)
+                    else info.viewportSize.height/2
+                    scrollBy(distance*(value-progress)/(1f-progress))
+                }
+                progress=value
+            }
+        }
+        if(list.canScrollForward)list.scrollToItem(index,list.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0)
     }
     LaunchedEffect(away){if(!away)pending=emptySet()}
-    val tail=messages.lastOrNull()?.optLong("seq")
     LaunchedEffect(tail){
         val seq=tail ?: return@LaunchedEffect
         val previous=lastSeq
         lastSeq=maxOf(seq,lastSeq)
         if(seq<=previous)return@LaunchedEffect
-        if(!selecting && !albumPlaying && (previous<0 || pinned || messages.last().optString("sender")==client.id)){
+        if(followTail){
             following=true
             try{
                 withFrameNanos {}
-                latest(previous>=0)
+                if(previous<0 || list.canScrollForward)latest(previous>=0)
             }finally{following=false}
         }else{
             pending=(pending+messages.filter {it.optLong("seq")>previous && !it.has("kind") && it.optString("sender")!=client.id}
@@ -535,7 +565,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
             val status=if(connected)(if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+
                 (if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…")
-            AnimatedContent(targetState=if(connected)state.typing else "",transitionSpec={
+            AnimatedContent(targetState=if(connected)state.typing else "",modifier=Modifier.fillMaxWidth(),transitionSpec={
                 (fadeIn(tween(160))+slideInVertically(tween(160)){it/3}) togetherWith
                     (fadeOut(tween(120))+slideOutVertically(tween(120)){-it/3})
             },label="Room status"){name->
@@ -625,10 +655,10 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                             Text(row.optString("text",row.optString("file")),maxLines=3,overflow=TextOverflow.Ellipsis)
                         }
                     }
-                }else MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
+                }else MessageBubble(bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
             }
         }
-        if(away && !selecting)Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)){
+        if(away && !selecting && !startingFollow && !following)Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)){
             FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
                 Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
             }
@@ -770,8 +800,8 @@ private data class Bubble(val group:List<JSONObject>,val source:JSONObject?,val 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LazyItemScope.MessageBubble(
-    bubble:Bubble,client:RoomClient,mine:Boolean,canReply:Boolean,
+private fun MessageBubble(
+    bubble:Bubble,entering:Boolean,client:RoomClient,mine:Boolean,canReply:Boolean,
     albumPlayer:(Boolean)->Unit,select:(String)->Unit,reply:(String)->Unit,jumpTo:(String)->Unit,highlight:String?
 ){
     val t=LocalStrings.current
@@ -790,6 +820,9 @@ private fun LazyItemScope.MessageBubble(
     viewing?.let {id->
         MediaViewer(group,id,client,albumPlayer){viewing=null}
     }
+    // A keyed row owns its reveal. Scrolling or receipt updates never fade the list.
+    val opacity=remember(mid){Animatable(if(entering).65f else 1f)}
+    LaunchedEffect(mid){if(opacity.value<1f)opacity.animateTo(1f,tween(150))}
     val stamp=remember(row.optLong("at")){
         java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("at")))
     }
@@ -799,7 +832,7 @@ private fun LazyItemScope.MessageBubble(
     val attachment=row.has("file")
     val flash by androidx.compose.animation.animateColorAsState(
         if(highlight!=null)colors.primary.copy(alpha=.22f) else androidx.compose.ui.graphics.Color.Transparent,label="Original message")
-    Column(Modifier.fillMaxWidth().background(flash,MaterialTheme.shapes.medium).animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=null,fadeOutSpec=null).graphicsLayer {translationX=translation},
+    Column(Modifier.fillMaxWidth().background(flash,MaterialTheme.shapes.medium).graphicsLayer {translationX=translation;alpha=opacity.value},
         horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
         verticalArrangement=Arrangement.spacedBy(5.dp)){
         Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){

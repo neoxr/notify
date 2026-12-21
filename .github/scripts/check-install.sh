@@ -103,7 +103,8 @@ if [[ -n "${2:-}" ]]; then
 fi
 tap home Chat
 screen chat "Create room"
-screen chat-network "Open Network"
+screen chat-network "Start room" scroll
+if grep -Fq "Open Network" preview/chat-network.xml; then exit 1; fi
 tap chat-network Home
 screen home Stopped
 tap home Network

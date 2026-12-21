@@ -192,8 +192,10 @@ article{touch-action:pan-y;transition:transform .12s}
 .zoom .plyr button{margin:0}
 .zoom{width:min(92vw,740px);max-height:94dvh;padding:16px;overflow:auto}
 .zoom button{margin:0}
-.zoom .imageView{overflow:auto;max-height:74dvh;margin-bottom:12px}
-.zoom img{display:block;width:100%;max-width:none;max-height:none;height:auto}
+.zoom.photo[open]{display:grid;width:100vw;height:100dvh;max-width:none;max-height:none;grid-template-rows:44px minmax(0,1fr) 44px;padding:8px 12px;gap:6px;overflow:hidden;border-radius:0}
+.zoom.photo footer{grid-row:3}
+.zoom .imageView{grid-row:2;min-width:0;min-height:0;overflow:auto;display:flex}
+.zoom .imageView img{display:block;flex:none;margin:auto;max-width:none;max-height:none;object-fit:contain}
 .zoom footer{justify-content:flex-end;padding:0}
 .zoom footer button{padding:10px 18px}
 </style>
@@ -1175,7 +1177,7 @@ async function openVisual(el,row){
 }
 function expandMedia(el,row,media){
   if(document.querySelector('.zoom[open]'))return
-  const dialog=previewDialog(el,'zoom')
+  const dialog=previewDialog(el,'zoom photo')
   const footer=add(dialog,'footer','')
   if(media.tagName==='IMG'){
     const view=add(dialog,'div','','imageView')
@@ -1186,9 +1188,21 @@ function expandMedia(el,row,media){
     dialog.addEventListener('close',()=>URL.revokeObjectURL(image.src),{once:true})
     if(!row.download){image.draggable=false;image.oncontextmenu=e=>e.preventDefault()}
     let scale=1
+    const fit=()=>{
+      if(!image.naturalWidth||!view.clientWidth||!view.clientHeight)return
+      const ratio=Math.min(view.clientWidth/image.naturalWidth,view.clientHeight/image.naturalHeight)
+      image.style.width=image.naturalWidth*ratio*scale+'px'
+      image.style.height=image.naturalHeight*ratio*scale+'px'
+      view.scrollLeft=(view.scrollWidth-view.clientWidth)/2
+      view.scrollTop=(view.scrollHeight-view.clientHeight)/2
+    }
+    const resize=new ResizeObserver(fit)
+    resize.observe(view)
+    image.onload=fit
+    dialog.addEventListener('close',()=>resize.disconnect(),{once:true})
     for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
       scale=Math.min(4,Math.max(1,scale+step))
-      image.style.width=scale*100+'%'
+      fit()
     })
   }
   add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()

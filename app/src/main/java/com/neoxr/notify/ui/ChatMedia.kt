@@ -5,6 +5,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -26,7 +29,7 @@ import java.io.File
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false,albumPlayer:(Boolean)->Unit={},hold:()->Unit={}) {
+internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false,wide:Boolean=false,albumPlayer:(Boolean)->Unit={},hold:()->Unit={}) {
     val t=LocalStrings.current
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -121,7 +124,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     }
     val image=photo ?: thumb
     // Keep the same frame and crop when the full image replaces a thumbnail.
-    val frame=if(tile)1f else thumb?.let {(it.width.toFloat()/it.height).coerceIn(.9f,1.85f)} ?: 1.55f
+    val frame=if(wide)1.6f else if(tile)1f else thumb?.let {(it.width.toFloat()/it.height).coerceIn(.9f,1.85f)} ?: 1.55f
     @Composable
     fun SaveIcon(modifier:Modifier=Modifier,tint:androidx.compose.ui.graphics.Color=ink){
         IconButton({if(tree(c)!=null)save(null) else picker.launch(name)},modifier,enabled=!saving){
@@ -129,11 +132,11 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
             else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
         }
     }
-    fun openAlbumVideo(){
+    fun openVisual(){
         expanded=true
-        if(media==null && !opening)preview()
+        if(media==null && photo==null && !opening)preview()
     }
-    if(tile && video && expanded)DisposableEffect(id){
+    if((photoType || tile && video) && expanded)DisposableEffect(id){
         albumPlayer(true)
         onDispose {albumPlayer(false)}
     }
@@ -146,22 +149,21 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
         if(visual){
             Box(Modifier.fillMaxWidth().aspectRatio(frame)
                 .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))
-                .then(if(tile && video)Modifier.combinedClickable(
+                .then(if(photoType || tile && video)Modifier.combinedClickable(
                     interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                    indication=null,onClick=::openAlbumVideo,onLongClick=hold) else Modifier)){
+                    indication=null,onClick=::openVisual,onLongClick=hold) else Modifier)){
                 if(image!=null && (playback==null || expanded))Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),
                     contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                 if(!tile && playback!=null && !expanded)ChatVideo(playback,inline=true)
                 if(video && (media==null || tile))IconButton({
-                    if(tile)openAlbumVideo() else preview()
+                    if(tile)openVisual() else preview()
                 },Modifier.align(Alignment.Center).size(46.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.52f),androidx.compose.foundation.shape.CircleShape),enabled=!opening){
                     if(opening) CircularProgressIndicator(Modifier.size(21.dp),strokeWidth=2.dp,color=androidx.compose.ui.graphics.Color.White)
                     else Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_play),
                         t.tr("Preview","Pratinjau"),modifier=Modifier.size(24.dp),tint=androidx.compose.ui.graphics.Color.White)
                 }
-                if(photoType || (!tile && video && (image!=null || media!=null)))IconButton({
-                    if(photoType && photo==null)preview()
+                if(!tile && video && (image!=null || media!=null))IconButton({
                     if(video && media==null)preview()
                     expanded=true
                 },Modifier.align(Alignment.TopStart).padding(7.dp).size(36.dp)
@@ -212,7 +214,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                     Text(name,Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     TextButton({expanded=false},colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.Color.White)){Text(t.tr("Done","Selesai"))}
                 }
-                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center){
                     if(playback!=null)ChatVideo(playback)
                     else if(photoType && image!=null){
                         var zoom by remember {mutableFloatStateOf(1f)}
@@ -221,12 +223,21 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                             zoom=(zoom*scale).coerceIn(1f,5f)
                             pan=if(zoom==1f)androidx.compose.ui.geometry.Offset.Zero else pan+delta
                         }
-                        Image(image.asImageBitmap(),name,Modifier.fillMaxSize().transformable(transform).graphicsLayer {
-                            scaleX=zoom;scaleY=zoom
-                            val dx=this.size.width*(zoom-1)/2
-                            val dy=this.size.height*(zoom-1)/2
-                            translationX=pan.x.coerceIn(-dx,dx);translationY=pan.y.coerceIn(-dy,dy)
-                        })
+                        Image(image.asImageBitmap(),name,Modifier.fillMaxSize()
+                            .pointerInput(Unit){
+                                detectTapGestures(onDoubleTap={point->
+                                    zoom=if(zoom>1f)1f else 2.5f
+                                    pan=if(zoom==1f)androidx.compose.ui.geometry.Offset.Zero else
+                                        (androidx.compose.ui.geometry.Offset(this.size.width/2f,this.size.height/2f)-point)*zoom
+                                })
+                            }
+                            .transformable(transform).graphicsLayer {
+                                scaleX=zoom;scaleY=zoom
+                                val fit=minOf(this.size.width/image.width,this.size.height/image.height)
+                                val dx=panLimit(this.size.width,image.width*fit,zoom)
+                                val dy=panLimit(this.size.height,image.height*fit,zoom)
+                                translationX=pan.x.coerceIn(-dx,dx);translationY=pan.y.coerceIn(-dy,dy)
+                            },contentScale=androidx.compose.ui.layout.ContentScale.Fit)
                     }else if(opening)CircularProgressIndicator()
                     else Text(message)
                 }
@@ -234,3 +245,5 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
         }
     }
 }
+
+internal fun panLimit(view:Float,content:Float,scale:Float)=((content*scale-view)/2f).coerceAtLeast(0f)

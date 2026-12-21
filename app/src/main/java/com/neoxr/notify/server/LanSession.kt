@@ -17,6 +17,18 @@ import java.util.UUID
 
 internal data class RoomState(val rows:List<JSONObject> = emptyList(),val people:Int=1,val typing:String="",val connected:Boolean=false, val members:List<JSONObject> = emptyList(),val locked:Boolean=false,val limit:Int=100)
 
+// Messages from the LAN protocol are flat, read-only snapshots.
+internal fun mergeChatRows(previous:List<JSONObject>,items:org.json.JSONArray):List<JSONObject>{
+    val byId=previous.associateBy {it.getString("id")}
+    val rows=List(items.length()){index->
+        val next=items.getJSONObject(index)
+        val old=byId[next.getString("id")]
+        if(old!=null && old.length()==next.length() &&
+            next.keys().asSequence().all {old.has(it) && old.opt(it)==next.opt(it)}) old else next
+    }
+    return if(rows==previous)previous else rows
+}
+
 internal object LanSession {
     val state=MutableStateFlow(RoomState())
     val unread=MutableStateFlow(0)
@@ -71,6 +83,7 @@ internal object LanSession {
     private fun observe(c:Context,next:RoomClient){
         context=c.applicationContext
         client.value=next
+        runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
         events=scope.launch {
             var seen:Set<String>?=null
             var failures=0
@@ -84,7 +97,7 @@ internal object LanSession {
                             failures=0
                             offlineSince=0L
                             val items=data.optJSONArray("messages")
-                            val rows=if(items==null) state.value.rows else List(items.length()){items.getJSONObject(it)}
+                            val rows=if(items==null) state.value.rows else mergeChatRows(state.value.rows,items)
                             if(items!=null){
                                 val previous=seen
                                 if(previous!=null) rows.filter {it.has("file") && it.optString("id") !in previous}.forEach {receive(c,next,it)}
@@ -138,7 +151,7 @@ internal object LanSession {
     @Volatile private var room:LanRoom?=null
 
     @Synchronized fun host(c:Context,ip:String,name:String,port:Int) {
-        check(ServerState.running.value && room==null && client.value==null && localAddress(ip))
+        check(room==null && client.value==null && localAddress(ip))
         if(port==SettingsRepository.get(c).settings.value.port) throw java.net.BindException()
         val folder=File(c.noBackupFilesDir,"chat-${UUID.randomUUID()}")
         val next=LanRoom(ip,folder,c.assets.open("chat.html").use {it.readBytes()},port)
@@ -182,7 +195,6 @@ internal object LanSession {
     @Synchronized fun join(c:Context,next:RoomClient) {
         check(room==null && client.value==null)
         observe(c,next)
-        runCatching {c.startForegroundService(Intent(c,ChatService::class.java))}
     }
     @Synchronized fun drop(current:RoomClient) {
         if(client.value===current && room==null) {

@@ -21,6 +21,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,11 +104,10 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
 }
 
 @Composable
-internal fun LanChat(navigate:(Channel?)->Unit) {
+internal fun LanChat() {
     val t=LocalStrings.current
     val c=LocalContext.current.applicationContext
     val client by LanSession.client.collectAsStateWithLifecycle()
-    val running by ServerState.running.collectAsStateWithLifecycle()
     val scope=rememberCoroutineScope()
     var status by remember {mutableStateOf("")}
     var busy by remember {mutableStateOf(false)}
@@ -170,9 +171,12 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
             var scan by remember {mutableStateOf(false)}
             var ips by remember {mutableStateOf(emptyList<String>())}
             var ip by remember {mutableStateOf("")}
-            LaunchedEffect(running) {
-                ips=withContext(Dispatchers.IO){Network.ipv4Addresses(true).filter(::localAddress)}
-                ip=ips.firstOrNull().orEmpty()
+            LifecycleResumeEffect(Unit) {
+                val refresh=scope.launch {
+                    ips=withContext(Dispatchers.IO){Network.ipv4Addresses(true).filter(::localAddress)}
+                    if(ip !in ips)ip=ips.firstOrNull().orEmpty()
+                }
+                onPauseOrDispose {refresh.cancel()}
             }
             if(scan) QrScanner({scan=false}) {value->
                 if(!scan || busy)return@QrScanner
@@ -194,19 +198,15 @@ internal fun LanChat(navigate:(Channel?)->Unit) {
                     "Gunakan Wi-Fi tepercaya. HTTP lokal tidak terenkripsi. Semua peserta bisa melihat pesan dan file."),style=MaterialTheme.typography.bodySmall)
                 Field(t.tr("Display name","Nama tampilan"),name){name=it.take(32)}
                 Panel(t.tr("Create room","Buat ruang")) {
-                    Text(if(!running) t.tr("Enable Network on this phone to host a room.","Aktifkan Jaringan di HP ini untuk membuat ruang.")
-                        else if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
+                    Text(if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
                         else t.tr("Invite phones and browsers · 100 MiB per file","Undang HP dan browser · 100 MiB per file"),style=MaterialTheme.typography.bodyMedium)
-                    if(!running) Button({navigate(Channel.Network)},Modifier.fillMaxWidth()) {Text(t.tr("Open Network","Buka Jaringan"))}
-                    else {
-                        if(ips.size>1) Chips(ips,ip){ip=it}
-                        PortField(custom,true,taken){custom=it;status=""}
-                        Button({val raw=custom;run {
-                            LanSession.host(c,ip,name.trim(),requireNotNull(chosen))
-                            prefs.edit().putString("port",raw).apply()
-                        }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && ip.isNotEmpty() && name.isNotBlank()){
-                            Text(t.tr("Start room","Mulai ruang"))
-                        }
+                    if(ips.size>1) Chips(ips,ip){ip=it}
+                    PortField(custom,true,taken){custom=it;status=""}
+                    Button({val raw=custom;run {
+                        LanSession.host(c,ip,name.trim(),requireNotNull(chosen))
+                        prefs.edit().putString("port",raw).apply()
+                    }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && ip.isNotEmpty() && name.isNotBlank()){
+                        Text(t.tr("Start room","Mulai ruang"))
                     }
                 }
                 Panel(t.tr("Join room","Gabung ruang")) {
@@ -380,7 +380,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                     execute {client.action("delete",id)}
                 }
                 actionItem(R.drawable.chat_clear,t.tr("Clear chat","Bersihkan chat"),true){everyone=false;clear=true}
-                TextButton({selected=""},Modifier.fillMaxWidth()){Text(t.cancelColor)}
+                Button({selected=""},Modifier.fillMaxWidth()){Text(t.cancelColor)}
             }
         }
     }
@@ -408,6 +408,9 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             Text(if(connected) (if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+(if(latency>=0)" · $latency ms" else "") else t.tr("Connecting…","Menghubungkan…"),style=MaterialTheme.typography.labelSmall)
         }
         if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
+        IconButton({end=true},enabled=!busy){
+            Icon(painterResource(R.drawable.chat_exit),if(host)t.tr("End room","Tutup ruang") else t.tr("Leave","Keluar"))
+        }
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
             RoomOptions(menu,{menu=false}) {
@@ -426,8 +429,10 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         text={Column {
             Text(if(everyone)t.tr("Permanently delete messages and shared files for everyone?","Hapus permanen pesan dan file bersama untuk semua peserta?")
                 else t.tr("Hide previous messages for this session only. Others keep their history.","Sembunyikan riwayat untuk sesi ini saja. Riwayat peserta lain tetap ada."))
-            if(host) Row(verticalAlignment=Alignment.CenterVertically){
-                Checkbox(everyone,{everyone=it})
+            if(host) Row(Modifier.fillMaxWidth().padding(top=8.dp)
+                .toggleable(everyone,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Checkbox(everyone,null)
                 Text(t.tr("Delete for everyone","Hapus untuk semua"))
             }
         }},
@@ -451,84 +456,20 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
                 "Buka alamat di browser atau pakai Notify. Satu tamu per undangan, berlaku 5 menit."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({LanSession.invite()}){Text(t.tr("New code","Kode baru"))}})
+    val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
+    val selectMessage=remember { {id:String->selected=id} }
+    val replyTo=remember { {id:String->quote=id} }
     val timeline=Modifier.weight(1f).fillMaxWidth()
     if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
         Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
     } else LazyColumn(timeline,contentPadding=PaddingValues(vertical=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
         items(groups,key={it.first().getString("id")}) {group->
             val row=group.first()
-            if(row.has("kind")){
-                val name=row.optString("name")
-                Text(if(row.optString("kind")=="join") t.tr("$name joined","$name bergabung") else t.tr("$name left","$name keluar"),
-                    Modifier.fillMaxWidth().wrapContentWidth().background(colors.tertiary.copy(alpha=.22f),CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
-                    style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                return@items
-            }
-            val mine=row.getString("sender")==client.id
-            val mid=row.getString("id")
+            val mine=row.optString("sender")==client.id
             val sender=state.members.find {it.optString("id")==row.optString("sender")}
-            val stamp=remember(row.optLong("at")){
-                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("at")))
-            }
-            val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=row.optLong("seq")}
-            var slide by remember {mutableFloatStateOf(0f)}
-            val translation by androidx.compose.animation.core.animateFloatAsState(slide,label="reply")
-            val attachment=row.has("file")
-            Column(Modifier.fillMaxWidth().animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=androidx.compose.animation.core.tween(200),fadeOutSpec=null).graphicsLayer {translationX=translation},
-                horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
-                verticalArrangement=Arrangement.spacedBy(5.dp)){
-                Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text((if(mine)t.tr("You","Kamu") else row.getString("name"))+
-                        (if(sender?.optBoolean("admin") ?: row.optBoolean("admin")) " · Admin" else ""),
-                        Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
-                        style=MaterialTheme.typography.labelSmall,color=if(mine)colors.onSurfaceVariant else memberColor(row))
-                    if(!attachment) Text("  ·  "+(if(row.optBoolean("edited")) t.tr("Edited · ","Diedit · ") else "")+stamp+
-                        (if(!mine)"" else if(seen)"  ●" else "  ○"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
-                }
-                val ink=if(mine) colors.onTertiary else colors.onSurface
-                val shape=RoundedCornerShape(21.dp,21.dp,if(mine)7.dp else 21.dp,if(mine)21.dp else 7.dp)
-                Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
-                    .pointerInput(mid,writable,editing){
-                        detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
-                            if(writable && editing.isEmpty() && kotlin.math.abs(slide)>42.dp.toPx())quote=mid
-                            slide=0f
-                        }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
-                    }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                        indication=null,onClick={},onLongClick={selected=mid}),
-                    shape=shape,contentColor=ink,color=if(mine)colors.tertiary else colors.surface){
-                    Column(if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                        byId[row.optString("quote")]?.let {source->
-                            Text(source.getString("name")+" · "+source.optString("text",source.optString("file")),
-                                Modifier.background(ink.copy(alpha=.09f),MaterialTheme.shapes.small).padding(7.dp),maxLines=2,style=MaterialTheme.typography.labelMedium)
-                        }
-                        if(group.size>1){
-                            group.chunked(2).forEach {pair->
-                                Row(Modifier.width(264.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                    pair.forEach {part->
-                                        val keyId=part.getString("id")
-                                        key(keyId){
-                                            Box(Modifier.weight(1f).combinedClickable(
-                                                interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                                                indication=null,onClick={},onLongClick={selected=keyId})){
-                                                ChatMedia(part,client,"",true,::albumPlayer){selected=keyId}
-                                            }
-                                        }
-                                    }
-                                    // Reserve the second cell while the next upload is pending.
-                                    if(pair.size==1)Spacer(Modifier.weight(1f))
-                                }
-                            }
-                            group.mapNotNull {it.optString("caption").takeIf(String::isNotBlank)}.forEach {
-                                ChatText(it,Modifier.widthIn(max=256.dp).padding(horizontal=8.dp))
-                            }
-                            val tail=group.last()
-                            val read=state.members.any {it.optString("id")!=client.id && it.optLong("read")>=tail.optLong("seq")}
-                            Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(tail.optLong("at")))+
-                                (if(!mine)"" else if(read)"  ●" else "  ○"),Modifier.align(Alignment.End).padding(end=8.dp,bottom=4.dp),style=MaterialTheme.typography.labelSmall)
-                        }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○")) else ChatText(row.getString("text"))
-                    }
-                }
-            }
+            val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
+            val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
+            MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo)
         }
     }
     Box(Modifier.fillMaxWidth().height(20.dp),contentAlignment=Alignment.CenterStart){
@@ -635,4 +576,92 @@ private fun PortField(value:String,host:Boolean,taken:Boolean,change:(String)->U
             host && value.isEmpty() -> t.tr("Automatic · 4–5 digits for a custom port","Otomatis · 4–5 digit untuk port khusus")
             else -> t.tr("4–5 digits · 1024–65535","4–5 digit · 1024–65535")
         })})
+}
+
+internal fun <T> albumLines(items:List<T>):List<List<T>> =
+    if(items.size%2==0)items.chunked(2) else listOf(items.take(1))+items.drop(1).chunked(2)
+
+// LAN snapshots are never mutated after publication. Equality includes the quoted
+// message and receipt so only bubbles with changed content need recomposition.
+@Immutable
+private data class Bubble(val group:List<JSONObject>,val source:JSONObject?,val admin:Boolean,val seen:Boolean)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LazyItemScope.MessageBubble(
+    bubble:Bubble,client:RoomClient,mine:Boolean,canReply:Boolean,
+    albumPlayer:(Boolean)->Unit,select:(String)->Unit,reply:(String)->Unit
+){
+    val t=LocalStrings.current
+    val colors=MaterialTheme.colorScheme
+    val group=bubble.group
+    val row=group.first()
+    if(row.has("kind")){
+        val name=row.optString("name")
+        Text(if(row.optString("kind")=="join") t.tr("$name joined","$name bergabung") else t.tr("$name left","$name keluar"),
+            Modifier.fillMaxWidth().wrapContentWidth().background(colors.tertiary.copy(alpha=.22f),CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
+            style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val mid=row.getString("id")
+    val stamp=remember(row.optLong("at")){
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("at")))
+    }
+    val seen=bubble.seen
+    var slide by remember {mutableFloatStateOf(0f)}
+    val translation by androidx.compose.animation.core.animateFloatAsState(slide,label="reply")
+    val attachment=row.has("file")
+    Column(Modifier.fillMaxWidth().animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=null,fadeOutSpec=null).graphicsLayer {translationX=translation},
+        horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
+        verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
+            Text((if(mine)t.tr("You","Kamu") else row.getString("name"))+
+                (if(bubble.admin) " · Admin" else ""),
+                Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
+                style=MaterialTheme.typography.labelSmall,color=if(mine)colors.onSurfaceVariant else memberColor(row))
+            if(!attachment) Text("  ·  "+(if(row.optBoolean("edited")) t.tr("Edited · ","Diedit · ") else "")+stamp+
+                (if(!mine)"" else if(seen)"  ●" else "  ○"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+        }
+        val ink=if(mine) colors.onTertiary else colors.onSurface
+        val shape=RoundedCornerShape(21.dp,21.dp,if(mine)7.dp else 21.dp,if(mine)21.dp else 7.dp)
+        Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
+            .pointerInput(mid,canReply){
+                detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
+                    if(canReply && kotlin.math.abs(slide)>42.dp.toPx())reply(mid)
+                    slide=0f
+                }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
+            }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
+                indication=null,onClick={},onLongClick={select(mid)}),
+            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else colors.surface){
+            Column(if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                bubble.source?.let {source->
+                    Text(source.getString("name")+" · "+source.optString("text",source.optString("file")),
+                        Modifier.background(ink.copy(alpha=.09f),MaterialTheme.shapes.small).padding(7.dp),maxLines=2,style=MaterialTheme.typography.labelMedium)
+                }
+                if(group.size>1){
+                    albumLines(group).forEach {pair->
+                        Row(Modifier.width(264.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            pair.forEach {part->
+                                val keyId=part.getString("id")
+                                key(keyId){
+                                    Box(Modifier.weight(1f).combinedClickable(
+                                        interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
+                                        indication=null,onClick={},onLongClick={select(keyId)})){
+                                        ChatMedia(part,client,"",tile=true,wide=pair.size==1,albumPlayer=albumPlayer){select(keyId)}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    group.mapNotNull {it.optString("caption").takeIf(String::isNotBlank)}.forEach {
+                        ChatText(it,Modifier.widthIn(max=256.dp).padding(horizontal=8.dp))
+                    }
+                    val tail=group.last()
+                    val read=bubble.seen
+                    Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(tail.optLong("at")))+
+                        (if(!mine)"" else if(read)"  ●" else "  ○"),Modifier.align(Alignment.End).padding(end=8.dp,bottom=4.dp),style=MaterialTheme.typography.labelSmall)
+                }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),albumPlayer=albumPlayer){select(mid)} else ChatText(row.getString("text"))
+            }
+        }
+    }
 }

@@ -69,7 +69,6 @@ class WebhookService : Service() {
         if (!observing) return
         val key = Triple(settings.port, settings.endpoint, settings.token)
         if (key != appliedKey || server == null) {
-            LanSession.stopHost()
             server?.stop()
             server = null
             appliedKey = null
@@ -161,7 +160,6 @@ class WebhookService : Service() {
     @Synchronized
     override fun onDestroy() {
         observing = false
-        LanSession.stopHost()
         server?.stop()
         server = null
         scope.cancel()

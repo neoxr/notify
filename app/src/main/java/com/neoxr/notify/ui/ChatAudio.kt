@@ -26,7 +26,6 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
 @Composable internal fun ChatAudio(name:String,bytes:String,file:File?,loading:Boolean,
     open:()->Unit,error:()->Unit,save:@Composable ()->Unit){
     val t=LocalStrings.current
-    var expanded by remember {mutableStateOf(false)}
     var player by remember {mutableStateOf<MediaPlayer?>(null)}
     var playing by remember {mutableStateOf(false)}
     var resumed by remember {mutableStateOf(false)}
@@ -61,7 +60,7 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
         player?.seekTo(position)
     }
     @Composable
-    fun Controls(large:Boolean){
+    fun Controls(){
         val ink=LocalContentColor.current
         Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -76,8 +75,8 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
                     if(playing)t.tr("Pause","Jeda") else t.tr("Play","Putar"),tint=ink)
             }
             Column(Modifier.weight(1f)){
-                if(!large)Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
-                Canvas(Modifier.fillMaxWidth().height(if(large)86.dp else 36.dp)
+                Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                Canvas(Modifier.fillMaxWidth().height(36.dp)
                     .pointerInput(duration){detectTapGestures {seek(it.x/size.width)}}
                     .pointerInput(duration){detectHorizontalDragGestures {change,_->change.consume();seek(change.position.x/size.width)}}){
                     val fraction=position.toFloat()/duration.coerceAtLeast(1)
@@ -92,25 +91,13 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
                 }
                 Text(if(duration>0)audioTime(position)+" / "+audioTime(duration) else "0:00",style=MaterialTheme.typography.labelSmall)
             }
-            if(!large)save()
+            save()
         }
     }
     Column {
-        Controls(false)
+        Controls()
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
             Text(bytes,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall)
-            IconButton({expanded=true},Modifier.size(36.dp)){
-                Icon(painterResource(R.drawable.chat_expand),t.tr("Expand","Perbesar"),Modifier.size(18.dp))
-            }
-        }
-    }
-    if(expanded)androidx.compose.ui.window.Dialog(onDismissRequest={expanded=false}){
-        Surface(shape=MaterialTheme.shapes.extraLarge){
-            Column(Modifier.fillMaxWidth().padding(16.dp)){
-                Text(name,style=MaterialTheme.typography.titleMedium,maxLines=3,overflow=TextOverflow.Ellipsis)
-                Controls(true)
-                TextButton({expanded=false},Modifier.align(Alignment.End)){Text(t.tr("Done","Selesai"))}
-            }
         }
     }
 }

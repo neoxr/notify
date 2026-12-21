@@ -8,7 +8,7 @@ import com.neoxr.notify.data.SettingsRepository
 import com.neoxr.notify.ui.MainActivity
 import com.neoxr.notify.ui.stringsFor
 
-// Hosting already runs under WebhookService. Guests need a foreground connection only while joined.
+// Hosts and guests keep their room connection independently of the webhook listener.
 class ChatService:Service() {
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {

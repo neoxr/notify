@@ -100,6 +100,15 @@ internal fun resolveTheme(mode:String,systemDark:Boolean):ResolvedTheme {
     return ResolvedTheme(id,dark,id=="dark_blur" || id=="light_blur")
 }
 
+// Android 15 can keep the system button tint when only the app palette changes.
+// Keep both the inset and the requested button tint tied to the same OS palette.
+@Composable
+internal fun navigationSurface(background: Color): Color = when {
+    android.os.Build.VERSION.SDK_INT < 35 -> background
+    isSystemInDarkTheme() -> Color(0xFF141416)
+    else -> Color(0xFFF2F2F4)
+}
+
 @Composable
 internal fun SystemBarColors(background: Color) {
     val view = LocalView.current
@@ -108,17 +117,18 @@ internal fun SystemBarColors(background: Color) {
         (it as? android.content.ContextWrapper)?.baseContext
     }.filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return
     val light = background.luminance() > .5f
-    DisposableEffect(window, background) {
+    val navigation = navigationSurface(background)
+    DisposableEffect(window, background, navigation) {
         val decor=window.decorView
         fun applyAppearance() {
             // Also set the window color for three-button navigation on Android 15.
             // Gesture navigation can ignore this and draw over the solid inset instead.
             @Suppress("DEPRECATION")
-            window.navigationBarColor = background.toArgb()
+            window.navigationBarColor = navigation.toArgb()
             if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = true
             val bars = androidx.core.view.WindowCompat.getInsetsController(window, decor)
             bars.isAppearanceLightStatusBars = light
-            bars.isAppearanceLightNavigationBars = light
+            bars.isAppearanceLightNavigationBars = navigation.luminance() > .5f
         }
         val focusListener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {focused->
             if(focused)applyAppearance()

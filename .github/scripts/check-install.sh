@@ -212,12 +212,12 @@ screen menu "Appearance"
 tap menu "Appearance"
 screen font "System font" scroll
 # Record the actual OS navigation area in every theme, then restore System.
+adb shell getprop ro.build.version.sdk > preview/sdk.txt
 previous=font
 for mode in 'Dark Blur' 'Light Blur' Dark Light AMOLED System; do
   label="theme-${mode// /-}"
   tap "$previous" "$mode"
   screen "$label" "$mode"
-  adb shell dumpsys window windows | grep -E "appearance=|mAppearance=|appearanceLight" | head -8 || true
   if grep -Eq 'text="(Glass Blur|Chat wallpaper)"' "preview/$label.xml"; then exit 1; fi
   previous=$label
 done
@@ -414,6 +414,7 @@ if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 29 ]]; then
   adb shell cmd uimode night yes
   launch
   screen home-dark Stopped
+  java -Djava.awt.headless=true .github/scripts/CheckNavigation.java home-dark
 fi
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 33 ]]; then
   adb shell pm revoke "$package" android.permission.POST_NOTIFICATIONS

@@ -26,7 +26,7 @@ button:disabled{opacity:.45;cursor:default}
 button:active:enabled{transform:scale(.95)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--muted)}
 input,textarea{outline:0}
-input:not(#code):not([type=checkbox]):focus{background:color-mix(in srgb,var(--action) 11%,var(--bg))}
+input:not(#code):not(#name):not([type=checkbox]):focus{background:color-mix(in srgb,var(--action) 11%,var(--bg))}
 .pin{position:relative;display:flex;gap:7px;border-radius:12px}
 .pin span{flex:1;display:grid;place-items:center;background:var(--bg);border-radius:12px;height:54px;font-size:21px;font-weight:650}
 .pin input{position:absolute;inset:0;opacity:0;cursor:text}
@@ -39,6 +39,9 @@ header{padding:14px 20px;border-bottom:1px solid var(--line)}
 .soft:hover:enabled,.edit:hover:enabled{background:var(--hover)}
 #room{box-shadow:none}
 #room>*{padding-inline:18px}
+#log{background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.3px);background-size:24px 24px}
+@keyframes roomDots{to{background-position:0 24px}}
+@media(prefers-reduced-motion:no-preference){#log{animation:roomDots 12s linear infinite}body:has(.zoom[open]) #log{animation-play-state:paused}}
 #log{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none;padding-block:14px;scrollbar-width:thin}
 article{max-width:78%;width:fit-content;margin:6px 0 14px;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
 .mine{margin-left:auto}
@@ -143,7 +146,7 @@ article{touch-action:pan-y;transition:transform .12s}
 #toast,dialog[open],.sentMark{animation:appear .2s ease-out}
 .fresh{animation:arrive .22s cubic-bezier(.2,.7,.3,1)}
 @keyframes arrive{from{opacity:.35;translate:0 10px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
-#typing{height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#typing{height:36px;padding-block:4px 12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toast.out{opacity:0;transform:translateY(5px);transition:.22s ease}
 @keyframes appear{from{opacity:0;translate:0 9px}to{opacity:1;translate:0 0}}
 @media(prefers-reduced-motion:reduce){#toast,dialog[open],.fresh,.sentMark{animation:none}}
@@ -194,6 +197,7 @@ article{touch-action:pan-y;transition:transform .12s}
 .zoom button{margin:0}
 .zoom.photo[open]{display:grid;width:100vw;height:100dvh;max-width:none;max-height:none;grid-template-rows:44px minmax(0,1fr) 44px;padding:8px 12px;gap:6px;overflow:hidden;border-radius:0}
 .zoom.photo footer{grid-row:3}
+.swipeAlbum:not(.zoomed) :is(.imageView,.plyr__video-wrapper,video){touch-action:pan-y pinch-zoom}
 .zoom .imageView{grid-row:2;min-width:0;min-height:0;overflow:auto;display:flex}
 .zoom .imageView img{display:block;flex:none;margin:auto;max-width:none;max-height:none;object-fit:contain}
 .zoom footer{justify-content:flex-end;padding:0}
@@ -1118,11 +1122,42 @@ function previewGesture(element,open){
     down=null
   })
 }
-function previewDialog(el,cls){
+function albumGestures(dialog,el,row){
+  const album=el.closest('.album')
+  if(!album)return
+  let down=null,moving=false
+  async function move(step){
+    if(moving||dialog.zoomed||!dialog.open)return
+    const ids=album.dataset.ids.split(',')
+    const at=ids.indexOf(row.id)
+    if(at<0)return
+    const id=ids[at+step],next=find(id),item=nodes.get(id)?.querySelector('.attachment')
+    if(!next||!item||!album.contains(item))return
+    dialog.querySelector('video')?.pause()
+    moving=true
+    try{await openVisual(item,next,dialog)}finally{moving=false}
+  }
+  dialog.classList.add('swipeAlbum')
+  dialog.addEventListener('dragstart',e=>e.preventDefault())
+  dialog.addEventListener('pointerdown',e=>{
+    down=e.isPrimary&&e.button===0&&!dialog.zoomed&&!e.target.closest('button,footer,input,.plyr__controls')?e:null
+  })
+  dialog.addEventListener('pointercancel',()=>{down=null})
+  dialog.addEventListener('pointerup',e=>{
+    const start=down
+    down=null
+    if(!start||start.pointerId!==e.pointerId)return
+    const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY
+    if(Math.abs(dx)<48||Math.abs(dx)<1.6*Math.abs(dy))return
+    move(dx<0?1:-1)
+  })
+}
+function previewDialog(el,cls,row){
   // Keep modal layout and focus changes out of the album's grid.
   const log=$('log'),top=log.scrollTop
   log.scrollTo({top,behavior:'instant'})
   const dialog=add(document.body,'dialog','',cls)
+  albumGestures(dialog,el,row)
   el.preview=dialog
   dialog.addEventListener('close',()=>{
     el.preview=null
@@ -1130,20 +1165,21 @@ function previewDialog(el,cls){
   },{once:true})
   return dialog
 }
-async function openVisual(el,row){
-  if(el.loading||previewActive())return
+async function openVisual(el,row,previous=null){
+  if(el.loading||(!previous&&previewActive()))return
   el.loading=true
   const stage=el.querySelector('.stage')
   stage.classList.add('spin')
   try{
     const url=await fileURL(row,true)
-    if(!el.isConnected||document.querySelector('.zoom[open]')){URL.revokeObjectURL(url);return}
+    if(!el.isConnected||(previous?!previous.open:document.querySelector('.zoom[open]'))){URL.revokeObjectURL(url);return}
+    previous?.close()
     const video=row.type.startsWith('video/')
     const media=document.createElement(video?'video':'img')
     media.src=url
     media.alt=row.file
     if(!video){expandMedia(el,row,media);return}
-    const dialog=previewDialog(el,'zoom video')
+    const dialog=previewDialog(el,'zoom video',row)
     media.controls=true
     media.playsInline=true
     media.className='full'
@@ -1177,7 +1213,7 @@ async function openVisual(el,row){
 }
 function expandMedia(el,row,media){
   if(document.querySelector('.zoom[open]'))return
-  const dialog=previewDialog(el,'zoom photo')
+  const dialog=previewDialog(el,'zoom photo',row)
   const footer=add(dialog,'footer','')
   if(media.tagName==='IMG'){
     const view=add(dialog,'div','','imageView')
@@ -1202,6 +1238,8 @@ function expandMedia(el,row,media){
     dialog.addEventListener('close',()=>resize.disconnect(),{once:true})
     for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
       scale=Math.min(4,Math.max(1,scale+step))
+      dialog.zoomed=scale>1
+      dialog.classList.toggle('zoomed',dialog.zoomed)
       fit()
     })
   }

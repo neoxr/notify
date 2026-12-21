@@ -2,6 +2,9 @@ package com.neoxr.notify.ui
 
 import android.content.Context
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.neoxr.notify.data.SettingsRepository
@@ -18,6 +21,7 @@ import androidx.compose.ui.res.painterResource
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -108,6 +112,8 @@ internal fun LanChat() {
     val t=LocalStrings.current
     val c=LocalContext.current.applicationContext
     val client by LanSession.client.collectAsStateWithLifecycle()
+    // An active invite can outlive the tab. Only creating a room or tapping Invite opens it.
+    val inviteDialog=remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var status by remember {mutableStateOf("")}
     var busy by remember {mutableStateOf(false)}
@@ -204,6 +210,7 @@ internal fun LanChat() {
                     PortField(custom,true,taken){custom=it;status=""}
                     Button({val raw=custom;run {
                         LanSession.host(c,ip,name.trim(),requireNotNull(chosen))
+                        inviteDialog.value=true
                         prefs.edit().putString("port",raw).apply()
                     }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && ip.isNotEmpty() && name.isNotBlank()){
                         Text(t.tr("Start room","Mulai ruang"))
@@ -226,7 +233,7 @@ internal fun LanChat() {
                 }
             }
         } else key(active) {
-            ChatRoom(active,busy,::run)
+            ChatRoom(active,busy,inviteDialog,::run)
         }
     }
 }
@@ -248,7 +255,7 @@ internal fun chatAlbums(rows:List<JSONObject>):List<List<JSONObject>> {
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Unit)->Unit) {
+private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext
     val t=LocalStrings.current
     val host=client.id=="host"
@@ -258,7 +265,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     val groups=remember(messages){chatAlbums(messages)}
     val connected=state.connected
     val people=state.people
-    var show by remember {mutableStateOf(host && invite.isNotEmpty())}
+    var show by inviteDialog
     LaunchedEffect(invite){if(invite.isEmpty()) show=false}
     val scope=rememberCoroutineScope()
     var lastTyped by remember {mutableLongStateOf(0L)}
@@ -312,11 +319,25 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
         albumPlaying=show
         if(show)scope.launch {list.stopScroll()}
     }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
-        allow=true
-        upload=uris
+    var offerFiles by remember {mutableStateOf(false)}
+    val documents=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
+        if(uris.isNotEmpty()){
+            if(upload.isEmpty())allow=true
+            upload=(upload+uris).distinct()
+        }
     }
-    if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()}){caption,info->
+    fun chooseFiles(){
+        offerFiles=false
+        documents.launch(arrayOf("*/*"))
+    }
+    val gallery=rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()){uris->
+        offerFiles=uris.isEmpty()
+        if(uris.isNotEmpty()){
+            allow=true
+            upload=uris
+        }
+    }
+    if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()},::chooseFiles){caption,info->
         val album=java.util.UUID.randomUUID().toString()
         val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index])}
         val save=allow
@@ -445,7 +466,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             if(host) LanSession.stopHost() else {LanSession.drop(client);runCatching {client.leave()}}
         }},enabled=!busy){Text(t.tr("Confirm","Konfirmasi"))}},
         dismissButton={TextButton({end=false}){Text(t.cancelColor)}})
-    if(host && show) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
+    if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             EndpointRow(client.origin)
@@ -459,17 +480,20 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {id:String->selected=id} }
     val replyTo=remember { {id:String->quote=id} }
-    val timeline=Modifier.weight(1f).fillMaxWidth()
-    if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
-        Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-    } else LazyColumn(timeline,contentPadding=PaddingValues(vertical=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
-        items(groups,key={it.first().getString("id")}) {group->
-            val row=group.first()
-            val mine=row.optString("sender")==client.id
-            val sender=state.members.find {it.optString("id")==row.optString("sender")}
-            val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
-            val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
-            MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo)
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
+        RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
+        val timeline=Modifier.fillMaxSize()
+        if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
+            Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        } else LazyColumn(timeline,contentPadding=PaddingValues(vertical=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
+            items(groups,key={it.first().getString("id")}) {group->
+                val row=group.first()
+                val mine=row.optString("sender")==client.id
+                val sender=state.members.find {it.optString("id")==row.optString("sender")}
+                val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
+                val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
+                MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo)
+            }
         }
     }
     Box(Modifier.fillMaxWidth().height(20.dp),contentAlignment=Alignment.CenterStart){
@@ -509,16 +533,31 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,execute:(()->Uni
             }
         }
     }
+    if(offerFiles && writable && editing.isEmpty())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        OutlinedButton(::chooseFiles,enabled=!busy){
+            Glyph(R.drawable.line_download_folder,18)
+            Spacer(Modifier.width(8.dp))
+            Text(t.tr("Choose files","Pilih file"))
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton({offerFiles=false}){
+            Icon(painterResource(R.drawable.chat_cancel),t.cancelColor,Modifier.size(18.dp))
+        }
+    }
     var focused by remember {mutableStateOf(false)}
     val fill by androidx.compose.animation.animateColorAsState(
         if(focused)androidx.compose.ui.graphics.lerp(colors.surface,colors.onSurface,.055f) else colors.surface,
         animationSpec=androidx.compose.animation.core.tween(200),label="composer")
     Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        IconButton({picker.launch(arrayOf("*/*"))},enabled=writable && !busy && editing.isEmpty()){
-            Icon(painterResource(R.drawable.chat_clip),t.tr("Attach file","Lampirkan file"),Modifier.size(22.dp))
+        IconButton({
+            offerFiles=false
+            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },enabled=writable && !busy && editing.isEmpty()){
+            Icon(painterResource(R.drawable.chat_clip),t.tr("Choose from gallery","Pilih dari galeri"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
+            offerFiles=false
             text=it.take(4000)
             val now=android.os.SystemClock.elapsedRealtime()
             val active=text.isNotBlank()
@@ -604,6 +643,10 @@ private fun LazyItemScope.MessageBubble(
         return
     }
     val mid=row.getString("id")
+    var viewing by remember {mutableStateOf<String?>(null)}
+    viewing?.let {id->
+        MediaViewer(group,id,client,albumPlayer){viewing=null}
+    }
     val stamp=remember(row.optLong("at")){
         java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.optLong("at")))
     }
@@ -647,7 +690,7 @@ private fun LazyItemScope.MessageBubble(
                                     Box(Modifier.weight(1f).combinedClickable(
                                         interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                                         indication=null,onClick={},onLongClick={select(keyId)})){
-                                        ChatMedia(part,client,"",tile=true,wide=pair.size==1,albumPlayer=albumPlayer){select(keyId)}
+                                        ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){select(keyId)}
                                     }
                                 }
                             }
@@ -660,8 +703,32 @@ private fun LazyItemScope.MessageBubble(
                     val read=bubble.seen
                     Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(tail.optLong("at")))+
                         (if(!mine)"" else if(read)"  ●" else "  ○"),Modifier.align(Alignment.End).padding(end=8.dp,bottom=4.dp),style=MaterialTheme.typography.labelSmall)
-                }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),albumPlayer=albumPlayer){select(mid)} else ChatText(row.getString("text"))
+                }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),openVisual={viewing=mid}){select(mid)} else ChatText(row.getString("text"))
             }
         }
     }
+}
+
+@Composable private fun RoomDots(modifier:Modifier,active:Boolean){
+    val ink=MaterialTheme.colorScheme.onSurface.copy(alpha=.095f)
+    val pitch=24.dp
+    val phase=if(active && android.animation.ValueAnimator.areAnimatorsEnabled()){
+        rememberInfiniteTransition(label="Room dots").animateFloat(
+            initialValue=0f,targetValue=1f,
+            animationSpec=infiniteRepeatable(tween(12000,easing=LinearEasing)),label="Drift")
+    }else null
+    // Move only the background layer. The message list never reads animation state.
+    Spacer(modifier.graphicsLayer {translationY=(phase?.value ?: 0f)*pitch.toPx()}
+        .drawWithCache {
+            val step=pitch.toPx()
+            val bounds=size
+            val dots=buildList {
+                for(y in -1..(bounds.height/step).toInt())for(x in 0..(bounds.width/step).toInt())
+                    add(androidx.compose.ui.geometry.Offset((x+.5f)*step,(y+.5f)*step))
+            }
+            val diameter=2.dp.toPx()
+            onDrawBehind {
+                drawPoints(dots,androidx.compose.ui.graphics.PointMode.Points,ink,diameter,androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        })
 }

@@ -171,8 +171,8 @@ import org.json.JSONObject
 }
 
 @Composable internal fun SendFiles(uris:List<android.net.Uri>,limit:Int,allow:Boolean,
-    update:(Boolean)->Unit,close:()->Unit,send:(String,List<AttachmentInfo>)->Unit){
-    var caption by remember(uris){mutableStateOf("")}
+    update:(Boolean)->Unit,close:()->Unit,addFiles:()->Unit,send:(String,List<AttachmentInfo>)->Unit){
+    var caption by remember{mutableStateOf("")}
     val c=LocalContext.current
     val t=LocalStrings.current
     val colors=MaterialTheme.colorScheme
@@ -208,7 +208,10 @@ import org.json.JSONObject
             }
             if(!allow)Text(t.tr("Preview only. Recipients may still capture media.","Hanya pratinjau. Penerima masih bisa merekam media."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({send(caption.trim(),files)},enabled=!tooBig && files.size==uris.size){Text(t.tr("Send","Kirim"))}},
-        dismissButton={TextButton(close){Text(t.cancelColor)}})
+        dismissButton={Row(verticalAlignment=Alignment.CenterVertically){
+            TextButton(addFiles){Text(t.tr("Add files","Tambah file"))}
+            TextButton(close){Text(t.cancelColor)}
+        }})
 }
 
 @Composable internal fun RoomOptions(open:Boolean,dismiss:()->Unit,items:@Composable ColumnScope.()->Unit){

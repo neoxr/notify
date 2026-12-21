@@ -1,6 +1,12 @@
 package com.neoxr.notify.ui
 
 import android.media.MediaPlayer
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,7 +27,12 @@ import com.neoxr.notify.R
 import kotlinx.coroutines.delay
 import java.io.File
 
-private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().padStart(2,'0')
+internal fun audioTime(ms:Int):String {
+    val seconds=ms.coerceAtLeast(0)/1000
+    val minutes=seconds/60
+    val prefix=if(minutes<60)minutes.toString() else "${minutes/60}:"+(minutes%60).toString().padStart(2,'0')
+    return prefix+":"+(seconds%60).toString().padStart(2,'0')
+}
 
 @Composable internal fun ChatAudio(name:String,bytes:String,file:File?,loading:Boolean,
     open:()->Unit,error:()->Unit,save:@Composable ()->Unit){
@@ -36,6 +47,8 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
         onPauseOrDispose {resumed=false;player?.pause();playing=false}
     }
     DisposableEffect(file){
+        duration=0
+        position=0
         val audio=file?.let {MediaPlayer()}
         if(audio!=null){
             audio.setOnPreparedListener {
@@ -55,49 +68,69 @@ private fun audioTime(ms:Int)=(ms/60000).toString()+":"+(ms/1000%60).toString().
             delay(200)
         }
     }
+    val ink=LocalContentColor.current
+    val pending=loading || file!=null && player==null
+    var scrub by remember(file){mutableStateOf<Float?>(null)}
     fun seek(ratio:Float){
+        val audio=player ?: return
         position=(ratio.coerceIn(0f,1f)*duration).toInt()
-        player?.seekTo(position)
+        audio.seekTo(position)
     }
-    @Composable
-    fun Controls(){
-        val ink=LocalContentColor.current
-        Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            val pending=loading || file!=null && player==null
+    val progress=position.toFloat()/duration.coerceAtLeast(1)
+    val animated by animateFloatAsState(progress,tween(if(playing)190 else 0,easing=LinearEasing),label="Audio progress")
+    val ext=name.substringAfterLast('.',"").uppercase().takeIf {it.length in 1..6}
+    Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),RoundedCornerShape(17.dp))
+        .padding(start=12.dp,end=8.dp,top=6.dp,bottom=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                Text(listOfNotNull(ext,bytes).joinToString("  ·  "),color=ink.copy(alpha=.78f),
+                    style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            save()
+        }
+        Row(Modifier.fillMaxWidth().padding(end=5.dp),verticalAlignment=Alignment.Top,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)){
             IconButton({
                 val audio=player
                 if(audio==null)open()
                 else {if(playing)audio.pause() else audio.start();playing=!playing}
-            },Modifier.size(42.dp).background(ink.copy(alpha=.13f),CircleShape),enabled=!pending){
-                if(pending)CircularProgressIndicator(Modifier.size(20.dp),color=ink,strokeWidth=2.dp)
+            },Modifier.size(48.dp).background(ink,CircleShape),enabled=!pending){
+                val contrast=ink.foreground()
+                if(pending)CircularProgressIndicator(Modifier.size(21.dp),color=contrast,strokeWidth=2.dp)
                 else Icon(painterResource(if(playing)R.drawable.chat_pause else R.drawable.chat_play),
-                    if(playing)t.tr("Pause","Jeda") else t.tr("Play","Putar"),tint=ink)
+                    if(playing)t.tr("Pause","Jeda") else t.tr("Play","Putar"),Modifier.size(26.dp),tint=contrast)
             }
             Column(Modifier.weight(1f)){
-                Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
-                Canvas(Modifier.fillMaxWidth().height(36.dp)
+                val seekable=if(duration>0)Modifier
+                    .progressSemantics(scrub ?: progress)
+                    .semantics {setProgress {seek(it);true}}
                     .pointerInput(duration){detectTapGestures {seek(it.x/size.width)}}
-                    .pointerInput(duration){detectHorizontalDragGestures {change,_->change.consume();seek(change.position.x/size.width)}}){
-                    val fraction=position.toFloat()/duration.coerceAtLeast(1)
-                    val bars=(size.width/4.dp.toPx()).toInt().coerceAtLeast(1)
+                    .pointerInput(duration){
+                        detectHorizontalDragGestures(
+                            onDragStart={scrub=(it.x/size.width).coerceIn(0f,1f)},
+                            onDragCancel={scrub=null},
+                            onDragEnd={scrub?.let(::seek);scrub=null}
+                        ){change,_->change.consume();scrub=(change.position.x/size.width).coerceIn(0f,1f)}
+                    } else Modifier
+                Canvas(Modifier.fillMaxWidth().height(44.dp).then(seekable)){
+                    val inset=4.dp.toPx()
+                    val span=(size.width-2*inset).coerceAtLeast(1f)
+                    val head=inset+span*(scrub ?: animated).coerceIn(0f,1f)
+                    val bars=(span/4.5.dp.toPx()).toInt().coerceAtLeast(2)
                     repeat(bars){i->
-                        val x=(i+.5f)*size.width/bars
-                        val h=size.height*(.08f+.29f*kotlin.math.abs(kotlin.math.sin(i*1.43f)*kotlin.math.cos(i*.32f)))
-                        drawLine(ink.copy(alpha=if(x<size.width*fraction)1f else .37f),
-                            Offset(x,center.y-h),Offset(x,center.y+h),2.4.dp.toPx(),StrokeCap.Round)
+                        val x=inset+i*span/(bars-1)
+                        val h=size.height*(.06f+.30f*kotlin.math.abs(kotlin.math.sin(i*1.43f)*kotlin.math.cos(i*.32f)))
+                        drawLine(ink.copy(alpha=if(x<=head && duration>0)1f else .36f),
+                            Offset(x,center.y-h),Offset(x,center.y+h),2.6.dp.toPx(),StrokeCap.Round)
                     }
-                    drawCircle(ink,4.dp.toPx(),Offset(size.width*fraction,center.y))
+                    if(duration>0)drawCircle(ink,inset,Offset(head,center.y))
                 }
-                Text(if(duration>0)audioTime(position)+" / "+audioTime(duration) else "0:00",style=MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    Text(audioTime(scrub?.let {(it*duration).toInt()} ?: position),style=MaterialTheme.typography.labelSmall)
+                    Text(if(duration>0)audioTime(duration) else "–:––",color=ink.copy(alpha=.78f),style=MaterialTheme.typography.labelSmall)
+                }
             }
-            save()
-        }
-    }
-    Column {
-        Controls()
-        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
-            Text(bytes,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall)
         }
     }
 }

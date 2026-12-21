@@ -20,7 +20,7 @@ import com.neoxr.notify.R
 import kotlinx.coroutines.delay
 import java.io.File
 
-/** Keep the decoder when switching between the inline and dialog surfaces. */
+/** Release the decoder when the fullscreen viewer closes. */
 @Composable internal fun rememberVideo(file:File?,failed:()->Unit):VideoPlayback? {
     val playback=remember(file){file?.let {VideoPlayback()}}
     if(playback!=null && file!=null){
@@ -100,20 +100,14 @@ internal class VideoPlayback {
     fun release(){released=true;ready=false;playing=false;player.release()}
 }
 
-@Composable internal fun ChatVideo(playback:VideoPlayback,inline:Boolean=false){
+@Composable internal fun ChatVideo(playback:VideoPlayback){
     val t=LocalStrings.current
     var output by remember {mutableStateOf<Surface?>(null)}
     DisposableEffect(playback){
         onDispose {output?.let(playback::detach);output=null}
     }
     Box(Modifier.fillMaxSize().clipToBounds().background(Color.Black)){
-        BoxWithConstraints(Modifier.fillMaxSize().padding(bottom=if(inline)0.dp else 48.dp),contentAlignment=Alignment.Center){
-            val ratio=playback.ratio
-            val frame=when {
-                !inline -> Modifier.aspectRatio(ratio)
-                ratio>maxWidth/maxHeight -> Modifier.requiredSize(maxHeight*ratio,maxHeight)
-                else -> Modifier.requiredSize(maxWidth,maxWidth/ratio)
-            }
+        Box(Modifier.fillMaxSize().padding(bottom=48.dp),contentAlignment=Alignment.Center){
             AndroidView(factory={context->TextureView(context).apply {
                 surfaceTextureListener=object:TextureView.SurfaceTextureListener{
                     override fun onSurfaceTextureAvailable(texture:SurfaceTexture,w:Int,h:Int){
@@ -126,7 +120,7 @@ internal class VideoPlayback {
                         return true
                     }
                 }
-            }},modifier=frame)
+            }},modifier=Modifier.aspectRatio(playback.ratio))
             if(!playback.ready)CircularProgressIndicator(Modifier.size(26.dp),color=Color.White)
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha=.44f)).padding(end=12.dp),verticalAlignment=Alignment.CenterVertically){

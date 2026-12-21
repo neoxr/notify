@@ -6,10 +6,10 @@ permissions:
   contents: read
 env:
   APK: Notify-v1.7.1.apk
-  SHA256: b9656e89fbca24a22b6562304cc42690847568e37e94a76c2e0e81490d17fef3
+  SHA256: ade58dcefd52eba7831566b7d467ee77bf76b1e0360a8a16c57b49d2fd1991bb
   PREVIOUS: 338b509741170e38a71ad8ccca6e4769706233f2b39d6e8f91c6c8ea70cdeb60
   SIGNING_CERT_SHA256: 49645934d8835ac46d1dba8e22e7fc62c14f2cd4d93e85e2cbb93ce576aaef84
-  TARGET: 007e11818363c9694b543ccef4fa80cfea48d028
+  TARGET: 1a0d26653b118e71472fc0c9d65fae9a249ecae2
 jobs:
   device:
     runs-on: ubuntu-latest
@@ -61,8 +61,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           echo "$SHA256  $APK" | sha256sum -c -
-          gh run watch 50782837077 --exit-status --interval 15 >/dev/null
-          test "$(gh run view 50782837077 --json headSha --jq .headSha)" = "$TARGET"
+          gh run watch 50786579423 --exit-status --interval 15 >/dev/null
+          test "$(gh run view 50786579423 --json headSha --jq .headSha)" = "$TARGET"
           if gh release view v1.7.1 >/dev/null 2>&1; then exit 0; fi
           printf '\nAPK SHA-256 `%s`\n' "$SHA256" >> release-notes.md
           printf '\nSigning certificate: %s.\n' "$SIGNING_CERT_SHA256" >> release-notes.md

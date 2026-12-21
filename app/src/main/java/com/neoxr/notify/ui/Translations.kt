@@ -1,6 +1,11 @@
 package com.neoxr.notify.ui
 
 internal val translations by lazy { mapOf(
+    "Message deleted" to ("メッセージは削除されました" to "삭제된 메시지입니다"),
+    "Latest messages" to ("最新のメッセージ" to "최신 메시지"),
+    "Select all" to ("すべて選択" to "모두 선택"),
+    "Delete selected messages?" to ("選択したメッセージを削除しますか？" to "선택한 메시지를 삭제할까요?"),
+    "Preparing…" to ("準備中…" to "준비 중…"),
     "Caption (optional)" to ("キャプション（任意）" to "설명 (선택)"),
     "File types" to ("ファイル形式" to "파일 형식"),
     "Expand" to ("拡大" to "확대"),

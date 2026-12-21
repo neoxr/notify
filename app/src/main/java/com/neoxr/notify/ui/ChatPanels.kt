@@ -139,19 +139,21 @@ import org.json.JSONObject
                     }
                     if(files.isNotEmpty())Text(t.tr("File types","Jenis file"),Modifier.padding(top=12.dp,bottom=4.dp),style=MaterialTheme.typography.titleMedium)
                     val bytes=totalBytes.coerceAtLeast(1L)
-                    files.groupBy {it.getString("file").substringAfterLast('.',"—").uppercase().take(10)}
-                        .entries.sortedByDescending {e->e.value.sumOf {it.optLong("size")}}.forEach {(ext,items)->
-                        val total=items.sumOf {it.optLong("size")}
-                        Row(Modifier.fillMaxWidth().background(card,MaterialTheme.shapes.medium).padding(12.dp),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            Text(ext,Modifier.widthIn(max=74.dp).background(colors.tertiary.copy(alpha=.2f),MaterialTheme.shapes.small)
-                                .padding(8.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                                Row{
-                                    Text("× ${items.size}",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-                                    Text(android.text.format.Formatter.formatShortFileSize(c,total),style=MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        files.groupBy {com.neoxr.notify.server.fileExtension(it.getString("file"),it.optString("type")).ifBlank {"—"}.uppercase().take(10)}
+                            .entries.sortedByDescending {e->e.value.sumOf {it.optLong("size")}}.forEach {(ext,items)->
+                            val total=items.sumOf {it.optLong("size")}
+                            Row(Modifier.width(202.dp).background(card,MaterialTheme.shapes.medium).padding(12.dp),
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                Text(ext,Modifier.widthIn(max=74.dp).background(colors.tertiary.copy(alpha=.2f),MaterialTheme.shapes.small)
+                                    .padding(8.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                    Row{
+                                        Text("× ${items.size}",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
+                                        Text(android.text.format.Formatter.formatShortFileSize(c,total),style=MaterialTheme.typography.labelMedium)
+                                    }
+                                    Text("${total*100/bytes}%",color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                                 }
-                                Text("${total*100/bytes}%",color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                             }
                         }
                     }

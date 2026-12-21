@@ -202,6 +202,48 @@ article{touch-action:pan-y;transition:transform .12s}
 .zoom .imageView img{display:block;flex:none;margin:auto;max-width:none;max-height:none;object-fit:contain}
 .zoom footer{justify-content:flex-end;padding:0}
 .zoom footer button{padding:10px 18px}
+#room{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto auto auto}
+#message{min-height:calc(1.5em + 18px);min-width:0}
+#readonly,#mini,#batch{display:flex;align-items:center;gap:10px}
+#readonly{justify-content:center;min-height:44px;color:var(--muted);width:100%}
+.composer:has(#readonly:not([hidden])) :is(#attach,#message,#send){display:none}
+#mini{padding-block:6px;background:var(--bg)}
+#mini div,#transfers .detail{flex:1;min-width:0}
+#mini span,#transfers span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+#mini progress,#transfers progress,.ext progress{display:block;width:100%;height:6px;margin-top:4px}
+#mini button{padding:9px 14px}
+#transfers>div{padding:9px 12px;background:var(--bg);margin-bottom:6px;border-radius:16px}
+#transfers output{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#transfers button.retry{width:auto;padding-inline:10px;font-size:13px}
+.types{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;max-width:100%;scrollbar-width:thin;cursor:grab;user-select:none;padding-bottom:8px}
+.types:active{cursor:grabbing}
+.types .ext{flex:0 0 min(224px,84%);min-width:0}
+.types .ext>div{min-width:0}
+.zoom .nav{position:absolute;z-index:8;top:calc(50% - 22px);height:44px;width:44px;border-radius:50%;background:#16171cc9;color:white;padding:0;display:grid;place-items:center}
+.nav.prev{left:12px}.nav.next{right:12px}
+.nav:disabled{opacity:.26}
+#batch{padding-block:10px;gap:4px;flex-wrap:wrap}
+#batch button{padding:9px}
+#batch b{margin-right:auto}
+#batchConfirm label{display:flex;gap:8px;align-items:center;margin:14px 0}
+#log.selecting article{position:relative;cursor:pointer;min-height:32px;min-width:40px}
+#log.selecting article>*:not(.pickMessage){pointer-events:none}
+#log .pickMessage{position:absolute;top:2px;left:2px;z-index:3;width:22px;height:22px;accent-color:var(--action);margin:0;cursor:pointer}
+#log.selecting article:not(.mine):not(.album article){padding-left:32px}
+#log.selecting article.mine:not(.album article){padding-right:32px}
+#log.selecting article.mine:not(.album article) .pickMessage{left:auto;right:2px}
+#log.selecting article:has(.pickMessage:checked){background:color-mix(in srgb,var(--action) 16%,transparent);border-radius:14px}
+#room{position:relative}
+#room #latest{position:absolute;right:18px;width:42px;height:42px;display:grid;place-items:center;z-index:4;border-radius:50%;padding:0;box-shadow:0 2px 10px #0002}
+#latest span{position:absolute;top:-7px;right:-5px;border-radius:18px;background:var(--ink);color:var(--paper);font-size:12px;min-width:21px;padding:2px 5px}
+blockquote{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;white-space:normal;text-align:left}
+blockquote>div{min-width:0}
+blockquote b{display:block;font-size:13px}
+blockquote span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+blockquote img{width:48px;height:48px;object-fit:cover;border-radius:8px;margin-left:auto}
+#editbar blockquote{flex:1;margin:0}
+#editbar blockquote span{white-space:normal}
+article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink));outline-offset:2px;border-radius:15px}
 </style>
 <body hidden>
 <main id="welcome">
@@ -218,11 +260,14 @@ article{touch-action:pan-y;transition:transform .12s}
 <header><div class="logo"></div><div><strong id="heading">LAN Chat</strong><div id="count">Menghubungkan…</div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
+<div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
+<button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 <div id="typing"></div>
+<div id="mini" hidden><button id="miniPlay"></button><div><span></span><progress max="1" value="0"></progress></div><button id="miniClose" class="soft">✕</button></div>
 <div id="transfers" hidden></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
-<footer><div class="composer"><input id="pick" type="file" multiple hidden>
+<footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
@@ -230,8 +275,9 @@ article{touch-action:pan-y;transition:transform .12s}
 <dialog id="settings">
 <div class="tabs"><button id="participants"></button><button id="stats"></button></div>
 <section id="people"></section>
-<button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
+<button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
 </dialog>
+<dialog id="batchConfirm"><strong></strong><label><input type="checkbox" id="allUsers"><span></span></label><button id="keep" class="soft"></button><button id="removePicked"></button></dialog>
 <dialog id="actions"></dialog>
 <dialog id="uploadPanel"><strong id="summary"></strong><div id="files"></div><textarea hidden id="caption" maxlength="512" rows="2"></textarea>
 <label><span id="allowLabel">Izinkan unduhan</span><input type="checkbox" id="allow" checked></label>
@@ -281,6 +327,7 @@ function button(el,label,handler){
 let stats=false,panelKey=''
 $('participants').onclick=()=>{stats=false;panel()}
 $('stats').onclick=()=>{stats=true;panel()}
+const audioExt={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/webm':'weba'}
 function panel(){
   const key=JSON.stringify([stats,locked,members.map(p=>[p.id,p.muted,p.admin]),rows.map(r=>r.id)])
   if(key===panelKey)return
@@ -290,6 +337,7 @@ function panel(){
   $('participants').classList.toggle('active',!stats)
   $('stats').classList.toggle('active',stats)
   const box=$('people')
+  const previous=box.querySelector('.types')?.scrollLeft||0
   box.replaceChildren()
   if(!stats){
     if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
@@ -322,7 +370,7 @@ function panel(){
   for(const m of msgs){
     people.set(m.name,(people.get(m.name)||0)+1)
     if(m.file){
-      const ext=m.file.includes('.')?m.file.split('.').pop().toLowerCase():'—'
+      const ext=m.ext||(m.file.includes('.')?m.file.split('.').pop().toLowerCase():audioExt[m.type])||'—'
       const info=extensions.get(ext)||{n:0,size:0}
       info.size+=m.size;info.n++;extensions.set(ext,info)
     }
@@ -330,8 +378,23 @@ function panel(){
   if(files.length){
     add(box,'h4',tr('Jenis file','File types'))
     const total=files.reduce((n,r)=>n+r.size,0)
+    const rail=add(box,'div','','types')
+    rail.tabIndex=0
+    rail.onwheel=e=>{
+      if(e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return
+      const x=rail.scrollLeft
+      rail.scrollLeft+=e.deltaY*(e.deltaMode===1?16:1)
+      if(x!==rail.scrollLeft)e.preventDefault()
+    }
+    let start
+    rail.onpointerdown=e=>{
+      if(e.pointerType!=='mouse'||e.button!==0)return
+      start=e.clientX+rail.scrollLeft
+      rail.setPointerCapture(e.pointerId)
+    }
+    rail.onpointermove=e=>{if(rail.hasPointerCapture(e.pointerId)&&e.pointerType==='mouse')rail.scrollLeft=start-e.clientX}
     for(const [key,data] of [...extensions].sort((a,b)=>b[1].size-a[1].size)){
-      const entry=add(box,'div','','ext')
+      const entry=add(rail,'div','','ext')
       add(entry,'b',key.toUpperCase().slice(0,7),'badge')
       const col=add(entry,'div','')
       const line=add(col,'div','','statline')
@@ -340,6 +403,7 @@ function panel(){
       const bar=add(col,'progress','')
       bar.max=total;bar.value=data.size
     }
+    rail.scrollLeft=previous
   }
   if(people.size){
     add(box,'h4',tr('Peserta','Participants'))
@@ -355,7 +419,7 @@ function panel(){
 }
 function acknowledge(){
   const id=rows.at(-1)?.id
-  if(!document.hidden&&user&&id&&id!==read){
+  if(!document.hidden&&user&&id&&id!==read&&atBottom()){
     read=id
     post('action',{op:'read',id}).catch(()=>{if(read===id)read=''})
   }
@@ -379,7 +443,8 @@ function beginReply(row){
   cancelEdit()
   quote=row.id
   $('editbar').hidden=false
-  $('editbar').querySelector('span').textContent='↪ '+row.name+' · '+(row.text||row.file).slice(0,60)
+  $('editbar').querySelector('span').hidden=true
+  $('editbar').prepend(quoteCard(row.id,true))
   field.focus()
 }
 $('actions').onclose=()=>{if(!$('actions').open)$('actions').replaceChildren()}
@@ -441,14 +506,96 @@ function menu(row){
   option('',tr('Batal','Cancel'),()=>{})
   dialog.showModal()
 }
+const pickedIds=new Set()
+let selecting=false
+function selectionCount(){
+  $('picked').textContent=String(pickedIds.size)
+  $('batchDelete').disabled=!pickedIds.size
+}
+function syncSelection(){
+  for(const id of pickedIds)if(!nodes.has(id))pickedIds.delete(id)
+  for(const [id,node] of nodes){
+    if(node.tagName!=='ARTICLE')continue
+    const box=node.querySelector('.pickMessage')||add(node,'input','','pickMessage')
+    box.type='checkbox'
+    box.ariaLabel=tr('Pilih','Select')+' '+(find(id)?.text||find(id)?.file||'')
+    box.checked=pickedIds.has(id)
+    box.onchange=()=>{
+      if(box.checked)pickedIds.add(id)
+      else pickedIds.delete(id)
+      selectionCount()
+    }
+  }
+  selectionCount()
+}
+function endSelection(){
+  selecting=false
+  pickedIds.clear()
+  $('batch').hidden=true
+  $('room').querySelector('header').hidden=false
+  $('log').classList.remove('selecting')
+  $('log').querySelectorAll('.pickMessage').forEach(el=>el.remove())
+  refreshLatest()
+}
+$('selectMessages').onclick=()=>{
+  $('settings').close()
+  selecting=true
+  $('room').querySelector('header').hidden=true
+  $('batch').hidden=false
+  $('batchCancel').textContent=tr('Batal','Cancel')
+  $('pickAll').textContent=tr('Pilih semua','Select all')
+  $('batchDelete').textContent=tr('Hapus','Delete')
+  $('log').classList.add('selecting')
+  $('latest').hidden=true
+  syncSelection()
+}
+$('batchCancel').onclick=endSelection
+$('pickAll').onclick=()=>{
+  for(const row of rows)if(!row.kind)pickedIds.add(row.id)
+  syncSelection()
+}
+$('log').addEventListener('click',e=>{
+  if(!selecting||e.target.matches('.pickMessage'))return
+  e.preventDefault()
+  e.stopPropagation()
+  e.target.closest('article')?.querySelector('.pickMessage')?.click()
+},true)
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&selecting&&!document.querySelector('dialog[open]'))endSelection()
+})
+$('batchDelete').onclick=()=>{
+  const ids=[...pickedIds]
+  if(!ids.length)return
+  const dialog=$('batchConfirm'),all=$('allUsers')
+  const allowed=me()?.admin||ids.every(id=>find(id)?.sender===user.id)
+  dialog.querySelector('strong').textContent=tr('Hapus pesan terpilih?','Delete selected messages?')+' · '+ids.length
+  all.checked=false
+  all.parentElement.hidden=!allowed
+  all.nextElementSibling.textContent=tr('Hapus untuk semua','Delete for everyone')
+  $('keep').textContent=tr('Batal','Cancel')
+  $('keep').onclick=()=>dialog.close()
+  const remove=$('removePicked')
+  remove.textContent=tr('Hapus','Delete')
+  remove.disabled=false
+  remove.onclick=async()=>{
+    remove.disabled=true
+    try{
+      await post('action',{op:allowed&&all.checked?'deleteMany':'hideMany',ids})
+      endSelection()
+    }catch(err){toast(failure(err))}
+    finally{dialog.close()}
+  }
+  dialog.showModal()
+}
 function gestures(el,id){
-  const show=()=>{const row=find(id);if(row)menu(row)}
+  const show=()=>{if(selecting)return;const row=find(id);if(row)menu(row)}
   el.tabIndex=0
   el.oncontextmenu=e=>{if(e.target.closest('dialog'))return;e.preventDefault();show()}
-  el.onkeydown=e=>{if(e.target===el&&e.key==='Enter')show()}
+  el.onkeydown=e=>{if(e.target===el&&e.key==='Enter')selecting?el.querySelector('.pickMessage')?.click():show()}
   let timer,x,y
   el.onpointerdown=e=>{
-    if(e.target.closest('a,button,input,video,audio,dialog,.plyr'))return
+    if(selecting)return
+    if(e.target.closest('a,button,input,video,audio,dialog,.plyr,blockquote'))return
     x=e.clientX;y=e.clientY
     const target=e.target.closest('.stage,.voice')||el
     target.setPointerCapture(e.pointerId)
@@ -465,6 +612,66 @@ function gestures(el,id){
   }
   el.onpointercancel=()=>{clearTimeout(timer);x=null;el.style.transform=''}
 }
+const timeline=$('log'),unseen=new Set()
+const atBottom=()=>timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<5
+let following=false
+function refreshLatest(){
+  const btn=$('latest'),count=btn.querySelector('span')
+  if(atBottom()){unseen.clear();following=false;acknowledge()}
+  btn.hidden=atBottom()||selecting
+  btn.ariaLabel=tr('Pesan terbaru','Latest messages')
+  btn.style.top=timeline.offsetTop+timeline.clientHeight-58+'px'
+  count.hidden=!unseen.size
+  count.textContent=String(unseen.size)
+}
+function scrollLatest(){
+  following=true
+  timeline.scrollTo({top:timeline.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+  refreshLatest()
+}
+$('latest').onclick=scrollLatest
+timeline.addEventListener('scroll',refreshLatest,{passive:true})
+for(const e of ['wheel','touchstart','pointerdown','keydown'])timeline.addEventListener(e,()=>{following=false},{passive:true})
+new ResizeObserver(refreshLatest).observe(timeline)
+function jumpTo(id){
+  const node=nodes.get(id)
+  if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'));return}
+  following=false
+  const pos=node.getBoundingClientRect().top-timeline.getBoundingClientRect().top
+  timeline.scrollTo({top:timeline.scrollTop+pos-Math.max(0,(timeline.clientHeight-node.offsetHeight)/2),behavior:'smooth'})
+  node.classList.add('marked')
+  clearTimeout(node.markTimer)
+  node.markTimer=setTimeout(()=>node.classList.remove('marked'),1700)
+}
+function quoteCard(id,composer=false){
+  const ref=document.createElement('blockquote'),source=find(id)
+  ref.tabIndex=0
+  ref.setAttribute('role','button')
+  ref.onclick=e=>{e.stopPropagation();jumpTo(id)}
+  ref.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();ref.click()}}
+  ref.version=source?JSON.stringify([id,source.text]):'deleted'
+  const col=add(ref,'div','')
+  if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'));return ref}
+  add(col,'b',source.sender===user.id?tr('Kamu','You'):source.name)
+  const visual=/^(image|video)\//.test(source.type)
+  const icon=source.type?.startsWith('audio/')?'♫ ':source.type?.startsWith('video/')?'▶ ':source.file&&!visual?'📄 ':''
+  add(col,'span',icon+(source.text||source.caption||source.file).slice(0,140))
+  if(visual){
+    const image=add(ref,'img','')
+    image.alt=source.file
+    ref.loadThumb=async()=>{
+      if(!ref.isConnected)return
+      const blob=await fetchAttachment('/thumb/'+id,stream.signal)
+      if(!ref.isConnected)return
+      const url=URL.createObjectURL(blob)
+      image.onload=image.onerror=()=>URL.revokeObjectURL(url)
+      image.src=url
+    }
+    if(composer)queueMicrotask(()=>ref.loadThumb().catch(()=>{}))
+    else visible.observe(ref)
+  }
+  return ref
+}
 function decorate(el,row){
   let name=el.querySelector('small')
   const person=members.find(p=>p.id===row.sender)
@@ -476,12 +683,14 @@ function decorate(el,row){
     if(name.textContent!==label)name.textContent=label
     name.style.color=mine?'inherit':nameColor(row)
   }else name?.remove()
-  let ref=el.querySelector('blockquote')
-  const source=find(row.quote)
-  if(source){
-    if(!ref){ref=document.createElement('blockquote');el.querySelector('.bubble,.attachment').prepend(ref)}
-    ref.textContent=source.name+' · '+(source.text||source.file).slice(0,110)
-  }else ref?.remove()
+  if(row.quote){
+    const ref=el.querySelector('blockquote'),source=find(row.quote)
+    const version=source?JSON.stringify([row.quote,source.text]):'deleted'
+    if(ref?.version!==version){
+      if(ref){visible.unobserve(ref);ref.remove()}
+      el.querySelector('.bubble,.attachment').prepend(quoteCard(row.quote))
+    }
+  }
   const meta=el.querySelector('.meta')
   if(mine){
     const seen=members.some(p=>p.id!==user.id&&p.read>=row.seq)
@@ -790,6 +999,12 @@ const languages={
   "수정"
  ]
 }
+Object.assign(languages,{
+  'Latest messages':['最新のメッセージ','최신 메시지'],'Message deleted':['メッセージは削除されました','삭제된 메시지입니다'],'You':['あなた','나'],
+  'Select':['選択','선택'],'Select all':['すべて選択','모두 선택'],'Delete':['削除','삭제'],
+  'Delete selected messages?':['選択したメッセージを削除しますか？','선택한 메시지를 삭제할까요?'],
+  'Next':['次へ','다음'],'Previous':['前へ','이전'],'Retry':['再試行','다시 시도'],'Failed':['失敗','실패'],'Close':['閉じる','닫기']
+})
 const local=text=>languages[text]?.[lang==='ja'?0:lang==='ko'?1:2]??text
 const tr=(id,english)=>en?local(english):id
 async function configure(){
@@ -811,7 +1026,7 @@ async function configure(){
       '[for=name]':'Display name','[for=code]':'Invitation code','#enter':'Join room',
       '#welcome p:last-child':'Use trusted Wi-Fi. Local HTTP is unencrypted. Everyone in the room can read its history and download files.',
       '#heading':'LAN Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
-      '#clear':'Clear chat','#done':'Done'}
+      '#selectMessages':'Select','#clear':'Clear chat','#done':'Done'}
     for(const [selector,label] of Object.entries(labels))document.querySelector(selector).textContent=local(label)
     $('name').placeholder=local('Your name')
     field.placeholder=local('Write a message…')
@@ -849,7 +1064,12 @@ function failure(err){
   return err.message
 }
 function cancelEdit(){
-  if(quote){quote='';$('editbar').hidden=true}
+  if(quote){
+    quote=''
+    $('editbar').hidden=true
+    $('editbar').querySelector('blockquote')?.remove()
+    $('editbar').querySelector('span').hidden=false
+  }
   if(!editing)return
   editing=''
   field.value=draft
@@ -997,7 +1217,7 @@ async function upload(file,task,allow,caption,album){
         finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
         if(res?.ok){
           staged=res.status===202
-          task.percent.textContent=Math.floor(100*(offset+body.byteLength)/file.size)+'%'
+          task.update(offset+body.byteLength)
           break
         }
         if(res?.status===415)throw Error(tr('Lihat saja memerlukan format media yang didukung','View only requires supported media'))
@@ -1127,7 +1347,7 @@ function albumGestures(dialog,el,row){
   if(!album)return
   let down=null,moving=false
   async function move(step){
-    if(moving||dialog.zoomed||!dialog.open)return
+    if(moving||!dialog.open)return
     const ids=album.dataset.ids.split(',')
     const at=ids.indexOf(row.id)
     if(at<0)return
@@ -1138,6 +1358,28 @@ function albumGestures(dialog,el,row){
     try{await openVisual(item,next,dialog)}finally{moving=false}
   }
   dialog.classList.add('swipeAlbum')
+  function arrow(step,label){
+    const btn=add(dialog,'button','','nav '+(step<0?'prev':'next'))
+    btn.ariaLabel=btn.title=label
+    btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="'+(step<0?'M15 5l-7 7 7 7':'M9 5l7 7-7 7')+'"/></svg>'
+    btn.onclick=()=>move(step)
+    return btn
+  }
+  const prev=arrow(-1,tr('Sebelumnya','Previous')),next=arrow(1,tr('Berikutnya','Next'))
+  function bounds(){
+    const ids=album.dataset.ids.split(','),at=ids.indexOf(row.id)
+    prev.disabled=at<=0
+    next.disabled=at<0||at>=ids.length-1
+  }
+  const observer=new MutationObserver(bounds)
+  observer.observe(album,{attributes:true,attributeFilter:['data-ids']})
+  dialog.addEventListener('close',()=>observer.disconnect(),{once:true})
+  bounds()
+  dialog.addEventListener('keydown',e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.altKey||e.metaKey||e.ctrlKey)return
+    e.preventDefault();e.stopPropagation()
+    if(!e.repeat)(e.key==='ArrowLeft'?prev:next).click()
+  },true)
   dialog.addEventListener('dragstart',e=>e.preventDefault())
   dialog.addEventListener('pointerdown',e=>{
     down=e.isPrimary&&e.button===0&&!dialog.zoomed&&!e.target.closest('button,footer,input,.plyr__controls')?e:null
@@ -1146,7 +1388,7 @@ function albumGestures(dialog,el,row){
   dialog.addEventListener('pointerup',e=>{
     const start=down
     down=null
-    if(!start||start.pointerId!==e.pointerId)return
+    if(dialog.zoomed||!start||start.pointerId!==e.pointerId)return
     const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY
     if(Math.abs(dx)<48||Math.abs(dx)<1.6*Math.abs(dy))return
     move(dx<0?1:-1)
@@ -1247,6 +1489,21 @@ function expandMedia(el,row,media){
   dialog.onclose=()=>dialog.remove()
   dialog.showModal()
 }
+let activeAudio=null,playRequest=0
+function closeMini(){
+  playRequest++
+  const audio=activeAudio
+  activeAudio=null
+  if(audio){audio.pause();audio.currentTime=0}
+  $('mini').hidden=true
+}
+$('miniClose').onclick=closeMini
+$('miniPlay').onclick=()=>{
+  if(!activeAudio)return
+  playRequest++
+  if(activeAudio.paused)activeAudio.play().catch(()=>toast(tr('Gagal membuka file','Cannot open file')))
+  else activeAudio.pause()
+}
 function voice(el,row,allowed){
   const box=add(el,'div','','voice')
   const play=iconButton(box,'file',tr('Putar','Play'),true)
@@ -1269,6 +1526,7 @@ function voice(el,row,allowed){
   const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
   const refresh=()=>{
     if(!Number.isFinite(audio.duration)||!audio.duration)return
+    if(activeAudio===audio)$('mini').querySelector('progress').value=audio.currentTime/audio.duration
     seek.disabled=false
     seek.value=1000*audio.currentTime/audio.duration
     timer.textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
@@ -1278,20 +1536,29 @@ function voice(el,row,allowed){
   audio.ontimeupdate=audio.onloadedmetadata=refresh
   audio.onplay=()=>{
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
+    activeAudio=audio
+    $('mini').hidden=false
+    $('mini').querySelector('span').textContent=row.file
+    $('mini').querySelector('progress').value=0
+    $('miniClose').ariaLabel=tr('Tutup','Close')
+    $('miniPlay').textContent=tr('Jeda','Pause')
+    refresh()
     play.ariaLabel=play.title=tr('Jeda','Pause')
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
-  audio.onpause=()=>{play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  audio.onended=()=>{if(activeAudio===audio)closeMini()}
+  audio.onpause=()=>{if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
   play.onclick=async()=>{
+    const request=++playRequest
     if(!audio.paused){audio.pause();return}
     play.disabled=true;play.classList.add('spin')
     try{
       if(!audio.src){
         const url=await fileURL(row,true)
-        if(!el.isConnected){URL.revokeObjectURL(url);return}
+        if(!el.isConnected||request!==playRequest){URL.revokeObjectURL(url);return}
         audio.src=el.blob=url
       }
-      await audio.play()
+      if(request===playRequest)await audio.play()
     }catch{toast(tr('Gagal membuka file','Cannot open file'))}
     finally{play.disabled=false;play.classList.remove('spin');play.classList.remove('file')}
   }
@@ -1347,9 +1614,12 @@ function attachment(el,row){
   }
 }
 function remove(el){
+  const ref=el.querySelector('blockquote')
+  if(ref)visible.unobserve(ref)
   const item=el.querySelector('.attachment')
   if(item){
     visible.unobserve(item)
+    if(activeAudio&&item.contains(activeAudio))closeMini()
     item.querySelector('audio')?.pause()
     const preview=item.preview
     if(preview)preview.close()
@@ -1401,6 +1671,8 @@ function display(data){
   locked=data.locked
   limit=data.limit
   writable=!!me()?.admin||(!locked&&!me()?.muted)
+  $('readonly').hidden=writable
+  $('readonly').querySelector('span').textContent=tr('Hanya baca','Read only')
   field.disabled=!writable
   field.placeholder=writable?tr('Tulis pesan…','Write a message…'):tr('Hanya baca','Read only')
   count()
@@ -1418,7 +1690,10 @@ function display(data){
   const log=$('log'), ids=new Set(data.messages.map(r=>r.id))
   const actions=$('actions')
   if(actions.open && !ids.has(actions.dataset.message))actions.close()
-  let bottom=log.scrollHeight-log.scrollTop-log.clientHeight<90,added=false
+  let bottom=atBottom()||following,added=false
+  const anchor=!bottom&&Array.from(log.children).find(el=>el.getBoundingClientRect().bottom>log.getBoundingClientRect().top&&el!==log.firstElementChild)
+  const before=anchor&&anchor.getBoundingClientRect().top
+  for(const id of unseen)if(!ids.has(id))unseen.delete(id)
   for(const [id,node] of nodes)if(!ids.has(id)){remove(node);nodes.delete(id)}
   if((quote&&!ids.has(quote))||(editing&&!ids.has(editing)))cancelEdit()
   for(const row of data.messages){
@@ -1445,15 +1720,16 @@ function display(data){
     if(!mine&&!initial){
       autoSave(row)
       if(document.hidden)document.title='('+(++unread)+') '+title
-      if(!row.kind){toast(event);ding()}
+      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event);ding()}
     }
     if(mine)bottom=true
   }
   groupMedia(log,data.messages)
+  if(selecting)syncSelection()
   if(initial)log.scrollTop=log.scrollHeight
-  else if(added&&bottom&&!previewActive()&&log.scrollHeight>log.clientHeight)log.scrollTo({
-    top:log.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'
-  })
+  else if(added&&bottom&&!previewActive()&&!selecting)scrollLatest()
+  else if(anchor?.isConnected)log.scrollTop+=anchor.getBoundingClientRect().top-before
+  refreshLatest()
   initial=false
   acknowledge()
 }
@@ -1464,6 +1740,8 @@ function enterSession(session){
   $('code').value=''
   $('welcome').hidden=true
   $('room').hidden=false
+  field.measured=null
+  controls()
   stream=new AbortController()
   listen(stream.signal)
   ping()
@@ -1509,6 +1787,12 @@ async function listen(signal){
 function leave(explicit=true){
   if(!user)return
   stream.abort()
+  closeMini()
+  unseen.clear()
+  following=false
+  endSelection()
+  $('transfers').replaceChildren()
+  $('transfers').hidden=true
   try{sessionStorage.removeItem('lanSession')}catch{}
   if(explicit)post('leave',{}).catch(()=>{})
   panelKey=''
@@ -1531,14 +1815,19 @@ $('leave').onclick=leave
 window.addEventListener('pagehide',()=>stream?.abort())
 window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
 function controls(){
+  for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
   $('send').disabled=!writable||busy||!field.value.trim()
   $('attach').disabled=!writable||busy||!!editing
   $('attach').ariaLabel=tr('Lampirkan file','Attach file')
-  if(field.measured===field.value)return
+  if(!field.clientWidth){field.measured=null;return}
+  if(field.measured===field.value&&field.widthSeen===field.clientWidth)return
+  field.widthSeen=field.clientWidth
   field.measured=field.value
   field.style.height='auto'
   field.style.height=field.scrollHeight+'px'
 }
+new ResizeObserver(controls).observe(field)
+document.fonts.ready.then(()=>{field.measured=null;controls()})
 field.oninput=()=>{
   controls()
   const active=!!field.value.trim()
@@ -1563,14 +1852,28 @@ $('send').onclick=()=>send()
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
-  const controller=new AbortController()
   const row=add($('transfers'),'div','')
-  add(row,'span',file.name)
-  const percent=add(row,'output','0%')
+  const detail=add(row,'div','','detail')
+  add(detail,'span',file.name)
+  const percent=add(detail,'output','')
+  const progress=add(detail,'progress','')
+  progress.max=file.size
+  const retry=add(row,'button',tr('Coba lagi','Retry'),'retry')
+  retry.hidden=true
   const cancel=add(row,'button','×','soft')
   cancel.setAttribute('aria-label',tr('Batal','Cancel')+' '+file.name)
-  cancel.onclick=()=>{controller.abort();row.remove()}
-  return {controller,row,percent,cancel,file}
+  const task={controller:new AbortController(),row,cancel,file,retry,percent,
+    update(sent){
+      progress.value=sent
+      percent.textContent=Math.floor(100*sent/file.size)+'% · '+sizeText(sent)+' / '+sizeText(file.size)
+    }}
+  task.update(0)
+  cancel.onclick=()=>{
+    task.controller.abort()
+    row.remove()
+    $('transfers').hidden=!$('transfers').childElementCount
+  }
+  return task
 }
 let selection=[]
 function selectFiles(list){
@@ -1591,36 +1894,50 @@ function selectFiles(list){
   $('uploadNow').textContent=tr('Kirim','Send')
   $('uploadPanel').showModal()
 }
-$('uploadNow').onclick=async()=>{
-  const active=user, allow=$('allow').checked
+$('uploadNow').onclick=()=>{
+  if(busy||!writable)return
+  const allow=$('allow').checked
   const album=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
-  let caption=$('caption').value.trim()
   const batch=selection.map(transferRow)
+  const first=batch.find(t=>/^(video|image)\//.test(t.file.type))
+  if(first)first.caption=$('caption').value.trim()
   $('uploadPanel').close()
+  runBatch(batch,allow,album)
+}
+async function runBatch(batch,allow,album){
+  const active=user,session=stream.signal
   busy=true
   controls()
   $('transfers').hidden=false
-  const session=stream.signal
   const abort=()=>batch.forEach(task=>task.controller.abort())
   session.addEventListener('abort',abort)
   try{
     for(const task of batch){
-      if(user!==active||session.aborted||!writable)break
+      if(user!==active||session.aborted)break
       if(task.controller.signal.aborted)continue
       try{
-        await upload(task.file,task,allow,caption,album)
-        if(/^(video|image)\//.test(task.file.type))caption=''
+        if(!writable)throw Error(tr('Hanya baca','Read only'))
+        await upload(task.file,task,allow,task.caption||'',album)
+        task.row.remove()
       }catch(err){
-        if(!task.controller.signal.aborted)toast(failure(err))
-      }finally{task.row.remove()}
+        if(task.controller.signal.aborted)continue
+        task.cancel.disabled=false
+        task.percent.textContent=tr('Gagal','Failed')+' · '+task.percent.textContent+' · '+failure(err)
+        task.retry.disabled=true
+        task.retry.hidden=false
+        task.retry.onclick=()=>{
+          if(busy||!writable||user!==active)return
+          task.controller=new AbortController()
+          task.update(0)
+          task.retry.hidden=true
+          runBatch([task],allow,album)
+        }
+      }
     }
   }finally{
     session.removeEventListener('abort',abort)
-    $('transfers').replaceChildren()
-    $('transfers').hidden=true
+    $('transfers').hidden=!$('transfers').childElementCount
     busy=false
-    selection=[]
-    $('pick').value=''
     controls()
   }
 }

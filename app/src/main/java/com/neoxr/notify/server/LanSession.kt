@@ -140,6 +140,7 @@ internal object LanSession {
         automatic.value=emptySet()
         events?.cancel()
         events=null
+        client.value?.let(RoomAudio::detach)
         client.value?.stopEvents()
         client.value=null
         state.value=RoomState()

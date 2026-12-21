@@ -1,6 +1,10 @@
 package com.neoxr.notify.ui
 
-import android.media.MediaPlayer
+import com.neoxr.notify.server.RoomAudio
+import com.neoxr.notify.server.RoomClient
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.*
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -22,10 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.neoxr.notify.R
-import kotlinx.coroutines.delay
-import java.io.File
 
 internal fun audioTime(ms:Int):String {
     val seconds=ms.coerceAtLeast(0)/1000
@@ -34,48 +35,39 @@ internal fun audioTime(ms:Int):String {
     return prefix+":"+(seconds%60).toString().padStart(2,'0')
 }
 
-@Composable internal fun ChatAudio(name:String,bytes:String,file:File?,loading:Boolean,
-    open:()->Unit,error:()->Unit,save:@Composable ()->Unit){
+@Composable internal fun AudioMiniPlayer(){
+    val track by RoomAudio.track.collectAsStateWithLifecycle()
+    val item=track ?: return
     val t=LocalStrings.current
-    var player by remember {mutableStateOf<MediaPlayer?>(null)}
-    var playing by remember {mutableStateOf(false)}
-    var resumed by remember {mutableStateOf(false)}
-    var position by remember {mutableIntStateOf(0)}
-    var duration by remember {mutableIntStateOf(0)}
-    LifecycleResumeEffect(Unit){
-        resumed=true
-        onPauseOrDispose {resumed=false;player?.pause();playing=false}
-    }
-    DisposableEffect(file){
-        duration=0
-        position=0
-        val audio=file?.let {MediaPlayer()}
-        if(audio!=null){
-            audio.setOnPreparedListener {
-                duration=it.duration.coerceAtLeast(0)
-                player=it
-                if(resumed){it.start();playing=true}
+    Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh){
+        Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(RoomAudio::toggle,enabled=!item.loading){
+                if(item.loading)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
+                else Icon(painterResource(if(item.playing)R.drawable.chat_pause else R.drawable.chat_play),
+                    if(item.playing)t.tr("Pause","Jeda") else t.tr("Play","Putar"))
             }
-            audio.setOnCompletionListener {playing=false;position=0;it.seekTo(0)}
-            audio.setOnErrorListener {_,_,_->player=null;playing=false;error();true}
-            runCatching {audio.setDataSource(file.path);audio.prepareAsync()}.onFailure {error()}
-        }
-        onDispose {player=null;playing=false;audio?.release()}
-    }
-    LaunchedEffect(playing){
-        while(playing){
-            position=player?.currentPosition ?: 0
-            delay(200)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge)
+                LinearProgressIndicator(progress={item.position.toFloat()/item.duration.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
+            }
+            Text(audioTime(item.position),Modifier.padding(start=8.dp),style=MaterialTheme.typography.labelSmall)
+            IconButton(RoomAudio::close){Icon(painterResource(R.drawable.chat_cancel),t.tr("Close","Tutup"))}
         }
     }
+}
+
+@Composable internal fun ChatAudio(name:String,bytes:String,id:String,client:RoomClient,save:@Composable ()->Unit){
+    val t=LocalStrings.current
+    val context=LocalContext.current
+    val track by remember(id){RoomAudio.track.map {it?.takeIf {audio->audio.id==id}}.distinctUntilChanged()}
+        .collectAsStateWithLifecycle(initialValue=null)
+    val playing=track?.playing==true
+    val position=track?.position ?: 0
+    val duration=track?.duration ?: 0
     val ink=LocalContentColor.current
-    val pending=loading || file!=null && player==null
-    var scrub by remember(file){mutableStateOf<Float?>(null)}
-    fun seek(ratio:Float){
-        val audio=player ?: return
-        position=(ratio.coerceIn(0f,1f)*duration).toInt()
-        audio.seekTo(position)
-    }
+    val pending=track?.loading==true
+    var scrub by remember(id){mutableStateOf<Float?>(null)}
+    fun seek(ratio:Float)=RoomAudio.seek(id,(ratio.coerceIn(0f,1f)*duration).toInt())
     val progress=position.toFloat()/duration.coerceAtLeast(1)
     val animated by animateFloatAsState(progress,tween(if(playing)190 else 0,easing=LinearEasing),label="Audio progress")
     val ext=name.substringAfterLast('.',"").uppercase().takeIf {it.length in 1..6}
@@ -92,9 +84,7 @@ internal fun audioTime(ms:Int):String {
         Row(Modifier.fillMaxWidth().padding(end=5.dp),verticalAlignment=Alignment.Top,
             horizontalArrangement=Arrangement.spacedBy(12.dp)){
             IconButton({
-                val audio=player
-                if(audio==null)open()
-                else {if(playing)audio.pause() else audio.start();playing=!playing}
+                RoomAudio.play(context,client,id,name)
             },Modifier.size(48.dp).background(ink,CircleShape),enabled=!pending){
                 val contrast=ink.foreground()
                 if(pending)CircularProgressIndicator(Modifier.size(21.dp),color=contrast,strokeWidth=2.dp)

@@ -64,9 +64,6 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     var opening by remember {mutableStateOf(false)}
     var message by remember {mutableStateOf("")}
     var snippet by remember {mutableStateOf("")}
-    var media by remember {mutableStateOf<File?>(null)}
-    val file=remember {File(c.cacheDir,"chat-${java.util.UUID.randomUUID()}.preview")}
-    DisposableEffect(file){onDispose {file.delete()}}
     fun save(target:android.net.Uri?) {
         if (saving) { return }
         saving=true
@@ -94,17 +91,11 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
         scope.launch{
             try {
                 withContext(Dispatchers.IO) {
-                    if(mime=="application/octet-stream"){
-                        val dest=java.io.ByteArrayOutputStream()
-                        client.download(id,dest,true)
-                        snippet=dest.toString("UTF-8")
-                    } else {
-                        file.outputStream().use {client.download(id,it,true)}
-                        ensureActive()
-                        media=file
-                    }
+                    val dest=java.io.ByteArrayOutputStream()
+                    client.download(id,dest,true)
+                    snippet=dest.toString("UTF-8")
                 }
-            }catch(_:Exception){file.delete();message=t.tr("Preview unavailable","Pratinjau tidak tersedia")}
+            }catch(_:Exception){message=t.tr("Preview unavailable","Pratinjau tidak tersedia")}
             finally {opening=false}
         }
     }
@@ -156,8 +147,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                 }
             }
         }
-        if(audio)ChatAudio(name,size,media,opening,::preview,
-            {media=null;message=t.tr("Preview unavailable","Pratinjau tidak tersedia")}){
+        if(audio)ChatAudio(name,size,id,client){
             if(saveAllowed && local==null)SaveIcon()
         }
         if(!visual && !audio)Row(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),shape)

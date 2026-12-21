@@ -1,6 +1,10 @@
 package com.neoxr.notify.ui
 
 import android.content.Context
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.clipToBounds
@@ -64,10 +68,22 @@ internal fun attachmentInfo(c:Context,uri:Uri):AttachmentInfo {
     }.getOrNull() ?: AttachmentInfo("file",null,mime)
 }
 
-private class OutgoingFile(val uri:Uri,val info:AttachmentInfo){
+private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean,val album:String,val caption:String){
     var visible by mutableStateOf(true)
+    var failed by mutableStateOf(false)
     var percent by mutableIntStateOf(0)
-    val control=UploadControl {percent=it}
+    var sent by mutableLongStateOf(0L)
+    var total by mutableLongStateOf(info.bytes ?: 0L)
+    var control=newControl()
+    private fun newControl()=UploadControl {percent=it}.also {job->
+        job.onBytes={done,size->sent=done;total=size}
+    }
+    fun retry(){
+        sent=0
+        percent=0
+        control=newControl()
+        failed=false
+    }
 }
 
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl) {
@@ -262,7 +278,17 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val invite by LanSession.invitation.collectAsStateWithLifecycle()
     val state by LanSession.state.collectAsStateWithLifecycle()
     val messages=state.rows
-    val groups=remember(messages){chatAlbums(messages)}
+    var selecting by remember {mutableStateOf(false)}
+    var picked by remember {mutableStateOf(emptySet<String>())}
+    var confirmBatch by remember {mutableStateOf(false)}
+    val selectable=remember(messages){messages.filterNot {it.has("kind")}.map {it.getString("id")}.toSet()}
+    fun stopSelecting(){selecting=false;picked=emptySet();confirmBatch=false}
+    androidx.activity.compose.BackHandler(selecting){stopSelecting()}
+    LaunchedEffect(selectable){
+        picked=picked.intersect(selectable)
+        if(picked.isEmpty())confirmBatch=false
+    }
+    val groups=remember(messages,selecting){if(selecting)messages.map {listOf(it)} else chatAlbums(messages)}
     val connected=state.connected
     val people=state.people
     var show by inviteDialog
@@ -286,8 +312,10 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val byId=remember(messages){messages.associateBy {it.getString("id")}}
     var resumed by remember {mutableStateOf(false)}
     val appLock=LocalLock.current
-    LaunchedEffect(resumed,appLock.locked,connected,messages.lastOrNull()?.optString("id")){
-        if(resumed && connected && !appLock.locked && messages.isNotEmpty())withContext(Dispatchers.IO){
+    val list=rememberLazyListState()
+    val away by remember {derivedStateOf {list.canScrollForward}}
+    LaunchedEffect(resumed,appLock.locked,connected,away,messages.lastOrNull()?.optString("id")){
+        if(!away && resumed && connected && !appLock.locked && messages.isNotEmpty())withContext(Dispatchers.IO){
             runCatching {client.action("read",messages.last().getString("id"))}
         }
     }
@@ -313,7 +341,6 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             text=draft
         }
     }
-    val list=rememberLazyListState()
     var albumPlaying by remember {mutableStateOf(false)}
     fun albumPlayer(show:Boolean){
         albumPlaying=show
@@ -337,31 +364,31 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             upload=uris
         }
     }
+    fun sendBatch(files:List<OutgoingFile>){
+        execute {
+            var failure:Exception?=null
+            for(item in files){
+                if(item.control.isCancelled)continue
+                try {
+                    transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control)
+                    item.visible=false
+                }catch(e:Exception){
+                    if(item.control.isCancelled)continue
+                    if(e is CancellationException)throw e
+                    item.failed=true
+                    if(failure==null)failure=e
+                }
+            }
+            failure?.let {throw it}
+        }
+    }
     if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()},::chooseFiles){caption,info->
         val album=java.util.UUID.randomUUID().toString()
-        val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index])}
-        val save=allow
+        val first=info.indexOfFirst {it.mime.substringBefore('/') in listOf("image","video")}
+        val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index],allow,album,if(index==first)caption else "")}
         upload=emptyList()
-        sending=files
-        execute {
-            try {
-                var failure:Exception?=null
-                var remainingCaption=caption
-                for(item in files){
-                    if(item.control.isCancelled)continue
-                    try {
-                        transfer(c,client,item.uri,save,remainingCaption,album,item.control)
-                        if(item.info.mime.substringBefore('/') in listOf("image","video"))remainingCaption=""
-                    }catch(e:Exception){
-                        if(item.control.isCancelled)continue
-                        if(e is CancellationException)throw e
-                        if(failure==null)failure=e
-                        if(e is RoomError && e.status in listOf(401,403,507))break
-                    }finally {item.visible=false}
-                }
-                failure?.let {throw it}
-            } finally {sending=emptyList()}
-        }
+        sending=sending.filter {it.visible}+files
+        sendBatch(files)
     }
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
     byId[selected]?.let {row->
@@ -411,18 +438,91 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         LanSession.read(c)
         onPauseOrDispose {resumed=false;LanSession.visible=false}
     }
-    var opened by remember {mutableStateOf(false)}
-    LaunchedEffect(messages.lastOrNull()?.optString("id")){
-        if(groups.isNotEmpty() && !albumPlaying){
-            val atEnd=(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=groups.lastIndex-1
-            if(!opened)list.scrollToItem(groups.lastIndex)
-            else if(atEnd || messages.last().optString("sender")==client.id){
-                withFrameNanos {}
-                if(!albumPlaying)list.animateScrollToItem(groups.lastIndex)
-            }
-            opened=true
+    var lastSeq by remember {mutableLongStateOf(-1L)}
+    var pending by remember {mutableStateOf(emptySet<String>())}
+    var highlight by remember {mutableStateOf<String?>(null)}
+    var jumpJob by remember {mutableStateOf<Job?>(null)}
+    // Capture before LazyColumn lays out the new tail (also covers a growing album).
+    var following by remember {mutableStateOf(false)}
+    val pinned=remember(messages){!list.canScrollForward || following}
+    val currentGroups by rememberUpdatedState(groups)
+    suspend fun latest(animate:Boolean){
+        val index=currentGroups.lastIndex
+        if(index<0)return
+        if(animate)list.animateScrollToItem(index) else list.scrollToItem(index)
+        // A tall album can exceed the viewport.
+        if(list.canScrollForward && list.layoutInfo.visibleItemsInfo.lastOrNull()?.index==index){
+            if(animate)list.animateScrollBy(list.layoutInfo.visibleItemsInfo.last().size.toFloat())
+            else list.scrollToItem(index,list.layoutInfo.visibleItemsInfo.last().size)
         }
     }
+    LaunchedEffect(away){if(!away)pending=emptySet()}
+    val tail=messages.lastOrNull()?.optLong("seq")
+    LaunchedEffect(tail){
+        val seq=tail ?: return@LaunchedEffect
+        val previous=lastSeq
+        lastSeq=maxOf(seq,lastSeq)
+        if(seq<=previous)return@LaunchedEffect
+        if(!selecting && !albumPlaying && (previous<0 || pinned || messages.last().optString("sender")==client.id)){
+            following=true
+            try{
+                withFrameNanos {}
+                latest(previous>=0)
+            }finally{following=false}
+        }else{
+            pending=(pending+messages.filter {it.optLong("seq")>previous && !it.has("kind") && it.optString("sender")!=client.id}
+                .map {it.getString("id")}).intersect(selectable)
+        }
+    }
+    val jumpTo=remember(list){ {id:String->
+        val index=currentGroups.indexOfFirst {items->items.any {it.optString("id")==id}}
+        if(index<0)android.widget.Toast.makeText(c,t.tr("Message deleted","Pesan telah dihapus"),android.widget.Toast.LENGTH_SHORT).show()
+        else{
+            jumpJob?.cancel()
+            jumpJob=scope.launch {
+                try{
+                    val group=currentGroups[index]
+                    val line=albumLines(group).indexOfFirst {pair->pair.any {it.optString("id")==id}}
+                    list.animateScrollToItem(index)
+                    if(line>0){
+                        val height=list.layoutInfo.visibleItemsInfo.find {it.index==index}?.size ?: 0
+                        list.animateScrollToItem(index,height*line/albumLines(group).size)
+                    }
+                    highlight=id
+                    delay(1450)
+                }finally{highlight=null}
+            }
+        }
+        Unit
+    } }
+    if(confirmBatch){
+        val canDelete=admin || picked.all {byId[it]?.optString("sender")==client.id}
+        AlertDialog(onDismissRequest={confirmBatch=false},
+            title={Text(t.tr("Delete selected messages?","Hapus pesan terpilih?"))},
+            text={Column{
+                Text(picked.size.toString()+" · "+if(everyone && canDelete)t.tr("Delete for everyone","Hapus untuk semua") else t.tr("Delete for me","Hapus untuk saya"))
+                if(canDelete)Row(Modifier.fillMaxWidth().toggleable(everyone,role=Role.Checkbox,onValueChange={everyone=it}).heightIn(min=48.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Checkbox(everyone,null)
+                    Text(t.tr("Delete for everyone","Hapus untuk semua"))
+                }
+            }},
+            confirmButton={Button({
+                val ids=picked
+                val all=everyone && canDelete
+                execute {client.removeMessages(ids,all);scope.launch {stopSelecting()}}
+                confirmBatch=false
+            },enabled=connected && !busy && picked.isNotEmpty()){Text(t.tr("Delete","Hapus"))}},
+            dismissButton={TextButton({confirmBatch=false}){Text(t.cancelColor)}})
+    }
+    if(selecting)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        IconButton({stopSelecting()}){Icon(painterResource(R.drawable.chat_cancel),t.cancelColor)}
+        Text(picked.size.toString(),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+        TextButton({picked=selectable}){Text(t.tr("Select all","Pilih semua"))}
+        IconButton({everyone=false;confirmBatch=true},enabled=picked.isNotEmpty() && !busy && connected){
+            Icon(painterResource(R.drawable.chat_trash),t.tr("Delete","Hapus"),tint=colors.error)
+        }
+    } else
     Row(verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)){
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
@@ -435,6 +535,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
             RoomOptions(menu,{menu=false}) {
+                DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_hide,19)},text={Text(t.tr("Select","Pilih"))},enabled=selectable.isNotEmpty(),onClick={menu=false;selecting=true})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
@@ -492,8 +593,27 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 val sender=state.members.find {it.optString("id")==row.optString("sender")}
                 val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
                 val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
-                MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo)
+                if(selecting && !row.has("kind")){
+                    val key=row.getString("id")
+                    val checked=key in picked
+                    Row(Modifier.fillMaxWidth().toggleable(checked,role=Role.Checkbox,onValueChange={
+                        picked=if(it)picked+key else picked-key
+                    }).padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        Checkbox(checked,null)
+                        Column(Modifier.weight(1f)){
+                            Text(row.optString("name"),color=memberColor(row),style=MaterialTheme.typography.labelMedium)
+                            Text(row.optString("text",row.optString("file")),maxLines=3,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }else MessageBubble(bubble,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
             }
+        }
+        if(away && !selecting)Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)){
+            FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
+                Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
+            }
+            val count=pending.count {it in selectable}
+            if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
         }
     }
     Box(Modifier.fillMaxWidth().height(20.dp),contentAlignment=Alignment.CenterStart){
@@ -509,25 +629,36 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         }
       }
     }
-    if(connected && !writable)Text(t.tr("Read only","Hanya baca"))
     if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
         val original=byId[quote]
-        Text("↪ "+original?.optString("text",original.optString("file")).orEmpty(),Modifier.weight(1f),maxLines=1)
+        Box(Modifier.weight(1f)){ReplyQuote(original,quote,client,jumpTo)}
         TextButton({quote=""}){Text(t.cancelColor)}
     }
     if(editing.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically){
         Text(t.tr("Editing message","Mengedit pesan"),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
         TextButton({editing="";text=draft}){Text(t.cancelColor)}
     }
-    if(sending.isNotEmpty())Column(Modifier.heightIn(max=144.dp).verticalScroll(rememberScrollState())){
+    if(sending.any {it.visible})Column(Modifier.heightIn(max=166.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
         sending.filter {it.visible}.forEach {item->
-            Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
-                Text(item.info.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
-                Text("${item.percent}%",style=MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh,MaterialTheme.shapes.medium).padding(start=12.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f).padding(vertical=9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    Text(item.info.name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                    fun size(n:Long)=android.text.format.Formatter.formatShortFileSize(c,n)
+                    val amount=if(item.total>0)item.percent.toString()+"% · "+size(item.sent)+" / "+size(item.total)
+                        else t.tr("Preparing…","Menyiapkan…")
+                    Text(if(item.failed)t.tr("Failed","Gagal")+" · "+amount else amount,
+                        color=if(item.failed)colors.error else colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+                    if(item.total>0)LinearProgressIndicator(progress={item.percent/100f},modifier=Modifier.fillMaxWidth(),
+                        color=if(item.failed)colors.error else colors.primary)
+                }
+                if(item.failed)TextButton({item.retry();sendBatch(listOf(item))},enabled=!busy && writable){
+                    Text(t.tr("Retry","Coba lagi"))
+                }
                 IconButton({
-                    item.control.cancel()
-                    if(item.control.isCancelled)item.visible=false
-                },enabled=item.percent<100){
+                    if(!item.failed)item.control.cancel()
+                    if(item.failed || item.control.isCancelled){item.visible=false;sending=sending-item}
+                },enabled=item.failed || item.percent<100){
                     Icon(painterResource(R.drawable.chat_cancel),t.cancelColor+" "+item.info.name,Modifier.size(18.dp))
                 }
             }
@@ -548,7 +679,11 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val fill by androidx.compose.animation.animateColorAsState(
         if(focused)androidx.compose.ui.graphics.lerp(colors.surface,colors.onSurface,.055f) else colors.surface,
         animationSpec=androidx.compose.animation.core.tween(200),label="composer")
-    Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
+    if(connected && !writable)Row(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh,RoundedCornerShape(28.dp)).heightIn(min=56.dp),
+        horizontalArrangement=Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
+        Icon(painterResource(R.drawable.chat_locked),null,Modifier.size(19.dp),tint=colors.onSurfaceVariant)
+        Text(t.tr("Read only","Hanya baca"),color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
+    }else Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         IconButton({
             offerFiles=false
@@ -629,7 +764,7 @@ private data class Bubble(val group:List<JSONObject>,val source:JSONObject?,val 
 @Composable
 private fun LazyItemScope.MessageBubble(
     bubble:Bubble,client:RoomClient,mine:Boolean,canReply:Boolean,
-    albumPlayer:(Boolean)->Unit,select:(String)->Unit,reply:(String)->Unit
+    albumPlayer:(Boolean)->Unit,select:(String)->Unit,reply:(String)->Unit,jumpTo:(String)->Unit,highlight:String?
 ){
     val t=LocalStrings.current
     val colors=MaterialTheme.colorScheme
@@ -654,7 +789,9 @@ private fun LazyItemScope.MessageBubble(
     var slide by remember {mutableFloatStateOf(0f)}
     val translation by androidx.compose.animation.core.animateFloatAsState(slide,label="reply")
     val attachment=row.has("file")
-    Column(Modifier.fillMaxWidth().animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=null,fadeOutSpec=null).graphicsLayer {translationX=translation},
+    val flash by androidx.compose.animation.animateColorAsState(
+        if(highlight!=null)colors.primary.copy(alpha=.22f) else androidx.compose.ui.graphics.Color.Transparent,label="Original message")
+    Column(Modifier.fillMaxWidth().background(flash,MaterialTheme.shapes.medium).animateItem(fadeInSpec=androidx.compose.animation.core.tween(180),placementSpec=null,fadeOutSpec=null).graphicsLayer {translationX=translation},
         horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
         verticalArrangement=Arrangement.spacedBy(5.dp)){
         Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
@@ -677,17 +814,14 @@ private fun LazyItemScope.MessageBubble(
                 indication=null,onClick={},onLongClick={select(mid)}),
             shape=shape,contentColor=ink,color=if(mine)colors.tertiary else colors.surface){
             Column(if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                bubble.source?.let {source->
-                    Text(source.getString("name")+" · "+source.optString("text",source.optString("file")),
-                        Modifier.background(ink.copy(alpha=.09f),MaterialTheme.shapes.small).padding(7.dp),maxLines=2,style=MaterialTheme.typography.labelMedium)
-                }
+                if(row.has("quote"))ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo)
                 if(group.size>1){
                     albumLines(group).forEach {pair->
                         Row(Modifier.width(264.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                             pair.forEach {part->
                                 val keyId=part.getString("id")
                                 key(keyId){
-                                    Box(Modifier.weight(1f).combinedClickable(
+                                    Box(Modifier.weight(1f).then(if(highlight==keyId)Modifier.border(3.dp,colors.primary,MaterialTheme.shapes.medium) else Modifier).combinedClickable(
                                         interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                                         indication=null,onClick={},onLongClick={select(keyId)})){
                                         ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){select(keyId)}
@@ -731,4 +865,39 @@ private fun LazyItemScope.MessageBubble(
                 drawPoints(dots,androidx.compose.ui.graphics.PointMode.Points,ink,diameter,androidx.compose.ui.graphics.StrokeCap.Round)
             }
         })
+}
+
+@Composable private fun ReplyQuote(source:JSONObject?,id:String,client:RoomClient,jump:(String)->Unit){
+    val t=LocalStrings.current
+    val ink=LocalContentColor.current
+    val mime=source?.optString("type").orEmpty()
+    val visual=mime.startsWith("image/") || mime.startsWith("video/")
+    Row(Modifier.widthIn(max=254.dp).background(ink.copy(alpha=.09f),MaterialTheme.shapes.small)
+        .clickable {jump(id)}.height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically){
+        Box(Modifier.width(3.dp).fillMaxHeight().background(ink.copy(alpha=.7f)))
+        Column(Modifier.weight(1f,false).padding(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+            if(source!=null){
+                Text(if(source.optString("sender")==client.id)t.tr("You","Kamu") else source.optString("name"),
+                    style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    if(source.has("file"))Icon(painterResource(when{
+                        mime.startsWith("audio/")->R.drawable.chat_note
+                        mime.startsWith("video/")->R.drawable.chat_play
+                        else->R.drawable.chat_clip
+                    }),null,Modifier.size(16.dp))
+                    Text(source.optString("text",source.optString("caption",source.optString("file"))),
+                        style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
+            }else Text(t.tr("Message deleted","Pesan telah dihapus"),style=MaterialTheme.typography.bodySmall)
+        }
+        if(visual){
+            val image by produceState<android.graphics.Bitmap?>(null,id){
+                value=withContext(Dispatchers.IO){
+                    runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
+                }
+            }
+            val size=Modifier.size(54.dp).clip(MaterialTheme.shapes.small)
+            image?.let {Image(it.asImageBitmap(),null,size,contentScale=ContentScale.Crop)} ?: Spacer(size)
+        }
+    }
 }

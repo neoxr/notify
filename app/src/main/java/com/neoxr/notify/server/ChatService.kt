@@ -1,6 +1,9 @@
 package com.neoxr.notify.server
 
 import android.app.*
+import android.content.pm.ServiceInfo
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import android.content.Context
 import android.content.Intent
 import com.neoxr.notify.R
@@ -10,9 +13,26 @@ import com.neoxr.notify.ui.stringsFor
 
 // Hosts and guests keep their room connection independently of the webhook listener.
 class ChatService:Service() {
+    private val scope=CoroutineScope(Dispatchers.Main.immediate+SupervisorJob())
+    override fun onCreate(){
+        super.onCreate()
+        val notification=chatNotification(this,"connected")
+        if(android.os.Build.VERSION.SDK_INT>=29){
+            scope.launch {
+                RoomAudio.track.map {it!=null}.distinctUntilChanged().collect {active->
+                    val media=if(active)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+                    startForeground(8711,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or media)
+                }
+            }
+        }else startForeground(8711,notification)
+    }
+    override fun onDestroy(){
+        scope.cancel()
+        RoomAudio.close()
+        super.onDestroy()
+    }
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        startForeground(8711,chatNotification(this,"connected"))
         if(LanSession.client.value==null) stopSelf()
         return START_NOT_STICKY
     }

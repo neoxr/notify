@@ -21,6 +21,7 @@ private val uploadTimeouts=ScheduledThreadPoolExecutor(1) { task->
     Thread(task,"notify-upload-timeout").apply {isDaemon=true}
 }.apply {removeOnCancelPolicy=true;setKeepAliveTime(10,TimeUnit.SECONDS);allowCoreThreadTimeOut(true)}
 internal class UploadControl(val progress:(Int)->Unit={}) {
+    var onBytes:(Long,Long)->Unit={_,_->}
     @Volatile private var committing=false
     val isCancelled get()=cancelled.count==0L
     @Synchronized fun finish(){
@@ -64,7 +65,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         val payload=json?.toString()?.toByteArray()
         val length=part?.length?.toLong() ?: payload?.size?.toLong() ?: 0L
         require(length in 0..FILE_LIMIT.toLong())
-        val type=if(part==null) "application/json" else mime.takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
+        val type=if(part==null) "application/json" else mime.substringBefore(';').trim().takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
         val method=if(part!=null || payload!=null) "POST" else "GET"
         val head=buildString {
             append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
@@ -76,7 +77,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
                 if(part.caption.isNotBlank())append("X-Caption: ${URLEncoder.encode(part.caption,"UTF-8")}\r\n")
                 if(part.album.matches(Regex("[a-f0-9-]{32,36}")))append("X-Album: ${part.album}\r\n")
             }
-            if(part!=null) append("X-File-Name: ${URLEncoder.encode(filename.take(150),"UTF-8")}\r\n")
+            if(part!=null) append("X-File-Name: ${URLEncoder.encode(shortFileName(filename),"UTF-8")}\r\n")
             append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
         }
         return Socket().use {socket->
@@ -134,6 +135,8 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         }
     }
     fun edit(key:String,text:String)=request("/edit",JSONObject().put("id",key).put("text",text)){_,_->Unit}
+    fun removeMessages(ids:Set<String>,everyone:Boolean)=request("/action",JSONObject()
+        .put("op",if(everyone)"deleteMany" else "hideMany").put("ids",org.json.JSONArray(ids.toList()))){_,_->Unit}
     fun clear(all:Boolean)=request("/clear",JSONObject().put("all",all)){_,_->Unit}
     fun typing(active:Boolean)=request("/typing",JSONObject().put("active",active)){_,_->Unit}
     fun action(op:String,key:String="",value:Boolean=false)=request("/action",JSONObject()
@@ -156,6 +159,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
         val buffer=ByteArray(minOf(CHUNK_SIZE.toLong(),size).toInt())
         control.track(input)
         val source=DataInputStream(input)
+        control.onBytes(0,size)
         var offset=0L
         try {
             while(offset<size){
@@ -179,6 +183,7 @@ internal class RoomClient(val origin:String,val token:String="",val id:String=""
                     }
                 }
                 offset+=count
+                control.onBytes(offset,size)
                 control.progress((offset*100/size).toInt().coerceAtMost(99))
                 if(offset==size){
                     control.finish()

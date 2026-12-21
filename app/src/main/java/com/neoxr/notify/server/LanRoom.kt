@@ -161,15 +161,26 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(partials[token]?.key==key) discard(token)
                 return 200
             }
-            "delete","hide" -> {
-                val msg=history.find {it.getString("id")==key && !it.has("kind")} ?: return 404
-                if(op=="hide") hidden.getOrPut(token){mutableSetOf()}.add(key)
+            "delete","hide","deleteMany","hideMany" -> {
+                val ids=if(op.endsWith("Many")){
+                    val list=data.optJSONArray("ids") ?: return 400
+                    if(list.length() !in 1..100)return 400
+                    (0 until list.length()).map {list.optString(it)}.toSet()
+                } else setOf(key)
+                val messages=history.filter {it.getString("id") in ids && !it.has("kind")}
+                if(messages.size!=ids.size)return 404
+                if(op.startsWith("hide"))hidden.getOrPut(token){mutableSetOf()}.addAll(ids)
                 else {
-                    if(msg.getString("sender")!=actor && actor !in admins) return 403
-                    history.remove(msg)
-                    if(msg.has("size")){
-                        total-=msg.getLong("size")
-                        File(folder,key).delete()
+                    if(actor !in admins && messages.any {it.getString("sender")!=actor})return 403
+                    for(msg in messages){
+                        history.remove(msg)
+                        if(msg.has("size")){
+                            total-=msg.getLong("size")
+                            val fileId=msg.getString("id")
+                            previews.remove(fileId)
+                            tickets.entries.removeAll {it.value.file==fileId}
+                            File(folder,fileId).delete()
+                        }
                     }
                 }
             }
@@ -464,10 +475,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(length>limit*1048576L)return reply(413)
                 if(length==0) return reply(400)
                 val name=runCatching { URLDecoder.decode(h["x-file-name"] ?: "file","UTF-8") }.getOrNull()
-                    ?.filter { it>=' ' && it!='/' && it!='\\' }?.take(150)?.trim('.',' ')?.ifEmpty { "file" } ?: return reply(400)
+                    ?.filter { it>=' ' && it!='/' && it!='\\' }?.let(::shortFileName)?.trim('.',' ')?.ifEmpty { "file" } ?: return reply(400)
                 row.put("download",h["x-download"]!="0")
-                val mime=h["content-type"]?.substringBefore(';')?.lowercase()
-                val type=mime?.takeIf { it in setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav","audio/x-wav","audio/webm","audio/aac","audio/flac","audio/x-m4a","video/quicktime","video/3gpp","image/avif") } ?: "application/octet-stream"
+                val type=attachmentType(name,h["content-type"].orEmpty())
+                row.put("ext",fileExtension(name,type).take(16))
                 if(chunk!=null){
                     val key=h.getValue("x-upload")
                     val offset=h["x-offset"]?.toLongOrNull() ?: return reply(400)

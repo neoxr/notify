@@ -189,8 +189,9 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!keyboard) {
-                TabBar(listOf(t.tabHome, t.tabHistory, t.tr("Chat","Chat"), t.tabBackup, t.tabSettings), current.ordinal) {
+            Column {
+                AudioMiniPlayer()
+                if (!keyboard) TabBar(listOf(t.tabHome, t.tabHistory, t.tr("Chat","Chat"), t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name

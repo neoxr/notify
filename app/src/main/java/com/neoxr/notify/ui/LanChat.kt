@@ -678,58 +678,60 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
-        .graphicsLayer(compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
-        .drawWithCache {
-            val h=size.height.coerceAtLeast(1f)
-            val fade=24.dp.toPx().coerceAtMost(h*.45f)
-            val topMask=androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.Color.Transparent,
-                .45f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
-                1f to androidx.compose.ui.graphics.Color.Black,
-                startY=0f,
-                endY=fade
-            )
-            val bottomStart=h-fade
-            val bottomMask=androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.Color.Black,
-                .55f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
-                1f to androidx.compose.ui.graphics.Color.Transparent,
-                startY=bottomStart,
-                endY=h
-            )
-            val stripSize=androidx.compose.ui.geometry.Size(size.width,fade)
-            val bottomOffset=androidx.compose.ui.geometry.Offset(0f,bottomStart)
-            onDrawWithContent {
-                drawContent()
-                drawRect(brush=topMask,size=stripSize,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
-                drawRect(brush=bottomMask,topLeft=bottomOffset,size=stripSize,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
-            }
-        }){
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
         RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
-        val timeline=Modifier.fillMaxSize()
-        if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
-            Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        } else LazyColumn(timeline,contentPadding=PaddingValues(top=18.dp,bottom=18.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
-            items(groups,key={it.first().getString("id")}) {group->
-                val row=group.first()
-                val mine=row.optString("sender")==client.id
-                val sender=state.members.find {it.optString("id")==row.optString("sender")}
-                val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
-                val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
-                if(selecting && !row.has("kind")){
-                    val key=row.getString("id")
-                    val checked=key in picked
-                    Row(Modifier.fillMaxWidth().toggleable(checked,role=Role.Checkbox,onValueChange={
-                        picked=if(it)picked+key else picked-key
-                    }).padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                        Checkbox(checked,null)
-                        Column(Modifier.weight(1f)){
-                            Text(row.optString("name"),color=memberColor(row),style=MaterialTheme.typography.labelMedium)
-                            Text(row.optString("text",row.optString("file")),maxLines=3,overflow=TextOverflow.Ellipsis)
+        Box(Modifier.matchParentSize()
+            .graphicsLayer(compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+            .drawWithCache {
+                val h=size.height.coerceAtLeast(1f)
+                val fade=24.dp.toPx().coerceAtMost(h*.45f)
+                val topMask=androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to androidx.compose.ui.graphics.Color.Transparent,
+                    .45f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
+                    1f to androidx.compose.ui.graphics.Color.Black,
+                    startY=0f,
+                    endY=fade
+                )
+                val bottomStart=h-fade
+                val bottomMask=androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to androidx.compose.ui.graphics.Color.Black,
+                    .55f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
+                    1f to androidx.compose.ui.graphics.Color.Transparent,
+                    startY=bottomStart,
+                    endY=h
+                )
+                val stripSize=androidx.compose.ui.geometry.Size(size.width,fade)
+                val bottomOffset=androidx.compose.ui.geometry.Offset(0f,bottomStart)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(brush=topMask,size=stripSize,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(brush=bottomMask,topLeft=bottomOffset,size=stripSize,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
+                }
+            }){
+            val timeline=Modifier.fillMaxSize()
+            if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
+                Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            } else LazyColumn(timeline,contentPadding=PaddingValues(top=18.dp,bottom=18.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
+                items(groups,key={it.first().getString("id")}) {group->
+                    val row=group.first()
+                    val mine=row.optString("sender")==client.id
+                    val sender=state.members.find {it.optString("id")==row.optString("sender")}
+                    val seen=mine && state.members.any {it.optString("id")!=client.id && it.optLong("read")>=group.last().optLong("seq")}
+                    val bubble=Bubble(group,byId[row.optString("quote")],sender?.optBoolean("admin") ?: row.optBoolean("admin"),seen)
+                    if(selecting && !row.has("kind")){
+                        val key=row.getString("id")
+                        val checked=key in picked
+                        Row(Modifier.fillMaxWidth().toggleable(checked,role=Role.Checkbox,onValueChange={
+                            picked=if(it)picked+key else picked-key
+                        }).padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            Checkbox(checked,null)
+                            Column(Modifier.weight(1f)){
+                                Text(row.optString("name"),color=memberColor(row),style=MaterialTheme.typography.labelMedium)
+                                Text(row.optString("text",row.optString("file")),maxLines=3,overflow=TextOverflow.Ellipsis)
+                            }
                         }
-                    }
-                }else MessageBubble(bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
+                    }else MessageBubble(bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
+                }
             }
         }
         if(away && !selecting && !startingFollow && !following)Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)){
@@ -1008,27 +1010,56 @@ private fun MessageBubble(
 }
 
 @Composable private fun RoomDots(modifier:Modifier,active:Boolean){
-    val ink=MaterialTheme.colorScheme.onSurface.copy(alpha=.095f)
+    val baseInk=MaterialTheme.colorScheme.onSurface
+    val keyboard=androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)>0
     val pitch=24.dp
-    val phase=if(active && android.animation.ValueAnimator.areAnimatorsEnabled()){
+    val phase=if(active && !keyboard && android.animation.ValueAnimator.areAnimatorsEnabled()){
         rememberInfiniteTransition(label="Room dots").animateFloat(
             initialValue=0f,targetValue=1f,
             animationSpec=infiniteRepeatable(tween(12000,easing=LinearEasing)),label="Drift")
     }else null
-    // Move only the background layer. The message list never reads animation state.
-    Spacer(modifier.graphicsLayer {translationY=(phase?.value ?: 0f)*pitch.toPx()}
-        .drawWithCache {
-            val step=pitch.toPx()
-            val bounds=size
-            val dots=buildList {
-                for(y in -1..(bounds.height/step).toInt())for(x in 0..(bounds.width/step).toInt())
-                    add(androidx.compose.ui.geometry.Offset((x+.5f)*step,(y+.5f)*step))
+    Spacer(modifier.drawWithCache {
+        val step=pitch.toPx()
+        val h=size.height.coerceAtLeast(1f)
+        val fade=24.dp.toPx().coerceAtMost(h*.45f)
+        val bottomStart=h-fade
+        val xs=FloatArray((size.width/step).toInt()+1){(it+.5f)*step}
+        val diameter=2.dp.toPx()
+        val minRow=-1
+        val maxRow=(h/step).toInt()
+        val fullPoints=ArrayList<androidx.compose.ui.geometry.Offset>((maxRow+2)*xs.size)
+        val rowPoints=ArrayList<androidx.compose.ui.geometry.Offset>(xs.size)
+        onDrawBehind {
+            val offset=(phase?.value ?: 0f)*step
+            fullPoints.clear()
+            for(yIdx in minRow..maxRow){
+                val y=(yIdx+.5f)*step+offset
+                if(y<-diameter || y>h+diameter)continue
+                val edgeAlpha=when{
+                    y<fade->{
+                        val t=(y/fade).coerceIn(0f,1f)
+                        if(t<=.45f)(t/.45f)*.38f else .38f+((t-.45f)/.55f)*.62f
+                    }
+                    y>bottomStart->{
+                        val t=((y-bottomStart)/fade).coerceIn(0f,1f)
+                        if(t<=.55f)1f-(t/.55f)*.62f else .38f*(1f-(t-.55f)/.45f)
+                    }
+                    else->1f
+                }
+                if(edgeAlpha<=0f)continue
+                if(edgeAlpha>=1f){
+                    for(x in xs)fullPoints.add(androidx.compose.ui.geometry.Offset(x,y))
+                }else{
+                    rowPoints.clear()
+                    for(x in xs)rowPoints.add(androidx.compose.ui.geometry.Offset(x,y))
+                    drawPoints(rowPoints,androidx.compose.ui.graphics.PointMode.Points,baseInk.copy(alpha=.095f*edgeAlpha),diameter,androidx.compose.ui.graphics.StrokeCap.Round)
+                }
             }
-            val diameter=2.dp.toPx()
-            onDrawBehind {
-                drawPoints(dots,androidx.compose.ui.graphics.PointMode.Points,ink,diameter,androidx.compose.ui.graphics.StrokeCap.Round)
+            if(fullPoints.isNotEmpty()){
+                drawPoints(fullPoints,androidx.compose.ui.graphics.PointMode.Points,baseInk.copy(alpha=.095f),diameter,androidx.compose.ui.graphics.StrokeCap.Round)
             }
-        })
+        }
+    })
 }
 
 @Composable private fun ReplyQuote(source:JSONObject?,id:String,client:RoomClient,jump:(String)->Unit,inBubble:Boolean=false){

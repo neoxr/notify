@@ -24,8 +24,12 @@ internal fun FeedbackSheet(title: String, dismiss: () -> Unit = {}, delete: (() 
     val busy = delete == null
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
         confirmValueChange = { !busy || it != SheetValue.Hidden })
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, containerColor = colors.background,
+    val glass = LocalGlass.current
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet,
+        containerColor = if (glass) glassSurfaceColor(darkAlpha = .72f, lightAlpha = .82f) else colors.background,
+        scrimColor = if (glass) Color.Black.copy(alpha = if (isDarkTheme()) .34f else .18f) else BottomSheetDefaults.ScrimColor,
         dragHandle = if (busy) null else { { BottomSheetDefaults.DragHandle() } }) {
+        if (glass) GlassWindowBlur(24)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val badge = if (busy) Color(0xFF99D9FF) else Color(0xFFFFD671)

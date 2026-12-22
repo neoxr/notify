@@ -265,7 +265,7 @@ internal fun UpdateCheck() {
     model.result?.let { release ->
         val current = BuildConfig.VERSION_NAME
         val available = newerVersion(release.version, current)
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = model::dismiss,
             title = { Text(if (available) t.tr("Update available", "Pembaruan tersedia") else t.updateCurrent) },
             text = {

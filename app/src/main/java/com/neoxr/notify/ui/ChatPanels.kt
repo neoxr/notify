@@ -65,7 +65,7 @@ import org.json.JSONObject
         "limit"->t.tr("File size limit","Batas ukuran file")
         else->t.tr("Room statistics","Statistik ruang")
     }
-    AlertDialog(onDismissRequest=close,title={Text(title)},text={
+    GlassAlertDialog(onDismissRequest=close,title={Text(title)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             when(panel){
                 "members" -> state.members.forEach {person->
@@ -75,7 +75,8 @@ import org.json.JSONObject
                     var menu by remember(id){mutableStateOf(false)}
                     val color=memberColor(person)
                     val name=person.getString("name")
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background,MaterialTheme.shapes.large).padding(horizontal=12.dp,vertical=10.dp)){
+                    val glass=LocalGlass.current
+                    Column(Modifier.fillMaxWidth().background(if(glass)MaterialTheme.colorScheme.onSurface.copy(alpha=.06f) else MaterialTheme.colorScheme.background,MaterialTheme.shapes.large).padding(horizontal=12.dp,vertical=10.dp)){
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             Box(Modifier.size(36.dp).background(color.copy(alpha=.13f),androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){
                                 Text(name.take(1).uppercase(),color=color,style=MaterialTheme.typography.titleMedium)
@@ -87,7 +88,12 @@ import org.json.JSONObject
                             }
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
                                 IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_options),name)}
-                                DropdownMenu(menu,{menu=false}){
+                                DropdownMenu(menu,{menu=false},
+                                    shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                    containerColor=if(glass)glassSurfaceColor(darkAlpha=.70f,lightAlpha=.82f) else MaterialTheme.colorScheme.surfaceContainer,
+                                    tonalElevation=if(glass)0.dp else 3.dp,
+                                    shadowElevation=if(glass)12.dp else 3.dp,
+                                    border=if(glass)glassDialogEdge() else null){
                                     if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                                         leadingIcon={Glyph(if(silenced)R.drawable.chat_unmute else R.drawable.chat_mute,19)},
                                         text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
@@ -176,7 +182,7 @@ import org.json.JSONObject
         else TextButton(close){Text(t.tr("Done","Selesai"))}
     },dismissButton={if(panel=="limit")TextButton(close){Text(t.cancelColor)}})
     kick?.let {who->
-        AlertDialog(onDismissRequest={kick=null},title={Text(t.tr("Kick","Keluarkan")+" "+who.getString("name")+"?")},
+        GlassAlertDialog(onDismissRequest={kick=null},title={Text(t.tr("Kick","Keluarkan")+" "+who.getString("name")+"?")},
             text={Text(t.tr("This address will be blocked until the room ends.","Alamat ini akan diblokir sampai ruang ditutup."))},
             confirmButton={TextButton({run {client.action("kick",who.getString("id"))};kick=null}){Text(t.tr("Kick","Keluarkan"))}},
             dismissButton={TextButton({kick=null}){Text(t.cancelColor)}})
@@ -189,19 +195,20 @@ import org.json.JSONObject
     val c=LocalContext.current
     val t=LocalStrings.current
     val colors=MaterialTheme.colorScheme
+    val glass=LocalGlass.current
     var files by remember(uris){mutableStateOf(emptyList<AttachmentInfo>())}
     LaunchedEffect(uris){
         files=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){uris.map {attachmentInfo(c,it)}}
     }
     val tooBig=files.any {(it.bytes ?: 0)>limit*1048576L}
-    AlertDialog(onDismissRequest=close,containerColor=colors.surface,
+    GlassAlertDialog(onDismissRequest=close,containerColor=colors.surface,
         title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Glyph(R.drawable.chat_clip,22)
             Text(t.tr("Send files","Kirim file")+" · "+uris.size,style=MaterialTheme.typography.titleLarge)
         }},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             Column(Modifier.heightIn(max=218.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 files.forEach {file->
-                    Row(Modifier.fillMaxWidth().background(colors.background,MaterialTheme.shapes.medium).padding(12.dp),
+                    Row(Modifier.fillMaxWidth().background(if(glass)colors.onSurface.copy(alpha=.06f) else colors.background,MaterialTheme.shapes.medium).padding(12.dp),
                         horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
                         Glyph(if(file.mime.startsWith("image/"))R.drawable.line_picture else if(file.mime.startsWith("video/"))R.drawable.chat_play else R.drawable.line_logs)
                         Column(Modifier.weight(1f)){
@@ -232,6 +239,7 @@ import org.json.JSONObject
     state.targetState=open
     if(!open && state.isIdle && !state.currentState)return
     val y=with(LocalDensity.current){46.dp.roundToPx()}
+    val glass=LocalGlass.current
     Popup(alignment=Alignment.TopEnd,offset=IntOffset(0,y),onDismissRequest=dismiss,
         properties=PopupProperties(focusable=true)){
         val pivot=TransformOrigin(1f,0f)
@@ -239,7 +247,11 @@ import org.json.JSONObject
             enter=fadeIn(tween(150))+scaleIn(tween(150),initialScale=.94f,transformOrigin=pivot),
             exit=fadeOut(tween(150))+scaleOut(tween(150),targetScale=.96f,transformOrigin=pivot)){
             Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
-                shape=MaterialTheme.shapes.large,tonalElevation=4.dp,shadowElevation=4.dp){
+                shape=if(glass)androidx.compose.foundation.shape.RoundedCornerShape(20.dp) else MaterialTheme.shapes.large,
+                color=if(glass)glassSurfaceColor(darkAlpha=.70f,lightAlpha=.82f) else MaterialTheme.colorScheme.surface,
+                border=if(glass)glassDialogEdge() else null,
+                tonalElevation=if(glass)0.dp else 4.dp,
+                shadowElevation=if(glass)12.dp else 4.dp){
                 Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)
             }
         }

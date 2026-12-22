@@ -245,7 +245,7 @@ internal fun SharePhone(d:Device) {
         }
     }
     fun close(){open=false;code="";phones=emptyList()}
-    AlertDialog(onDismissRequest={if(!busy)close()},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+    GlassAlertDialog(onDismissRequest={if(!busy)close()},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         title={Text(if(linked) t.tr("Linked phones","HP tertaut") else t.tr("Share connection","Bagikan koneksi"))},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             EndpointRow(d.url)
@@ -291,7 +291,7 @@ internal fun SharePhone(d:Device) {
         confirmButton={TextButton({close()},enabled=!busy){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({request("list")},enabled=!busy){Text(t.tr("Refresh","Muat ulang"))}})
     remove?.let { row ->
-        AlertDialog(onDismissRequest={remove=null},title={Text(t.tr("Unlink phone?","Lepas HP?"))},text={Text(row.optString("label"))},
+        GlassAlertDialog(onDismissRequest={remove=null},title={Text(t.tr("Unlink phone?","Lepas HP?"))},text={Text(row.optString("label"))},
             confirmButton={TextButton({request("remove",row.getString("child"));remove=null}) {Text(t.tr("Unlink","Lepas"))}},
             dismissButton={TextButton({remove=null}) {Text(t.cancelColor)}})
     }

@@ -854,8 +854,8 @@ private fun MessageBubble(
     if(row.has("kind")){
         val name=row.optString("name")
         Text(if(row.optString("kind")=="join") t.tr("$name joined","$name bergabung") else t.tr("$name left","$name keluar"),
-            Modifier.fillMaxWidth().wrapContentWidth().background(colors.tertiary.copy(alpha=.22f),CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
-            style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Modifier.fillMaxWidth().wrapContentWidth().background(colors.secondaryContainer,CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
+            style=MaterialTheme.typography.labelSmall,color=colors.onSecondaryContainer)
         return
     }
     val mid=row.getString("id")

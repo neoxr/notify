@@ -334,7 +334,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val scope=rememberCoroutineScope()
     var lastTyped by remember {mutableLongStateOf(0L)}
     var qr by remember {mutableStateOf(true)}
-    var text by remember {mutableStateOf("")}
+    val textState=remember {mutableStateOf("")}
     var end by remember {mutableStateOf(false)}
     var dissolve by remember {mutableStateOf(false)}
     var panel by remember {mutableStateOf("")}
@@ -377,7 +377,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         if(quote !in byId)quote=""
         if(editing.isNotEmpty() && messages.none {it.optString("id")==editing}) {
             editing=""
-            text=draft
+            textState.value=draft
         }
     }
     var albumPlaying by remember {mutableStateOf(false)}
@@ -464,8 +464,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 if(writable){
                     actionItem(R.drawable.chat_reply,t.tr("Reply","Balas"),enabled=editing.isEmpty()){quote=id}
                     if(mine && row.has("text"))actionItem(R.drawable.chat_pencil,t.tr("Edit","Edit")){
-                        if(editing.isEmpty())draft=text
-                        quote="";editing=id;text=row.getString("text")
+                        if(editing.isEmpty())draft=textState.value
+                        quote="";editing=id;textState.value=row.getString("text")
                     }
                     HorizontalDivider()
                 }
@@ -678,26 +678,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
-        .graphicsLayer(compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
-        .drawWithCache {
-            val fade=24.dp.toPx()
-            val h=size.height.coerceAtLeast(1f)
-            val topEnd=(fade/h).coerceIn(0f,.45f)
-            val bottomStart=(1f-fade/h).coerceIn(.55f,1f)
-            val mask=androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.Color.Transparent,
-                topEnd*.45f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
-                topEnd to androidx.compose.ui.graphics.Color.Black,
-                bottomStart to androidx.compose.ui.graphics.Color.Black,
-                bottomStart+(1f-bottomStart)*.55f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
-                1f to androidx.compose.ui.graphics.Color.Transparent
-            )
-            onDrawWithContent {
-                drawContent()
-                drawRect(brush=mask,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
-            }
-        }){
+    val fadeEdge=if(LocalGlass.current)colors.background.copy(alpha=.82f) else colors.background
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
         RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
         val timeline=Modifier.fillMaxSize()
         if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
@@ -724,6 +706,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 }else MessageBubble(bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
             }
         }
+        Spacer(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(fadeEdge,androidx.compose.ui.graphics.Color.Transparent))))
+        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent,fadeEdge))))
         if(away && !selecting && !startingFollow && !following)Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)){
             FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
                 Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
@@ -739,7 +723,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     }
     if(editing.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically){
         Text(t.tr("Editing message","Mengedit pesan"),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-        TextButton({editing="";text=draft}){Text(t.cancelColor)}
+        TextButton({editing="";textState.value=draft}){Text(t.cancelColor)}
     }
     if(sending.any {it.visible})Column(Modifier.heightIn(max=166.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
         sending.filter {it.visible}.forEach {item->
@@ -778,6 +762,50 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             Icon(painterResource(R.drawable.chat_cancel),t.cancelColor,Modifier.size(18.dp))
         }
     }
+    ChatComposer(
+        textState=textState,
+        connected=connected,
+        writable=writable,
+        busy=busy,
+        editing=editing,
+        onAttach={
+            offerFiles=false
+            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
+        onTyping={active->
+            offerFiles=false
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(writable && (!active || now-lastTyped>=1800)){
+                lastTyped=if(active) now else 0
+                scope.launch(Dispatchers.IO){runCatching {client.typing(active)}}
+            }
+        },
+        onSend={body->
+            val key=editing
+            execute {
+                if(key.isEmpty()){client.send(body,quote);quote=""} else client.edit(key,body)
+                if(textState.value==body)textState.value=if(key.isEmpty())"" else draft
+                editing=""
+                lastTyped=0
+            }
+        }
+    )
+}
+
+@Composable
+private fun ChatComposer(
+    textState:MutableState<String>,
+    connected:Boolean,
+    writable:Boolean,
+    busy:Boolean,
+    editing:String,
+    onAttach:()->Unit,
+    onTyping:(Boolean)->Unit,
+    onSend:(String)->Unit
+){
+    val t=LocalStrings.current
+    val colors=MaterialTheme.colorScheme
+    var text by textState
     var focused by remember {mutableStateOf(false)}
     val fill by androidx.compose.animation.animateColorAsState(
         if(focused)androidx.compose.ui.graphics.lerp(colors.surface,colors.onSurface,.055f) else colors.surface,
@@ -788,37 +816,20 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         Text(t.tr("Read only","Hanya baca"),color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
     }else Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        IconButton({
-            offerFiles=false
-            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        },enabled=writable && !busy && editing.isEmpty()){
+        IconButton(onAttach,enabled=writable && !busy && editing.isEmpty()){
             Icon(painterResource(R.drawable.chat_clip),t.tr("Choose from gallery","Pilih dari galeri"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
-            offerFiles=false
-            text=it.take(4000)
-            val now=android.os.SystemClock.elapsedRealtime()
-            val active=text.isNotBlank()
-            if(writable && (!active || now-lastTyped>=1800)){
-                lastTyped=if(active) now else 0
-                scope.launch(Dispatchers.IO){runCatching {client.typing(active)}}
-            }
+            val next=it.take(4000)
+            text=next
+            onTyping(next.isNotBlank())
         },Modifier.weight(1f).onFocusChanged {focused=it.isFocused}.padding(vertical=9.dp),
             enabled=writable,textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),cursorBrush=SolidColor(colors.onSurface),
             maxLines=4,decorationBox={inner->Box {
                 if(text.isEmpty()) Text(t.tr("Write a message","Tulis pesan"),color=colors.onSurfaceVariant)
                 inner()
             }})
-        FilledIconButton({
-            val body=text
-            val key=editing
-            execute {
-                if(key.isEmpty()){client.send(body,quote);quote=""} else client.edit(key,body)
-                if(text==body)text=if(key.isEmpty())"" else draft
-                editing=""
-                lastTyped=0
-            }
-        },enabled=writable && !busy && text.isNotBlank(),shape=CircleShape,
+        FilledIconButton({onSend(text)},enabled=writable && !busy && text.isNotBlank(),shape=CircleShape,
             colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)) {
             Icon(painterResource(if(editing.isEmpty()) R.drawable.chat_plane else R.drawable.ic_notify_check),
                 if(editing.isEmpty()) t.tr("Send","Kirim") else t.tr("Save","Simpan"),Modifier.size(20.dp))

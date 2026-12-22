@@ -678,12 +678,31 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
+        .graphicsLayer(compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+        .drawWithCache {
+            val fade=24.dp.toPx()
+            val h=size.height.coerceAtLeast(1f)
+            val topEnd=(fade/h).coerceIn(0f,.45f)
+            val bottomStart=(1f-fade/h).coerceIn(.55f,1f)
+            val mask=androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.Color.Transparent,
+                topEnd*.45f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
+                topEnd to androidx.compose.ui.graphics.Color.Black,
+                bottomStart to androidx.compose.ui.graphics.Color.Black,
+                bottomStart+(1f-bottomStart)*.55f to androidx.compose.ui.graphics.Color.Black.copy(alpha=.38f),
+                1f to androidx.compose.ui.graphics.Color.Transparent
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush=mask,blendMode=androidx.compose.ui.graphics.BlendMode.DstIn)
+            }
+        }){
         RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
         val timeline=Modifier.fillMaxSize()
         if(messages.isEmpty()) Box(timeline,contentAlignment=Alignment.Center) {
             Text(t.tr("Send a message or attach a file","Kirim pesan atau lampirkan file"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        } else LazyColumn(timeline,contentPadding=PaddingValues(top=10.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
+        } else LazyColumn(timeline,contentPadding=PaddingValues(top=18.dp,bottom=18.dp),state=list,verticalArrangement=Arrangement.spacedBy(15.dp)) {
             items(groups,key={it.first().getString("id")}) {group->
                 val row=group.first()
                 val mine=row.optString("sender")==client.id

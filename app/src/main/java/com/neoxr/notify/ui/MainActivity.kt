@@ -258,7 +258,8 @@ private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
     val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.chat_line, R.drawable.line_backup, R.drawable.line_settings)
     Column {
-        HorizontalDivider(color = palette.outlineVariant)
+        if (current == Tab.Chat.ordinal) Spacer(Modifier.fillMaxWidth().height(8.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, palette.outlineVariant.copy(alpha = .24f), Color.Transparent))))
+        else HorizontalDivider(color = palette.outlineVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val slot = maxWidth / tabs.size
             val position by animateDpAsState(slot * (current + .5f) - 15.dp, tween(300), label = "tab")

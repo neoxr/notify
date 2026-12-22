@@ -34,6 +34,50 @@ class PermanentRoomTest {
     }
     @org.junit.After fun cleanup(){root.deleteRecursively()}
 
+    @Test fun albumRecallSurvivesRestartAndLocalHide(){
+        val (guest,ids)=host().use {room->
+            val recipient=room.add("Receiver")
+            val owner=room.owner()
+            val album=java.util.UUID.randomUUID().toString()
+            for(type in listOf("image/png","video/mp4","image/jpeg")){
+                owner.upload("data".byteInputStream(),4,"media",type,true,"",album)
+            }
+            val rows=recipient.snapshot().getJSONArray("messages")
+            val group=com.neoxr.notify.ui.chatAlbums(List(rows.length()){rows.getJSONObject(it)}).single {it.size==3}
+            val ids=group.map {it.getString("id")}.toSet()
+            assertEquals(403,(runCatching {recipient.removeMessages(ids,true)}.exceptionOrNull() as RoomError).status)
+            recipient.removeMessages(ids,false)
+            assertFalse(recipient.snapshot().has("recalled"))
+            assertTrue(ids.all {File(files,it).exists()})
+            owner.upload("more".byteInputStream(),4,"later","image/png",true,"",album)
+            owner.removeMessages(ids,true)
+            assertTrue(ids.none {File(files,it).exists()})
+            recipient to ids
+        }
+        host().use {room->
+            assertEquals(200,guest.reconnect(room.url))
+            val snapshot=guest.snapshot()
+            val deleted=snapshot.getJSONArray("recalled")
+            assertEquals(ids,List(deleted.length()){deleted.getString(it)}.toSet())
+            val rows=snapshot.getJSONArray("messages")
+            assertEquals(listOf("later"),List(rows.length()){rows.getJSONObject(it)}.filter {it.has("file")}.map {it.getString("file")})
+        }
+    }
+
+    @Test fun recallOnlyRemovesUnmodifiedCopiesFromSameSession(){
+        val copies=mutableMapOf("one" to "photo","two" to "video","three" to "audio","other" to "photo")
+        copies.forEach {(uri,body)->
+            MediaReceipts.remember(storage,if(uri=="other")"other" else "room",if(uri=="other")"one" else uri,
+                uri,MediaReceipts.checksum(body.byteInputStream()))
+        }
+        copies["two"]="edited"
+        fun recall()=MediaReceipts.recall(RoomStorage(root,key),"room",setOf("one","two","three"),
+            {copies[it]?.byteInputStream()},{copies.remove(it)!=null})
+        recall()
+        recall()
+        assertEquals(mapOf("two" to "edited","other" to "photo"),copies)
+    }
+
     @Test fun stopRestartAndRediscoverWithSameToken(){
         val guest=host().use {room->
             val guest=room.add("Sam")

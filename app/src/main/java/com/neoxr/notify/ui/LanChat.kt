@@ -338,7 +338,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     var end by remember {mutableStateOf(false)}
     var dissolve by remember {mutableStateOf(false)}
     var panel by remember {mutableStateOf("")}
-    var selected by remember {mutableStateOf("")}
+    var selected by remember {mutableStateOf(emptyList<String>())}
     var quote by remember {mutableStateOf("")}
     var sending by remember {mutableStateOf(emptyList<OutgoingFile>())}
     DisposableEffect(client){onDispose {sending.forEach {it.control.cancel()}}}
@@ -430,15 +430,19 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         sendBatch(files)
     }
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
-    byId[selected]?.let {row->
+    if(selected.isNotEmpty() && selected.all {it in byId}){
+        val targets=selected.map {byId.getValue(it)}
+        val row=targets.first()
+        val ids=selected.toSet()
+        val body=targets.map {it.optString("text").ifBlank {it.optString("caption")}}.filter {it.isNotBlank()}.joinToString("\n")
         val mine=row.getString("sender")==client.id
-        val id=selected
+        val id=selected.first()
         @Composable
         fun actionItem(icon:Int,label:String,danger:Boolean=false,enabled:Boolean=true,click:()->Unit){
             val tint=if(danger)colors.error else colors.onSurface
             if(icon==R.drawable.chat_trash){
                 Row(Modifier.fillMaxWidth().clickable(interactionSource=remember {MutableInteractionSource()},indication=null,
-                    enabled=enabled,role=Role.Button){selected="";click()}.heightIn(min=48.dp).padding(horizontal=8.dp),
+                    enabled=enabled,role=Role.Button){selected=emptyList();click()}.heightIn(min=48.dp).padding(horizontal=8.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                     Glyph(icon,20,tint)
                     Text(label,color=tint,style=MaterialTheme.typography.labelLarge)
@@ -446,14 +450,14 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             }else DropdownMenuItem(text={Text(label)},leadingIcon={Glyph(icon,20)},
                 colors=MenuDefaults.itemColors(textColor=tint,leadingIconColor=tint),
                 contentPadding=PaddingValues(horizontal=8.dp),enabled=enabled,
-                onClick={selected="";click()})
+                onClick={selected=emptyList();click()})
         }
-        ModalBottomSheet(onDismissRequest={selected=""},containerColor=colors.surface,
+        ModalBottomSheet(onDismissRequest={selected=emptyList()},containerColor=colors.surface,
             sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
             Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=16.dp)
                 .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
                 Text(row.getString("name"),style=MaterialTheme.typography.titleMedium,color=memberColor(row),maxLines=1)
-                Text(row.optString("text",row.optString("caption",row.optString("file"))),style=MaterialTheme.typography.bodySmall,
+                Text(if(ids.size>1)t.tr("Album · ${ids.size} items","Album · ${ids.size} media") else body.ifBlank {row.optString("file")},style=MaterialTheme.typography.bodySmall,
                     color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                 Spacer(Modifier.height(5.dp))
                 HorizontalDivider()
@@ -465,16 +469,15 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                     }
                     HorizontalDivider()
                 }
-                val body=row.optString("text").ifBlank {row.optString("caption")}
                 if(body.isNotBlank())actionItem(R.drawable.line_copy,t.tr("Copy","Salin")){
                     copyText(c,"Notify",body,t.tr("Message copied","Pesan disalin"))
                 }
-                actionItem(R.drawable.chat_hide,t.tr("Delete for me","Hapus untuk saya")){execute {client.action("hide",id)}}
+                actionItem(R.drawable.chat_hide,t.tr("Delete for me","Hapus untuk saya")){execute {client.removeMessages(ids,false)}}
                 if(mine || admin)actionItem(R.drawable.chat_trash,t.tr("Delete for everyone","Hapus untuk semua"),true){
-                    execute {client.action("delete",id)}
+                    execute {client.removeMessages(ids,true)}
                 }
                 actionItem(R.drawable.chat_clear,t.tr("Clear chat","Bersihkan chat"),true){everyone=false;clear=true}
-                Button({selected=""},Modifier.fillMaxWidth()){Text(t.cancelColor)}
+                Button({selected=emptyList()},Modifier.fillMaxWidth()){Text(t.cancelColor)}
             }
         }
     }
@@ -673,7 +676,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({LanSession.invite()}){Text(t.tr("New code","Kode baru"))}})
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
-    val selectMessage=remember { {id:String->selected=id} }
+    val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
         RoomDots(Modifier.matchParentSize(),resumed && !albumPlaying)
@@ -845,7 +848,7 @@ private data class Bubble(val group:List<JSONObject>,val source:JSONObject?,val 
 @Composable
 private fun MessageBubble(
     bubble:Bubble,entering:Boolean,client:RoomClient,mine:Boolean,canReply:Boolean,
-    albumPlayer:(Boolean)->Unit,select:(String)->Unit,reply:(String)->Unit,jumpTo:(String)->Unit,highlight:String?
+    albumPlayer:(Boolean)->Unit,select:(List<String>)->Unit,reply:(String)->Unit,jumpTo:(String)->Unit,highlight:String?
 ){
     val t=LocalStrings.current
     val colors=MaterialTheme.colorScheme
@@ -859,6 +862,7 @@ private fun MessageBubble(
         return
     }
     val mid=row.getString("id")
+    fun hold()=select(group.map {it.getString("id")})
     var viewing by remember {mutableStateOf<String?>(null)}
     viewing?.let {id->
         MediaViewer(group,id,client,albumPlayer){viewing=null}
@@ -895,7 +899,7 @@ private fun MessageBubble(
                     slide=0f
                 }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
             }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                indication=null,onClick={},onLongClick={select(mid)}),
+                indication=null,onClick={},onLongClick={hold()}),
             shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
             border=if(LocalGlass.current)glassEdge() else null){
             val quoted=row.has("quote")
@@ -911,8 +915,8 @@ private fun MessageBubble(
                                 key(keyId){
                                     Box(Modifier.weight(1f).then(if(highlight==keyId)Modifier.border(3.dp,colors.primary,MaterialTheme.shapes.medium) else Modifier).combinedClickable(
                                         interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                                        indication=null,onClick={},onLongClick={select(keyId)})){
-                                        ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){select(keyId)}
+                                        indication=null,onClick={},onLongClick={hold()})){
+                                        ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){hold()}
                                     }
                                 }
                             }
@@ -925,7 +929,7 @@ private fun MessageBubble(
                     val read=bubble.seen
                     Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(tail.optLong("at")))+
                         (if(!mine)"" else if(read)"  ●" else "  ○"),Modifier.align(Alignment.End).padding(end=8.dp,bottom=4.dp),style=MaterialTheme.typography.labelSmall)
-                }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),openVisual={viewing=mid}){select(mid)} else ChatText(row.getString("text"))
+                }else if(attachment)ChatMedia(row,client,stamp+(if(!mine)"" else if(seen)"  ●" else "  ○"),openVisual={viewing=mid}){hold()} else ChatText(row.getString("text"))
             }
         }
     }

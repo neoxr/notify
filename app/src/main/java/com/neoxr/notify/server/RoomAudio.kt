@@ -28,6 +28,9 @@ internal object RoomAudio {
             if(change<0 && current.value?.playing==true)toggle()
         }.build()
 
+    fun removed(client:RoomClient,id:String){
+        scope.launch {if(owner===client && current.value?.id==id)close()}
+    }
     fun detach(client:RoomClient){
         scope.launch {if(owner===client)close()}
     }

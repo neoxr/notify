@@ -82,6 +82,15 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
         if(store==null)lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
     }
+    // Explicit recalls only. Local hides and quota eviction must never erase recipients' downloads.
+    private val recalled=ArrayDeque<String>()
+    private fun recall(id:String){
+        recalled.addLast(id)
+        if(recalled.size>512)recalled.removeFirst()
+        previews.remove(id)
+        tickets.entries.removeAll {it.value.file==id}
+        File(folder,id).delete()
+    }
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
     private val streams=Semaphore(8)
@@ -204,9 +213,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                         if(msg.has("size")){
                             total-=msg.getLong("size")
                             val fileId=msg.getString("id")
-                            previews.remove(fileId)
-                            tickets.entries.removeAll {it.value.file==fileId}
-                            File(folder,fileId).delete()
+                            recall(fileId)
                         }
                     }
                 }
@@ -264,13 +271,14 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         }
         store.write("room",JSONObject().put("identity",identity).put("serial",serial)
             .put("locked",locked).put("limit",limit).put("blocked",JSONArray(blocked))
-            .put("devices",devices).put("rows",JSONArray(history.toList())))
+            .put("recalled",JSONArray(recalled.toList())).put("devices",devices).put("rows",JSONArray(history.toList())))
     }
     private fun restore(data:JSONObject){
         identity=data.getString("identity")
         serial=data.getLong("serial")
         locked=data.getBoolean("locked")
         limit=data.getInt("limit")
+        data.optJSONArray("recalled")?.let {ids->repeat(ids.length()){recalled.addLast(ids.getString(it))}}
         val deny=data.getJSONArray("blocked")
         repeat(deny.length()){blocked.add(deny.getString(it))}
         val devices=data.getJSONArray("devices")
@@ -441,6 +449,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").toByteArray())
         var seen=-1L
         var sentVersion=-1L
+        var lastRecall:String?=null
         while(!stopped) {
             val packet=synchronized(monitor) {
                 if(seen==revision && id in listeners){
@@ -469,6 +478,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     if(sentVersion!=contentVersion) {
                         val cutoff=hiddenThrough[token] ?: 0L
                         data.put("messages",JSONArray(history.filter {it.getLong("seq")>cutoff && it.optString("id") !in hidden[token].orEmpty()}))
+                        if(lastRecall!=recalled.lastOrNull()){
+                            data.put("recalled",JSONArray(recalled.toList()))
+                            lastRecall=recalled.lastOrNull()
+                        }
                         sentVersion=contentVersion
                     }
                     val peer=sessions.values.firstOrNull {it.first in typing && it!=sessions[token]}
@@ -624,7 +637,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(all){
                     history.forEach {
                         if(it.has("size")) {
-                            File(folder,it.getString("id")).delete()
+                            recall(it.getString("id"))
                             total-=it.getLong("size")
                         }
                     }
@@ -795,6 +808,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     header(if(range==null)200 else 206,left,entry.getString("type"),extra)
                     val buffer=ByteArray(65536)
                     while(left>0){
+                        if(!file.isFile)return
                         val n=source.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
                         if(n<0)break
                         out.write(buffer,0,n)

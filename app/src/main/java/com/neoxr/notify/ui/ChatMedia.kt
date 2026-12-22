@@ -72,8 +72,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                 withContext(Dispatchers.IO){
                     val dest=requireNotNull(target ?: folderFile(c,name,mime))
                     try{
-                        requireNotNull(c.contentResolver.openOutputStream(dest,"wt")).use {client.download(id,it)}
-                        LanSession.saved(client,id,dest)
+                        LanSession.saveDownload(c,client,row,dest,target==null)
                     }catch(e:Exception){
                         runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,dest)}
                         throw e

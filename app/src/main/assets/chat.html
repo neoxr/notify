@@ -331,7 +331,7 @@ function autoSave(row){
   downloadQueue=downloadQueue.then(async()=>{
     if(user!==session||!automatic.has(row.sender)||!nodes.has(row.id))return
     const url=await fileURL(row,false)
-    if(session===user&&automatic.has(row.sender)){
+    if(session===user&&automatic.has(row.sender)&&nodes.has(row.id)){
       const link=document.createElement('a')
       link.download=row.file
       link.href=url
@@ -526,10 +526,19 @@ async function copyMessage(text){
 function menu(row){
   const dialog=$('actions')
   if(dialog.open)return
-  dialog.dataset.message=row.id
+  const ids=nodes.get(row.id)?.closest('.album')?.dataset.ids.split(',')||[row.id]
+  const targets=ids.map(find)
+  if(targets.some(item=>!item||item.sender!==row.sender))return
+  row=targets[0]
+  const body=targets.map(item=>item.text||item.caption).filter(Boolean).join('\n')
+  dialog.dataset.messages=ids.join(',')
+  const removeGroup=async everyone=>{
+    try{await post('action',{op:everyone?'deleteMany':'hideMany',ids})}
+    catch(e){toast(failure(e))}
+  }
   dialog.replaceChildren()
   add(dialog,'strong',row.name).style.color=nameColor(row)
-  add(dialog,'p',row.text||row.caption||row.file)
+  add(dialog,'p',ids.length>1?'Album · '+ids.length+tr(' media',' items'):body||row.file)
   add(dialog,'hr','')
   const icons={"copy":"M8 8h12v13H8z M4 16V3h12","reply":"M10 5L3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z","hide":"M3 3l18 18 M10 5c5-1 9 3 12 7l-3 4 M6 6l-4 6q8 11 16 5 M10 10a3 3 0 0 0 4 4","trash":"M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7","clear":"M3 5h18 M3 11h10 M3 17h8 M15 14l6 6 M21 14l-6 6","edit":"M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"}
   function option(icon,label,fn){
@@ -552,10 +561,10 @@ function menu(row){
       field.focus()
     })
   }
-  if(row.text||row.caption)option('copy',tr('Salin','Copy'),()=>copyMessage(row.text||row.caption))
+  if(body)option('copy',tr('Salin','Copy'),()=>copyMessage(body))
   if(writable||row.text||row.caption)add(dialog,'hr','')
-  option('hide',tr('Hapus untuk saya','Delete for me'),()=>action('hide',row.id))
-  if(me()?.admin||row.sender===user.id)option('trash',tr('Hapus untuk semua','Delete for everyone'),()=>action('delete',row.id))
+  option('hide',tr('Hapus untuk saya','Delete for me'),()=>removeGroup(false))
+  if(me()?.admin||row.sender===user.id)option('trash',tr('Hapus untuk semua','Delete for everyone'),()=>removeGroup(true))
   option('clear',tr('Bersihkan chat','Clear chat'),()=>$('clear').click())
   option('',tr('Batal','Cancel'),()=>{})
   dialog.showModal()
@@ -1396,7 +1405,11 @@ async function fileURL(row,preview){
     if(user!==session||!/^\/stream\/[a-f0-9-]{36}$/.test(ticket.url))throw Error()
     return ticket.url
   }
-  return URL.createObjectURL(await fetchAttachment((preview?'/preview/':'/file/')+row.id,stream.signal))
+  const item=nodes.get(row.id)?.querySelector('.attachment')
+  if(!item)throw Error()
+  const blob=await fetchAttachment((preview?'/preview/':'/file/')+row.id,item.transfer.signal)
+  if(!item.isConnected)throw Error()
+  return URL.createObjectURL(blob)
 }
 function markDownload(row){
   const meta=nodes.get(row.id)?.querySelector('.meta')
@@ -1752,6 +1765,7 @@ function voice(el,row,allowed){
   if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
 }
 function attachment(el,row){
+  el.transfer=new AbortController()
   el.className='attachment'
   const kind=row.type.split('/')[0], visual=['image','video'].includes(kind)
   const allowed=row.download!==false
@@ -1800,6 +1814,7 @@ function remove(el){
   if(ref)visible.unobserve(ref)
   const item=el.querySelector('.attachment')
   if(item){
+    item.transfer?.abort()
     visible.unobserve(item)
     if(activeAudio&&item.contains(activeAudio))closeMini()
     item.querySelector('audio')?.pause()
@@ -1872,7 +1887,7 @@ function display(data){
   if(!data.messages)return
   const log=$('log'), ids=new Set(data.messages.map(r=>r.id))
   const actions=$('actions')
-  if(actions.open && !ids.has(actions.dataset.message))actions.close()
+  if(actions.open && actions.dataset.messages.split(',').some(id=>!ids.has(id)))actions.close()
   let bottom=atBottom()||following,added=false
   const anchor=!bottom&&Array.from(log.children).find(el=>el.getBoundingClientRect().bottom>log.getBoundingClientRect().top&&el!==log.firstElementChild)
   const before=anchor&&anchor.getBoundingClientRect().top

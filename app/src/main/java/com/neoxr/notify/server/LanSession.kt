@@ -132,6 +132,41 @@ internal object LanSession {
         savedFiles.update {if(it[id]==uri)it-id else it}
     }
     private val downloads=Mutex()
+    private val recalls=Mutex()
+
+    // Only incoming media created in Notify's configured folder is managed by the room.
+    fun saveDownload(c:Context,next:RoomClient,row:JSONObject,target:android.net.Uri,managed:Boolean){
+        val id=row.getString("id")
+        val track=managed && row.optString("sender")!=next.id &&
+            row.optString("type").substringBefore('/') in setOf("image","video","audio")
+        val digest=if(track)java.security.MessageDigest.getInstance("SHA-256") else null
+        requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {out->
+            next.download(id,if(digest==null)out else java.security.DigestOutputStream(out,digest))
+        }
+        if(digest!=null){
+            val hash=java.util.Base64.getEncoder().encodeToString(digest.digest())
+            MediaReceipts.remember(RoomVault.get(c),next.token,id,target.toString(),hash)
+        }
+        synchronized(this){
+            if(id in next.recalled){
+                if(track)cleanDownloads(c,next,setOf(id))
+            }else saved(next,id,target)
+        }
+    }
+
+    private fun cleanDownloads(c:Context,next:RoomClient,ids:Set<String>){
+        scope.launch {
+            recalls.withLock {
+                runCatching {
+                    MediaReceipts.recall(RoomVault.get(c),next.token,ids,{value->
+                        c.contentResolver.openInputStream(android.net.Uri.parse(value))
+                    },{value->
+                        android.provider.DocumentsContract.deleteDocument(c.contentResolver,android.net.Uri.parse(value))
+                    })
+                }
+            }
+        }
+    }
     fun autoSave(id:String,enabled:Boolean){
         automatic.update {if(enabled) it+id else it-id}
     }
@@ -145,8 +180,7 @@ internal object LanSession {
                 try {
                     val target=requireNotNull(folderFile(c,row.getString("file"),row.getString("type")))
                     dest=target
-                    requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {next.download(row.getString("id"),it)}
-                    saved(next,row.getString("id"),target)
+                    saveDownload(c,next,row,target,true)
                 } catch(_:Exception){
                     dest?.let {runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,it)}}
                     val t=stringsFor(SettingsRepository.get(c).settings.value.language)
@@ -179,6 +213,17 @@ internal object LanSession {
                             val items=data.optJSONArray("messages")
                             val rows=if(items==null) state.value.rows else mergeChatRows(state.value.rows,items)
                             if(items!=null){
+                                data.optJSONArray("recalled")?.let {list->
+                                    val ids=(0 until list.length()).map {list.getString(it)}.toSet()
+                                    val fresh=ids-next.recalled
+                                    next.recalled=ids
+                                    if(fresh.isNotEmpty()){
+                                        savedFiles.update {it-fresh}
+                                        cleanDownloads(c,next,fresh)
+                                    }
+                                }
+                                val active=RoomAudio.track.value?.id
+                                if(active!=null && rows.none {it.optString("id")==active})RoomAudio.removed(next,active)
                                 val previous=seen
                                 if(previous!=null) rows.filter {it.has("file") && it.optString("id") !in previous}.forEach {receive(c,next,it)}
                                 if(previous!=null && !visible){

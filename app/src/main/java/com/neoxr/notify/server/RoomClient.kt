@@ -62,6 +62,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
     @Volatile var origin=origin
         private set
     private val uri get()=URI(origin)
+    var recalled:Set<String> = emptySet()
     fun profile()=JSONObject().put("mode","guest").put("origin",origin).put("token",token).put("id",id).put("ticket",ticket).put("exit",exit)
     // Probe an untrusted discovery result without forwarding the bearer token.
     fun reconnect(candidate:String):Int {

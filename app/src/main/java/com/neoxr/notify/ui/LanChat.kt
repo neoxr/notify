@@ -452,12 +452,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 contentPadding=PaddingValues(horizontal=8.dp),enabled=enabled,
                 onClick={selected=emptyList();click()})
         }
-        val glass=LocalGlass.current
-        ModalBottomSheet(onDismissRequest={selected=emptyList()},
-            containerColor=if(glass)glassSurfaceColor(darkAlpha=.84f,lightAlpha=.90f) else colors.surface,
-            scrimColor=if(glass)glassScrimColor() else androidx.compose.material3.BottomSheetDefaults.ScrimColor,
+        ModalBottomSheet(onDismissRequest={selected=emptyList()},containerColor=colors.surface,
             sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
-            if(glass)GlassWindowBlur(32)
             Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=16.dp)
                 .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
                 Text(row.getString("name"),style=MaterialTheme.typography.titleMedium,color=memberColor(row),maxLines=1)
@@ -577,7 +573,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     } }
     if(confirmBatch){
         val canDelete=admin || picked.all {byId[it]?.optString("sender")==client.id}
-        GlassAlertDialog(onDismissRequest={confirmBatch=false},
+        AlertDialog(onDismissRequest={confirmBatch=false},
             title={Text(t.tr("Delete selected messages?","Hapus pesan terpilih?"))},
             text={Column{
                 Text(picked.size.toString()+" · "+if(everyone && canDelete)t.tr("Delete for everyone","Hapus untuk semua") else t.tr("Delete for me","Hapus untuk saya"))
@@ -644,7 +640,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             }
         }
     }
-    if(clear) GlassAlertDialog(onDismissRequest={clear=false},
+    if(clear) AlertDialog(onDismissRequest={clear=false},
         title={Text(t.tr("Clear chat?","Bersihkan chat?"))},
         text={Column {
             Text(if(everyone)t.tr("Permanently delete messages and shared files for everyone?","Hapus permanen pesan dan file bersama untuk semua peserta?")
@@ -659,7 +655,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         confirmButton={TextButton({val all=everyone;clear=false;execute {client.clear(all)}},enabled=!busy){
             Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)
         }},dismissButton={TextButton({clear=false}){Text(t.cancelColor)}})
-    if(end) GlassAlertDialog(onDismissRequest={end=false;dissolve=false},
+    if(end) AlertDialog(onDismissRequest={end=false;dissolve=false},
         title={Text(if(host || dissolve)t.tr("End room?","Bubarkan ruang?") else t.tr("Leave room?","Keluar dari ruang?"))},
         text={Text(if(host || dissolve)t.tr("Revoke all devices and permanently delete chat and shared files on this host. To keep the room, choose Stop server instead.",
             "Semua akses dicabut. Riwayat dan file bersama di host dihapus permanen. Pilih Matikan server untuk mempertahankan ruang.")
@@ -668,7 +664,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             if(host)LanSession.stopHost() else if(remote)client.action("end") else LanSession.leave(c,client)
         }},enabled=!busy){Text(t.tr("Confirm","Konfirmasi"))}},
         dismissButton={TextButton({end=false;dissolve=false}){Text(t.cancelColor)}})
-    if(host && show && invite.isNotEmpty()) GlassAlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
+    if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             EndpointRow(client.origin)
@@ -959,9 +955,8 @@ private fun MessageBubble(
                     slide=0f
                 }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
             }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                indication=null,onClick={},onLongClick={hold()})
-            .let{if(!mine && LocalGlass.current)it.frostedGlass(shape,subtle=true) else it},
-            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)androidx.compose.ui.graphics.Color.Transparent else colors.surface,
+                indication=null,onClick={},onLongClick={hold()}),
+            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
             border=if(LocalGlass.current)glassEdge() else null){
             val quoted=row.has("quote")
             val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp)

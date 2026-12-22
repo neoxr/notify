@@ -94,12 +94,8 @@ private fun ColorEditor(initial: Color, close: () -> Unit, apply: (String) -> Un
     var hex by rememberSaveable { mutableStateOf(initial.hex()) }
     val valid = hexPattern.matches(hex)
     val color = if (valid) resolveAccent(hex) else initial
-    val glass = LocalGlass.current
     ModalBottomSheet(onDismissRequest = close,
-        containerColor = if (glass) glassSurfaceColor(darkAlpha = .84f, lightAlpha = .90f) else MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = if (glass) glassScrimColor() else BottomSheetDefaults.ScrimColor,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        if (glass) GlassWindowBlur(32)
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(t.customColor, style = MaterialTheme.typography.titleMedium)

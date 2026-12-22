@@ -416,7 +416,7 @@ private fun HistoryCard(
             if (expanded && !masked && image != null) HistoryPicture(item,image)
             if (expanded || actions) Row(Modifier.horizontalScroll(rememberScrollState())) {
                 var snooze by remember { mutableStateOf(false) }
-                if (snooze) GlassAlertDialog(onDismissRequest={snooze=false},
+                if (snooze) AlertDialog(onDismissRequest={snooze=false},
                     title={ Text(t.tr("Remind me in","Ingatkan lagi dalam")) },
                     text={ Column { for (n in listOf(5,10,30,60)) TextButton({
                         snooze=false

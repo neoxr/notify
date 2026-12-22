@@ -78,7 +78,7 @@ internal fun StorageControls(s: AppSettings, r: SettingsRepository) {
         val store = HistoryStore.get(c)
         val rows = store.items.value
         val count = rows.size - retain(rows,next,System.currentTimeMillis()).size
-        GlassAlertDialog(onDismissRequest = { pending=null },title = { Text(t.tr("Apply changes?","Terapkan perubahan?")) },
+        AlertDialog(onDismissRequest = { pending=null },title = { Text(t.tr("Apply changes?","Terapkan perubahan?")) },
             text = { Text(t.tr("$count entries will be permanently removed.","$count entri akan dihapus permanen.")) },
             confirmButton = { TextButton({
                 r.update { it.copy(retention=next.retention,capacity=next.capacity) }

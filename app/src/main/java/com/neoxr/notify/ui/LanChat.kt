@@ -454,10 +454,10 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         }
         val glass=LocalGlass.current
         ModalBottomSheet(onDismissRequest={selected=emptyList()},
-            containerColor=if(glass)glassSurfaceColor(darkAlpha=.72f,lightAlpha=.82f) else colors.surface,
-            scrimColor=if(glass)androidx.compose.ui.graphics.Color.Black.copy(alpha=if(isDarkTheme()).34f else .18f) else androidx.compose.material3.BottomSheetDefaults.ScrimColor,
+            containerColor=if(glass)glassSurfaceColor(darkAlpha=.84f,lightAlpha=.90f) else colors.surface,
+            scrimColor=if(glass)glassScrimColor() else androidx.compose.material3.BottomSheetDefaults.ScrimColor,
             sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
-            if(glass)GlassWindowBlur(24)
+            if(glass)GlassWindowBlur(32)
             Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=16.dp)
                 .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
                 Text(row.getString("name"),style=MaterialTheme.typography.titleMedium,color=memberColor(row),maxLines=1)
@@ -959,8 +959,9 @@ private fun MessageBubble(
                     slide=0f
                 }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
             }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
-                indication=null,onClick={},onLongClick={hold()}),
-            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
+                indication=null,onClick={},onLongClick={hold()})
+            .let{if(!mine && LocalGlass.current)it.frostedGlass(shape,subtle=true) else it},
+            shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)androidx.compose.ui.graphics.Color.Transparent else colors.surface,
             border=if(LocalGlass.current)glassEdge() else null){
             val quoted=row.has("quote")
             val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp)

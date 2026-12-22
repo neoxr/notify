@@ -89,10 +89,11 @@ import org.json.JSONObject
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
                                 IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_options),name)}
                                 DropdownMenu(menu,{menu=false},
+                                    modifier=if(glass)Modifier.glassSheenOverlay() else Modifier,
                                     shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                                    containerColor=if(glass)glassSurfaceColor(darkAlpha=.70f,lightAlpha=.82f) else MaterialTheme.colorScheme.surfaceContainer,
+                                    containerColor=if(glass)glassSurfaceColor(darkAlpha=.84f,lightAlpha=.89f) else MaterialTheme.colorScheme.surfaceContainer,
                                     tonalElevation=if(glass)0.dp else 3.dp,
-                                    shadowElevation=if(glass)12.dp else 3.dp,
+                                    shadowElevation=if(glass)16.dp else 3.dp,
                                     border=if(glass)glassDialogEdge() else null){
                                     if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                                         leadingIcon={Glyph(if(silenced)R.drawable.chat_unmute else R.drawable.chat_mute,19)},
@@ -246,12 +247,14 @@ import org.json.JSONObject
         AnimatedVisibility(visibleState=state,
             enter=fadeIn(tween(150))+scaleIn(tween(150),initialScale=.94f,transformOrigin=pivot),
             exit=fadeOut(tween(150))+scaleOut(tween(150),targetScale=.96f,transformOrigin=pivot)){
-            Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
-                shape=if(glass)androidx.compose.foundation.shape.RoundedCornerShape(20.dp) else MaterialTheme.shapes.large,
-                color=if(glass)glassSurfaceColor(darkAlpha=.70f,lightAlpha=.82f) else MaterialTheme.colorScheme.surface,
+            val popupShape=if(glass)androidx.compose.foundation.shape.RoundedCornerShape(20.dp) else MaterialTheme.shapes.large
+            Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max)
+                .let{if(glass)it.frostedGlass(popupShape) else it},
+                shape=popupShape,
+                color=if(glass)androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
                 border=if(glass)glassDialogEdge() else null,
                 tonalElevation=if(glass)0.dp else 4.dp,
-                shadowElevation=if(glass)12.dp else 4.dp){
+                shadowElevation=if(glass)16.dp else 4.dp){
                 Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)
             }
         }

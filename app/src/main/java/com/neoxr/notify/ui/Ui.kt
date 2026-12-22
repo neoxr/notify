@@ -47,10 +47,15 @@ fun formatTimestamp(timestamp: Long): String {
 
 @Composable
 fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large,
-        color=if(LocalGlass.current)MaterialTheme.colorScheme.surface.copy(.72f) else MaterialTheme.colorScheme.surface,
-        contentColor=MaterialTheme.colorScheme.onSurface,
-        border=if(LocalGlass.current)glassEdge() else null) {
+    val glass = LocalGlass.current
+    val shape = MaterialTheme.shapes.large
+    Surface(
+        modifier = if (glass) Modifier.frostedGlass(shape, subtle = true) else Modifier,
+        shape = shape,
+        color = if (glass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (glass) glassEdge() else null
+    ) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()

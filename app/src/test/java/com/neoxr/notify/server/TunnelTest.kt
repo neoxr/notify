@@ -10,6 +10,9 @@ import org.junit.Test
 class TunnelTest {
     private val origin="https://chat.example.com"
     @Test fun cloudInviteRequiresTrustedFormat(){
+        assertEquals(origin,cloudOrigin("chat.example.com/"))
+        assertEquals(origin to "A2BC99",cloudInvitation("chat.example.com/#a2bc99"))
+        assertNull(cloudOrigin("http://chat.example.com"))
         assertEquals(origin to "A2BC99",cloudInvitation(" https://CHAT.example.com/#a2bc99 "))
         for(link in listOf(origin,"$origin/#123456","$origin/path#A2BC99","$origin/#A2BC99#X",
             "http://192.168.1.2:7777/#A2BC99","https://user@chat.example.com/#A2BC99")){
@@ -67,7 +70,9 @@ class TunnelTest {
             }
             val guest=post("join",JSONObject().put("code",room.code).put("name","Guest"))
             val token=guest.getString("token")
+            post("action",JSONObject().put("op","profile").put("name","NewGuest").put("avatar","data:image/jpeg;base64,/9j/AA=="),token)
             val initial=post("sync",JSONObject(),token)
+            assertTrue(initial.getJSONArray("members").toString().contains("NewGuest"))
             owner.send("Hello")
             val update=post("sync",JSONObject().put("cursor",initial.getString("cursor")),token)
             assertEquals("Hello",update.getJSONArray("messages").getJSONObject(1).getString("text"))

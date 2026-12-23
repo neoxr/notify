@@ -14,11 +14,12 @@ internal fun tunnelOrigin(raw:String):String?=runCatching {
 }.getOrNull()
 
 // The invite code stays in the fragment. Only send it in the join request.
+internal fun cloudOrigin(raw:String)=tunnelOrigin(if("://" in raw)raw else "https://"+raw.trim())
 internal fun cloudInvitation(raw:String):Pair<String,String>? {
     val link=raw.trim()
     val code=link.substringAfter('#',"").uppercase()
     if(!com.neoxr.notify.push.validCode(code))return null
-    val origin=tunnelOrigin(link.substringBefore('#')) ?: return null
+    val origin=cloudOrigin(link.substringBefore('#')) ?: return null
     return origin to code
 }
 

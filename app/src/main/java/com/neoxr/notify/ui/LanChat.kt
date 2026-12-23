@@ -69,6 +69,7 @@ internal fun attachmentInfo(c:Context,uri:Uri):AttachmentInfo {
 }
 
 private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean,val album:String,val caption:String){
+    var completed by mutableStateOf(false)
     var visible by mutableStateOf(true)
     var failed by mutableStateOf(false)
     var percent by mutableIntStateOf(0)
@@ -89,7 +90,7 @@ private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl) {
     control.checkActive()
     val info=attachmentInfo(c,uri)
-    val limit=LanSession.state.value.limit*1048576L
+    val limit=LanSession.rooms.first {it.client.value===client}.state.value.limit*1048576L
     if((info.bytes ?: 0)>limit)throw RoomError(413)
     val source=try {c.contentResolver.openInputStream(uri)}catch(_:java.io.IOException){null}
     if(source==null)throw RoomError(416)
@@ -125,15 +126,22 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
 
 @Composable
 internal fun LanChat() {
+    val slot by LanSession.selected.collectAsStateWithLifecycle()
+    key(slot){ RoomPage(LanSession.rooms[slot]) }
+}
+
+@Composable private fun RoomPage(session:ChatSession) {
+    val cloud=session.slot==2
+    val tunnel=session.slot==1
     val t=LocalStrings.current
     val c=LocalContext.current.applicationContext
-    val client by LanSession.client.collectAsStateWithLifecycle()
-    val mode by LanSession.mode.collectAsStateWithLifecycle()
-    val configured by LanSession.tunnel.collectAsStateWithLifecycle()
-    var tunnel by remember(mode,configured){mutableStateOf(mode=="paused" && configured.isNotEmpty())}
+    val client by session.client.collectAsStateWithLifecycle()
+    val mode by session.mode.collectAsStateWithLifecycle()
+    val configured by session.tunnel.collectAsStateWithLifecycle()
+
     var publicUrl by remember(mode,configured){mutableStateOf(if(mode=="paused")configured else "")}
-    val endpoint=remember(publicUrl){tunnelOrigin(publicUrl)}
-    val notice by LanSession.notice.collectAsStateWithLifecycle()
+    val endpoint=remember(publicUrl){if(cloud)cloudOrigin(publicUrl) else tunnelOrigin(publicUrl)}
+    val notice by session.notice.collectAsStateWithLifecycle()
     // An active invite can outlive the tab. Only creating a room or tapping Invite opens it.
     val inviteDialog=remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
@@ -178,26 +186,28 @@ internal fun LanChat() {
     }
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         if(client==null) Text(Channel.Chat.title(t),style=MaterialTheme.typography.headlineMedium)
+        val tabs=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud")
+        Chips(tabs,tabs[session.slot]){if(!busy)LanSession.selected.value=tabs.indexOf(it)}
         if(status.isNotEmpty()) Text(status,color=MaterialTheme.colorScheme.error)
         if(busy && client==null) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
         val active=client
         if(active==null && mode in listOf("paused","host","guest")){
-            val previousPort by LanSession.hostPort.collectAsStateWithLifecycle()
+            val previousPort by session.hostPort.collectAsStateWithLifecycle()
             var custom by remember(tunnel,previousPort){mutableStateOf(if(tunnel && previousPort>0)previousPort.toString() else "")}
             Column(Modifier.verticalScroll(rememberScrollState())){
                 Panel(t.tr("Permanent room","Ruang permanen")){
                     if(mode=="paused"){
-                        RoomMode(tunnel){tunnel=it;status=""}
+
                         if(tunnel)TunnelAddress(publicUrl){publicUrl=it}
                         if(!tunnel)Text(t.tr("Server stopped. Leave port blank to reuse the previous port.","Server mati. Kosongkan port untuk memakai port sebelumnya."))
                         PortField(custom,true,false,tunnel){custom=it}
                         if(tunnel)parseRoomPort(custom)?.let {TunnelCommand(it)}
-                        Button({run {LanSession.resumeHost(c,custom.toIntOrNull(),if(tunnel)requireNotNull(endpoint) else "")}},enabled=!busy && (!tunnel || endpoint!=null) && ((!tunnel && custom.isBlank()) || parseRoomPort(custom)!=null)){
+                        Button({run {session.resumeHost(c,custom.toIntOrNull(),if(tunnel)requireNotNull(endpoint) else "")}},enabled=!busy && (!tunnel || endpoint!=null) && ((!tunnel && custom.isBlank()) || parseRoomPort(custom)!=null)){
                             Text(t.tr("Start server","Aktifkan server"))
                         }
                     }else{
                         Text(if(configured.isNotEmpty())t.tr("Starting tunnel origin… Check the port.","Menyiapkan server tunnel… Periksa port.") else t.tr("Connecting… Waiting for LAN","Menyambungkan… Menunggu LAN"))
-                        if(mode=="host")TextButton({run {LanSession.pause(c)}}){
+                        if(mode=="host")TextButton({run {session.pause(c)}}){
                             Glyph(R.drawable.chat_stop_server,19)
                             Spacer(Modifier.width(8.dp))
                             Text(t.tr("Stop server","Matikan server"))
@@ -207,10 +217,10 @@ internal fun LanChat() {
             }
         }else if(active==null) {
             if(notice.isNotEmpty())Text(if(notice=="ended")t.tr("Room dissolved","Ruang sudah dibubarkan") else t.tr("Access revoked","Akses dicabut"))
-            if(mode=="ended")TextButton({run {LanSession.stopResponder(c)}}){
+            if(mode=="ended")TextButton({run {session.stopResponder(c)}}){
                 Text(t.tr("Stop notifying offline devices","Berhenti memberi tahu perangkat offline"))
             }
-            var cloud by remember {mutableStateOf(false)}
+
             val remote=cloud || tunnel
             var name by remember {mutableStateOf(android.os.Build.MODEL.take(32))}
             var address by remember {mutableStateOf("")}
@@ -251,19 +261,10 @@ internal fun LanChat() {
                     code=key
                     val display=name.trim().ifBlank {"Guest-"+java.util.UUID.randomUUID().toString().take(5)}
                     name=display
-                    run {LanSession.join(c,RoomClient(target).join(key,display))}
+                    run {session.join(c,RoomClient(target).join(key,display))}
                 }.onFailure {status=t.tr("Invalid QR or wrong connection mode","QR salah atau mode koneksi tidak cocok")}
             }
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                val local=t.tr("Local","Lokal")
-                val selected=when {cloud->"Cloud"; tunnel->"Tunnel"; else->local}
-                Chips(listOf(local,"Tunnel","Cloud"),selected){ option->
-                    if(option!=selected){
-                        cloud=option=="Cloud"
-                        tunnel=option=="Tunnel"
-                        publicUrl="";code="";address="";status=""
-                    }
-                }
                 if(cloud){
                     CloudAddress(publicUrl){value->
                         val invite=cloudInvitation(value)
@@ -284,7 +285,7 @@ internal fun LanChat() {
                     PortField(custom,true,taken,tunnel){custom=it;status=""}
                     if(tunnel && chosen!=null && !taken)TunnelCommand(chosen)
                     Button({val raw=custom;run {
-                        LanSession.host(c,ip,name.trim(),requireNotNull(chosen),if(tunnel)requireNotNull(endpoint) else "")
+                        session.host(c,ip,name.trim(),requireNotNull(chosen),if(tunnel)requireNotNull(endpoint) else "")
                         inviteDialog.value=true
                         prefs.edit().putString(if(tunnel)"tunnelPort" else "port",raw).apply()
                     }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && (if(tunnel)endpoint!=null else ip.isNotEmpty()) && name.isNotBlank()){
@@ -304,14 +305,14 @@ internal fun LanChat() {
                     if(!remote && origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
                     else if(!remote)Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
-                    Button({run {LanSession.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
+                    Button({run {session.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
                         Modifier.fillMaxWidth(),enabled=!busy && (remote || parseRoomPort(port)!=null) && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
                     }
                 }
             }
         } else key(active) {
-            ChatRoom(active,busy,inviteDialog,::run)
+            ChatRoom(session,active,busy,inviteDialog,::run)
         }
     }
 }
@@ -337,14 +338,14 @@ internal fun shouldFollowTail(
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
+private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext
     val t=LocalStrings.current
     val host=client.id=="host"
-    val configured by LanSession.tunnel.collectAsStateWithLifecycle()
+    val configured by session.tunnel.collectAsStateWithLifecycle()
     val shareUrl=if(host && configured.isNotEmpty())configured else client.origin
-    val invite by LanSession.invitation.collectAsStateWithLifecycle()
-    val state by LanSession.state.collectAsStateWithLifecycle()
+    val invite by session.invitation.collectAsStateWithLifecycle()
+    val state by session.state.collectAsStateWithLifecycle()
     val messages=state.rows
     var selecting by remember {mutableStateOf(false)}
     var picked by remember {mutableStateOf(emptySet<String>())}
@@ -358,11 +359,11 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     }
     val groups=remember(messages,selecting){if(selecting)messages.map {listOf(it)} else chatAlbums(messages)}
     val connected=state.connected
-    val offline by LanSession.offline.collectAsStateWithLifecycle()
+    val offline by session.offline.collectAsStateWithLifecycle()
     var rescan by remember {mutableStateOf(false)}
     if(rescan)QrScanner({rescan=false}){raw->
         rescan=false
-        runCatching {LanSession.scan(raw.substringBefore('#'))}.onFailure {
+        runCatching {session.scan(raw.substringBefore('#'))}.onFailure {
             android.widget.Toast.makeText(c,t.tr("Invalid LAN QR","QR LAN tidak valid"),android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -448,7 +449,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 if(item.control.isCancelled)continue
                 try {
                     transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control)
-                    item.visible=false
+                    item.completed=true
                 }catch(e:Exception){
                     if(item.control.isCancelled)continue
                     if(e is CancellationException)throw e
@@ -464,9 +465,12 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         val first=info.indexOfFirst {it.mime.substringBefore('/') in listOf("image","video")}
         val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index],allow,album,if(index==first)caption else "")}
         upload=emptyList()
-        sending=sending.filter {it.visible}+files
+        sending=sending.filter {it.visible && !it.completed}+files
         sendBatch(files)
     }
+    var profile by remember {mutableStateOf(false)}
+    val myself=state.members.find {it.optString("id")==client.id}
+    if(profile && myself!=null)ProfileEditor(myself,client){profile=false}
     if(panel.isNotEmpty())RoomPanel(panel,state,client,{panel=""},execute)
     if(selected.isNotEmpty() && selected.all {it in byId}){
         val targets=selected.map {byId.getValue(it)}
@@ -521,9 +525,9 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     }
     LifecycleResumeEffect(client) {
         resumed=true
-        LanSession.visible=true
-        LanSession.read(c)
-        onPauseOrDispose {resumed=false;LanSession.visible=false}
+        session.visible=true
+        session.read(c)
+        onPauseOrDispose {resumed=false;session.visible=false}
     }
     var lastSeq by remember {mutableLongStateOf(-1L)}
     var pending by remember {mutableStateOf(emptySet<String>())}
@@ -655,13 +659,14 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             }
         }
         if(!host && offline)TextButton({rescan=true}){Text(t.tr("Scan QR","Pindai QR"))}
-        if(host) TextButton({LanSession.invite();show=true}) {Text(t.tr("Invite","Undang"))}
+        if(host) TextButton({session.invite();show=true}) {Text(t.tr("Invite","Undang"))}
         IconButton({end=true},enabled=!busy){
             Icon(painterResource(R.drawable.chat_exit),if(host)t.tr("End room","Bubarkan ruang") else t.tr("Leave","Keluar"))
         }
         Box {
             IconButton({menu=true}){Icon(painterResource(R.drawable.chat_options),t.tr("Room options","Opsi ruang"))}
             RoomOptions(menu,{menu=false}) {
+                if(myself!=null)ProfileHeader(myself){menu=false;profile=true}
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_hide,19)},text={Text(t.tr("Select","Pilih"))},enabled=selectable.isNotEmpty(),onClick={menu=false;selecting=true})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(if(admin)t.tr("Trusted devices","Perangkat tepercaya") else t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
@@ -669,7 +674,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 if(admin)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                     leadingIcon={Glyph(R.drawable.chat_stop_server,19)},
-                    text={Text(t.tr("Stop server","Matikan server"))},onClick={menu=false;execute {LanSession.pause(c)}})
+                    text={Text(t.tr("Stop server","Matikan server"))},onClick={menu=false;execute {session.pause(c)}})
                 if(admin && !host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                     text={Text(t.tr("End room","Bubarkan ruang"),color=colors.error)},onClick={menu=false;dissolve=true;end=true})
                 HorizontalDivider()
@@ -699,7 +704,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             "Semua akses dicabut. Riwayat dan file bersama di host dihapus permanen. Pilih Matikan server untuk mempertahankan ruang.")
             else t.tr("Only this device will lose access.","Hanya perangkat ini yang kehilangan akses."))},
         confirmButton={Button({val remote=dissolve;end=false;dissolve=false;execute {
-            if(host)LanSession.stopHost() else if(remote)client.action("end") else LanSession.leave(c,client)
+            if(host)session.stopHost() else if(remote)client.action("end") else session.leave(c,client)
         }},enabled=!busy){Text(t.tr("Confirm","Konfirmasi"))}},
         dismissButton={TextButton({end=false;dissolve=false}){Text(t.cancelColor)}})
     if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
@@ -711,7 +716,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 var reachable by remember {mutableStateOf<Boolean?>(null)}
                 LaunchedEffect(shareUrl,attempt){
                     reachable=null
-                    reachable=withContext(Dispatchers.IO){runCatching {LanSession.checkTunnel()}.getOrDefault(false)}
+                    reachable=withContext(Dispatchers.IO){runCatching {session.checkTunnel()}.getOrDefault(false)}
                 }
                 Text("Tunnel · ${client.origin}",style=MaterialTheme.typography.labelSmall)
                 when(reachable){
@@ -730,7 +735,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             Text(t.tr("Open the address in a browser or use Notify. One guest per invite, valid for 5 minutes.",
                 "Buka alamat di browser atau pakai Notify. Satu tamu per undangan, berlaku 5 menit."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
-        dismissButton={TextButton({LanSession.invite()}){Text(t.tr("New code","Kode baru"))}})
+        dismissButton={TextButton({session.invite()}){Text(t.tr("New code","Kode baru"))}})
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
@@ -786,7 +791,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                                 Text(row.optString("text",row.optString("file")),maxLines=3,overflow=TextOverflow.Ellipsis)
                             }
                         }
-                    }else MessageBubble(bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
+                    }else MessageBubble(sender,bubble,row.optString("id")==enteringId,client,mine,writable && editing.isEmpty(),onAlbum,selectMessage,replyTo,jumpTo,highlight?.takeIf {id->group.any {it.optString("id")==id}})
                 }
             }
         }
@@ -809,25 +814,31 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     }
     if(sending.any {it.visible})Column(Modifier.heightIn(max=166.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
         sending.filter {it.visible}.forEach {item->
+            LaunchedEffect(item,item.completed){if(item.completed){delay(3500);item.visible=false}}
+            val tone=when {item.completed->androidx.compose.ui.graphics.Color(0xff15aa74);item.failed->colors.error;else->androidx.compose.ui.graphics.Color(0xffef6437)}
             Row(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh,MaterialTheme.shapes.medium).padding(start=12.dp),
                 verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f).padding(vertical=9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                    Text(item.info.name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                Box(Modifier.size(38.dp,44.dp).background(colors.surfaceVariant,MaterialTheme.shapes.small),contentAlignment=Alignment.Center){
+                    Text(item.info.name.substringAfterLast('.',"FILE").take(4).uppercase(),Modifier.background(tone,RoundedCornerShape(4.dp)).padding(3.dp),
+                        style=MaterialTheme.typography.labelSmall,color=androidx.compose.ui.graphics.Color.White)
+                }
+                Column(Modifier.weight(1f).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        Text(item.info.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                        Text(when{item.completed->"✓ "+t.tr("Completed","Selesai");item.failed->t.tr("Failed","Gagal");else->item.percent.toString()+"%"},style=MaterialTheme.typography.labelSmall)
+                    }
+                    LinearProgressIndicator(progress={if(item.completed)1f else item.percent/100f},modifier=Modifier.fillMaxWidth().clip(CircleShape),color=tone)
                     fun size(n:Long)=android.text.format.Formatter.formatShortFileSize(c,n)
-                    val amount=if(item.total>0)item.percent.toString()+"% · "+size(item.sent)+" / "+size(item.total)
-                        else t.tr("Preparing…","Menyiapkan…")
-                    Text(if(item.failed)t.tr("Failed","Gagal")+" · "+amount else amount,
-                        color=if(item.failed)colors.error else colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
-                    if(item.total>0)LinearProgressIndicator(progress={item.percent/100f},modifier=Modifier.fillMaxWidth(),
-                        color=if(item.failed)colors.error else colors.primary)
+                    Text(if(item.total>0)size(item.sent)+" / "+size(item.total) else t.tr("Preparing…","Menyiapkan…"),
+                        color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                 }
                 if(item.failed)TextButton({item.retry();sendBatch(listOf(item))},enabled=!busy && writable){
                     Text(t.tr("Retry","Coba lagi"))
                 }
                 IconButton({
-                    if(!item.failed)item.control.cancel()
-                    if(item.failed || item.control.isCancelled){item.visible=false;sending=sending-item}
-                },enabled=item.failed || item.percent<100){
+                    if(!item.completed && !item.failed)item.control.cancel()
+                    if(item.completed || item.failed || item.control.isCancelled){item.visible=false;sending=sending-item}
+                },enabled=item.completed || item.failed || item.percent<100){
                     Icon(painterResource(R.drawable.chat_cancel),t.cancelColor+" "+item.info.name,Modifier.size(18.dp))
                 }
             }
@@ -951,7 +962,7 @@ private fun TunnelCommand(port:Int){
 private fun CloudAddress(value:String,change:(String)->Unit){
     val t=LocalStrings.current
     val browser=androidx.compose.ui.platform.LocalUriHandler.current
-    val origin=tunnelOrigin(value)
+    val origin=cloudOrigin(value)
     OutlinedTextField(value,{change(it.trim().take(280))},Modifier.fillMaxWidth(),singleLine=true,
         label={Text(t.tr("Worker URL or invite link","URL Worker atau tautan undangan"))},
         placeholder={Text("https://chat.example.com")},isError=value.isNotEmpty() && origin==null,
@@ -1004,7 +1015,7 @@ private data class Bubble(val group:List<JSONObject>,val source:JSONObject?,val 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
-    bubble:Bubble,entering:Boolean,client:RoomClient,mine:Boolean,canReply:Boolean,
+    sender:JSONObject?,bubble:Bubble,entering:Boolean,client:RoomClient,mine:Boolean,canReply:Boolean,
     albumPlayer:(Boolean)->Unit,select:(List<String>)->Unit,reply:(String)->Unit,jumpTo:(String)->Unit,highlight:String?
 ){
     val t=LocalStrings.current
@@ -1040,7 +1051,11 @@ private fun MessageBubble(
         horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
         verticalArrangement=Arrangement.spacedBy(5.dp)){
         Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
-            Text((if(mine)t.tr("You","Kamu") else row.getString("name"))+
+            if(!mine){
+                ChatAvatar(sender ?: row,26)
+                Spacer(Modifier.width(7.dp))
+            }
+            Text((if(mine)t.tr("You","Kamu") else sender?.optString("name") ?: row.getString("name"))+
                 (if(bubble.admin) " · Admin" else ""),
                 Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
                 style=MaterialTheme.typography.labelSmall,color=if(mine)colors.onSurfaceVariant else memberColor(row))

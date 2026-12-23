@@ -30,7 +30,7 @@ internal fun setTree(c:Context,uri:Uri?){
     if(uri!=null)c.contentResolver.takePersistableUriPermission(uri,flags)
     tree(c)?.takeIf {it!=uri}?.let{runCatching {c.contentResolver.releasePersistableUriPermission(it,flags)}}
     prefs(c).edit().putString("folder",uri?.toString()).apply()
-    if(uri==null)com.neoxr.notify.server.LanSession.automatic.value=emptySet()
+    if(uri==null)com.neoxr.notify.server.LanSession.rooms.forEach {it.automatic.value=emptySet()}
 }
 internal data class FolderLabel(val name:String,val parent:String="")
 

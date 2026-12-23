@@ -233,6 +233,8 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         .put("op",if(everyone)"deleteMany" else "hideMany").put("ids",org.json.JSONArray(ids.toList()))){_,_->Unit}
     fun clear(all:Boolean)=request("/clear",JSONObject().put("all",all)){_,_->Unit}
     fun typing(active:Boolean)=request("/typing",JSONObject().put("active",active)){_,_->Unit}
+    fun updateProfile(name:String,photo:String)=request("/action",JSONObject()
+        .put("op","profile").put("name",name).put("avatar",photo)){_,_->Unit}
     fun action(op:String,key:String="",value:Boolean=false)=request("/action",JSONObject()
         .put("op",op).put("id",key).put("value",value)){_,_->Unit}
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}

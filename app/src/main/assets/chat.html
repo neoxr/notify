@@ -2,7 +2,7 @@
 <html lang="id">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Notify · LAN Chat</title>
+<title>Notify · Chat</title>
 <link rel="stylesheet" href="/plyr/plyr.css">
 <style>
 @font-face{font-family:Jakarta;src:url(/regular.ttf);font-weight:400;font-display:swap}
@@ -276,12 +276,111 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 .zoom .adjacent.movie{background-color:#111;padding-bottom:var(--video-bar);background-origin:content-box}
 .zoom .adjacent.busy:after{content:"";position:absolute;left:calc(50% - 12px);top:calc(50% - 12px);height:24px;width:24px;border-radius:50%;border:3px solid #aaa8;border-top-color:white;animation:albumWait .8s linear infinite}
 @keyframes albumWait{to{transform:rotate(360deg)}}
+#welcome{position:relative}
+#openAppearance{position:absolute;right:20px;top:30px}
+#drive{width:100%;background:var(--ink);color:var(--paper);display:flex;justify-content:center;align-items:center;gap:10px;margin:20px 0 8px}
+#drive svg{width:19px;height:19px}
+#cloudTools,.cloudRow,#swatches,.customColor{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#cloudTools{flex-wrap:wrap;margin:14px 0}
+#cloudTools button{margin:0;background:var(--bg);color:var(--ink);flex:auto;padding:10px}
+#look,#invitation{position:fixed;inset:0;max-height:90dvh;text-align:left}
+#look label{margin:13px 0 5px}
+#look input[type=range]{padding:0;accent-color:var(--ink)}
+#swatches button{background:var(--swatch);min-width:0;width:10%;aspect-ratio:1;padding:0;margin:4px 0;border-radius:100%;border:1px solid #80808030}
+#swatches button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+#customAccent{width:48px;height:32px;padding:2px 4px;cursor:pointer}
+#invitation{text-align:center}
+#invitePin{display:block;font-size:24px;letter-spacing:4px;font-weight:700;margin-bottom:10px}
+#qr svg{width:min(220px,100%);height:auto;display:block;margin:16px auto;border-radius:12px}
+#settings .memberActions{flex-wrap:wrap}
+#settings .memberActions button{white-space:normal}
+#welcome,dialog,#room{border-radius:var(--corner,24px)}
+#room article .bubble,#room article .attachment,#room .album{border-radius:min(10px,var(--corner,14px))}
+body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
+#log article .bubble{line-height:1.5}
+@media(max-width:600px){#room{border-radius:0}#room .tools{gap:2px}#room .tools button{padding:9px}}
+
+#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:12px;overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
+
+/* Shared chat controls */
+:is(#welcome,#settings,#actions,#profileEdit,#look,#batchConfirm,#uploadPanel,#cloudTools,#invitation) button:not(#swatches button),
+#transfers>div,.pin span,#roomNotice,dialog .person,dialog input:not([type=range],[type=checkbox]),dialog select,dialog textarea,#name,#mini,#message{border-radius:var(--corner)}
+:is(input:not([type=range],[type=checkbox],#code),select,textarea,.pin span){
+  transition:box-shadow .22s ease,background .22s ease,border-color .22s ease
+}
+:is(input:not([type=range],[type=checkbox],#code),select,textarea):is(:hover,:focus-visible),.pin:is(:hover,:focus-within) span{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent)
+}
+#look #customAccent{appearance:none;border-radius:50%;width:38px;height:38px;padding:3px;overflow:hidden;border:1px solid var(--line)}
+#customAccent::-webkit-color-swatch-wrapper{padding:0}
+#customAccent::-webkit-color-swatch{border:none;border-radius:50%}
+#customAccent::-moz-color-swatch{border:none;border-radius:50%}
+dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
+@media(prefers-reduced-motion:no-preference){
+  dialog:not(.viewer),dialog::backdrop{opacity:0;transition:opacity .17s ease,translate .17s ease,display .18s allow-discrete,overlay .18s allow-discrete}
+  dialog:not(.viewer){translate:0 6px}
+  dialog[open]:not(.viewer),dialog[open]::backdrop{opacity:1;translate:0;animation:none}
+  @starting-style{dialog[open]:not(.viewer),dialog[open]::backdrop{opacity:0}dialog[open]:not(.viewer){translate:0 6px}}
+}
+#myProfile,#photoButton{display:flex;align-items:center;width:100%;gap:14px;margin:0 0 16px;background:var(--bg);text-align:left;padding:14px}
+#myProfile{justify-content:space-between}
+#myProfile div{min-width:0}
+#myProfile strong{display:block;font-size:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#myProfile div span{color:var(--muted);font-weight:400}
+#photoButton,#profileEdit .cloudRow{margin-top:18px}
+#profileError{color:var(--ink);margin-top:8px}
+.portrait{display:inline-grid;place-items:center;flex:none;vertical-align:middle;width:32px;height:32px;border-radius:50%;background:var(--paper);color:var(--ink);font-weight:700;overflow:hidden}
+.portrait img{width:100%;height:100%;object-fit:cover}
+#log small .portrait{width:25px;height:25px;margin-right:7px;background:var(--bg)}
+:is(#myProfile,#photoButton) .portrait{width:46px;height:46px;outline:2px solid var(--action);outline-offset:2px}
+#room button.readMore{display:block;margin:5px 0 0;background:none;color:inherit;padding:0;font-size:13px;text-decoration:underline}
+#toast:not([hidden]){--tone:#df5146;display:flex;align-items:center;gap:12px;pointer-events:auto;padding:12px;border-radius:var(--corner);color:var(--ink);background:color-mix(in srgb,var(--tone) 12%,var(--paper));box-shadow:0 5px 30px #10111816;text-align:left}
+#toast.info{--tone:#5483f6}#toast.success{--tone:#17b583}#toast.neutral{--tone:#808080}#toast.warning{--tone:#fb9323}
+#toast b,#toast button{flex:none;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 75%,transparent);color:var(--tone);border-radius:10px;font-size:21px;padding:0;width:36px;height:36px}
+#toast button{background:transparent;color:var(--muted);margin:0;font-weight:400}
+#toast strong,#toast span{display:block;overflow-wrap:anywhere}
+#toast span{font-size:13px;font-weight:400}
+#transfers>div{--bar:#ef602b;gap:14px;padding:14px 16px;box-shadow:0 2px 9px #0000000a;border-radius:var(--corner)}
+#transfers .complete{--bar:#11ab76}
+#transfers b{position:relative;isolation:isolate;border-radius:5px;padding:2px 5px;font-size:10px;color:white;background:var(--bar);margin:8px 4px 0 0}
+#transfers b:before{content:"";position:absolute;inset:-15px -5px -6px 5px;clip-path:polygon(0 0,67% 0,100% 28%,100% 100%,0 100%);border-radius:5px;background:var(--line);z-index:-2}
+#transfers b:after{content:"";position:absolute;inset:0;background:var(--bar);border-radius:inherit;z-index:-1}
+#transfers .detail{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}
+#transfers output{max-width:130px}
+#transfers .complete output{color:var(--bar)}
+#transfers progress,#transfers small{grid-column:1/-1;margin:0}
+#transfers progress{accent-color:var(--bar);border:none;border-radius:4px;overflow:hidden}
+#transfers progress::-webkit-progress-bar{background:var(--line)}
+#transfers progress::-webkit-progress-value{background:var(--bar);transition:width .15s}
+#room .voice{padding:10px;transition:background .2s,color .2s;border-radius:var(--corner);min-width:0}
+#room .voice.playing{background:#19191c;color:#fff}
+.voice .stopAudio{display:none}
+.voice.playing .stopAudio,.voice.playing button:first-child{display:grid;place-items:center;margin:0;background:#ffffff12;color:#ff735f;padding:0;width:32px;height:32px;border-radius:50%;flex:none}
+.voice.playing output{color:#ff9586;font-variant-numeric:tabular-nums}
+.voice.playing .wave{background:#ffffff08;border-radius:8px;height:42px;margin:5px 0}
+.voice.playing .wave:after{content:"";position:absolute;pointer-events:none;left:var(--position,0%);height:100%;width:2px;background:#ff644d;border-radius:2px}
+.ask .warningLine{background:color-mix(in srgb,#faaa40 12%,var(--paper));border-radius:var(--corner);display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:14px}
+.warningLine b{color:#e4942d;font-size:23px}
+.ask button{border-radius:var(--corner);margin-top:12px}
 </style>
 <body hidden>
 <main id="welcome">
 <div id="roomNotice" role="status" hidden></div>
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
-<h1>Gabung chat LAN</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
+<button class="soft" id="openAppearance" type="button">Appearance</button>
+<dialog id="look">
+  <strong id="lookTitle"></strong>
+  <label for="lookTheme"></label><select id="lookTheme"></select>
+  <label id="accentLabel"></label><div id="swatches"></div>
+  <label class="customColor"><span></span><input type="color" id="customAccent"></label>
+  <label for="lookFont"></label><select id="lookFont"></select>
+  <label for="lookSize"></label><input type="range" min="85" max="125" step="5" id="lookSize">
+  <label for="lookCorner"></label><select id="lookCorner"></select>
+  <label for="lookOverlay"></label><input type="range" min="0" max="85" step="5" id="lookOverlay">
+  <label for="lookLanguage"></label><select id="lookLanguage"></select>
+  <div class="cloudRow"><button class="soft" id="resetLook"></button><button id="saveLook"></button></div>
+</dialog>
+<h1>Gabung Chat</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
 <form id="join">
 <label for="name">Nama tampilan</label><input id="name" maxlength="32" placeholder="Nama kamu" required autocomplete="nickname">
 <label for="code">Kode dari pembuat ruang</label>
@@ -290,7 +389,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <p>Gunakan Wi-Fi tepercaya. Koneksi HTTP lokal tidak terenkripsi. Semua peserta bisa membaca riwayat dan mengunduh file.</p>
 </main>
 <main id="room" hidden>
-<header><div class="logo"></div><div><strong id="heading">LAN Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
+<header><div class="logo"></div><div><strong id="heading">Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
@@ -305,7 +404,16 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
+<dialog id="profileEdit">
+<strong></strong>
+<button type="button" class="soft" id="photoButton"></button>
+<input hidden id="photoFile" type="file" accept="image/*">
+<input id="profileName" maxlength="32" autocomplete="nickname">
+<p id="profileError" role="alert"></p>
+<div class="cloudRow"><button id="profileBack" class="soft"></button><button id="profileSave"></button></div>
+</dialog>
 <dialog id="settings">
+<button class="soft" id="myProfile"></button>
 <div class="tabs"><button id="participants"></button><button id="stats"></button></div>
 <section id="people"></section>
 <button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
@@ -376,10 +484,103 @@ let stats=false,panelKey=''
 $('participants').onclick=()=>{stats=false;panel()}
 $('stats').onclick=()=>{stats=true;panel()}
 const audioExt={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/webm':'weba'}
+function ask(text,initial){
+  return new Promise(resolve=>{
+    const box=add(document.body,'dialog','','ask')
+    const detail=add(box,'div','','warningLine')
+    add(detail,'b',initial===undefined?'⚠':'ⓘ')
+    add(detail,'strong',text)
+    const field=initial===undefined?null:add(box,'input','')
+    if(field){field.value=initial;field.ariaLabel=text}
+    const buttons=add(box,'div','','cloudRow')
+    button(buttons,tr('Batal','Cancel'),()=>box.close())
+    button(buttons,tr('Lanjut','Continue'),()=>box.close('yes')).className=''
+    box.onclose=()=>{
+      resolve(box.returnValue==='yes'?(field?field.value:true):null)
+      setTimeout(()=>box.remove(),190)
+    }
+    box.showModal()
+    field?.select()
+  })
+}
+function portrait(parent,p){
+  const avatar=add(parent,'span','','portrait')
+  if(p?.avatar?.startsWith('data:image/jpeg;base64,')){
+    const img=add(avatar,'img','')
+    img.alt=''
+    img.src=p.avatar
+  }else avatar.textContent=Array.from(p?.name||'?')[0].toUpperCase()
+}
+let photo=''
+$('myProfile').onclick=()=>{
+  const person=me()
+  if(!person)return
+  photo=person.avatar||''
+  const dialog=$('profileEdit')
+  dialog.querySelector('strong').textContent=tr('Edit profil','Edit profile')
+  $('profileName').value=person.name
+  $('profileName').ariaLabel=tr('Nama tampilan','Display name')
+  $('profileSave').textContent=tr('Simpan','Save')
+  $('profileBack').textContent=tr('Batal','Cancel')
+  $('profileError').textContent=''
+  showPhoto()
+  dialog.showModal()
+}
+function showPhoto(){
+  $('photoButton').replaceChildren()
+  portrait($('photoButton'),{name:me()?.name,avatar:photo})
+  $('photoButton').append(tr('Pilih foto','Choose photo'))
+}
+$('profileBack').onclick=()=>$('profileEdit').close()
+$('photoButton').onclick=()=>$('photoFile').click()
+$('photoFile').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  e.target.value=''
+  $('profileSave').disabled=true
+  try{
+    const image=await createImageBitmap(file)
+    const size=Math.min(image.width,image.height)
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=96
+    canvas.getContext('2d').drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,96,96)
+    image.close()
+    photo=canvas.toDataURL('image/jpeg',.72)
+    showPhoto()
+  }catch{$('profileError').textContent=tr('Foto tidak valid','Invalid photo')}
+  finally{$('profileSave').disabled=false}
+}
+$('profileSave').onclick=async()=>{
+  const name=$('profileName').value.trim()
+  if(!name)return $('profileName').focus()
+  const changed=photo && photo!==me()?.avatar
+  $('profileSave').disabled=true
+  try{
+    await post('action',{op:'profile',name,avatar:photo})
+    if(changed){
+      const a=document.createElement('a')
+      a.href=photo
+      a.download='Chat-profile.jpg'
+      a.click()
+    }
+    try{localStorage.setItem('lanName',name)}catch{}
+    $('profileEdit').close()
+    $('settings').close()
+    toast(tr('Profil diperbarui','Profile updated'),'success')
+  }catch(e){$('profileError').textContent=failure(e)}
+  finally{$('profileSave').disabled=false}
+}
+
 function panel(){
-  const key=JSON.stringify([stats,locked,offline,members.map(p=>[p.id,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
+  const key=JSON.stringify([stats,locked,offline,members.map(p=>[p.id,p.name,p.avatar,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
   if(key===panelKey)return
   panelKey=key
+  const profile=$('myProfile')
+  profile.replaceChildren()
+  const details=add(profile,'div','')
+  add(details,'strong',me()?.name||'')
+  add(details,'span',tr('Edit profil','Edit profile'))
+  portrait(profile,me())
   $('participants').textContent=(me()?.admin?tr('Perangkat tepercaya','Trusted devices'):tr('Peserta','Participants'))+' · '+members.length
   $('stats').textContent=tr('Statistik riwayat','History statistics')
   $('participants').classList.toggle('active',!stats)
@@ -389,12 +590,12 @@ function panel(){
   box.replaceChildren()
   if(!stats){
     if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
-    if(me()?.admin)button(box,tr('Bubarkan ruang','End room'),()=>{
-      if(confirm(tr('Cabut semua akses dan hapus permanen riwayat serta file di host?','Revoke all access and permanently delete history and files on the host?')))action('end')
+    if(me()?.admin)button(box,tr('Bubarkan ruang','End room'),async()=>{
+      if(await ask(tr('Cabut semua akses dan hapus permanen riwayat serta file di host?','Revoke all access and permanently delete history and files on the host?')))action('end')
     })
     for(const p of members){
       const item=add(box,'div','','person')
-      add(item,'span',Array.from(p.name)[0],'avatar').style.color=nameColor(p)
+      portrait(item,p)
       const line=add(item,'div','')
       add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
       if(me()?.admin && p.id!=='host')add(line,'small',p.device+' · '+(offline?'—':p.online?'Online':'Offline')+' · '+p.id.slice(0,6))
@@ -410,8 +611,8 @@ function panel(){
         const actions=add(line,'div','','memberActions')
         const control=(icon,label,fn)=>prependIcon(button(actions,label,fn),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
-        control('revoke',tr('Cabut akses','Revoke access'),()=>{if(confirm(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
-        control('kick',tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
+        control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
+        control('kick',tr('Keluarkan','Kick'),async()=>{if(await ask(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
       }
     }
     return
@@ -520,7 +721,7 @@ async function copyMessage(text){
         if(!document.execCommand('copy'))throw Error()
       }finally{field.remove()}
     }
-    toast(tr('Pesan disalin','Message copied'))
+    toast(tr('Pesan disalin','Message copied'),'success')
   }catch{toast(tr('Gagal menyalin','Copy failed'))}
 }
 function menu(row){
@@ -698,7 +899,7 @@ for(const e of ['wheel','touchstart','pointerdown','keydown'])timeline.addEventL
 new ResizeObserver(refreshLatest).observe(timeline)
 function jumpTo(id){
   const node=nodes.get(id)
-  if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'));return}
+  if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'),'neutral');return}
   following=false
   const pos=node.getBoundingClientRect().top-timeline.getBoundingClientRect().top
   timeline.scrollTo({top:timeline.scrollTop+pos-Math.max(0,(timeline.clientHeight-node.offsetHeight)/2),behavior:'smooth'})
@@ -714,7 +915,7 @@ function quoteCard(id,composer=false){
   ref.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();ref.click()}}
   ref.version=source?JSON.stringify([id,source.text]):'deleted'
   const col=add(ref,'div','')
-  if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'));return ref}
+  if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'),'neutral');return ref}
   add(col,'b',source.sender===user.id?tr('Kamu','You'):source.name)
   const visual=/^(image|video)\//.test(source.type)
   const icon=source.type?.startsWith('audio/')?'♫ ':source.type?.startsWith('video/')?'▶ ':source.file&&!visual?'📄 ':''
@@ -742,8 +943,14 @@ function decorate(el,row){
   const admin=person?.admin??row.admin
   if(!mine||admin){
     if(!name){name=document.createElement('small');el.prepend(name)}
-    const label=row.name+(admin?' · Admin':'')
-    if(name.textContent!==label)name.textContent=label
+    const label=(person?.name||row.name)+(admin?' · Admin':'')
+    if(name.dataset.label!==label || name.dataset.avatar!==(person?.avatar||'')){
+      name.replaceChildren()
+      if(!mine)portrait(name,person||row)
+      name.append(label)
+      name.dataset.label=label
+      name.dataset.avatar=person?.avatar||''
+    }
     name.style.color=mine?'inherit':nameColor(row)
   }else name?.remove()
   if(row.quote){
@@ -1001,9 +1208,9 @@ const languages={
   "送信",
   "보내기"
  ],
- "Join LAN Chat": [
-  "LAN チャットに参加",
-  "LAN 채팅 참여"
+ "Join Chat": [
+  "チャットに参加",
+  "채팅 참여"
  ],
  "Send messages and files over the same Wi-Fi.": [
   "同じ Wi-Fi でメッセージとファイルを送信。",
@@ -1025,9 +1232,9 @@ const languages={
   "信頼できる Wi-Fi のみを使用。HTTP は暗号化されず、全員が履歴とファイルを閲覧できます。",
   "신뢰하는 Wi-Fi만 사용하세요. HTTP는 암호화되지 않으며 모든 참여자가 기록과 파일을 볼 수 있습니다."
  ],
- "LAN Chat": [
-  "LAN チャット",
-  "LAN 채팅"
+ "Chat": [
+  "チャット",
+  "채팅"
  ],
  "Connecting…": [
   "接続中…",
@@ -1074,7 +1281,12 @@ async function configure(){
   const root=document.documentElement
   try{
     const style=await (await fetch('/style',{signal:AbortSignal.timeout?.(5000)})).json()
-    lang=style.lang||'id'
+    Object.assign(defaults,{
+      theme:style.amoled?'amoled':(style.dark?'dark':'light')+(style.glass?'Blur':''),
+      accent:style.accent||defaults.accent,font:style.system?'system':'jakarta',language:style.lang||'id'
+    })
+    try{appearance={...defaults,...JSON.parse(localStorage.getItem('notify.appearance')||'{}')}}catch{}
+    lang=appearance.language
     en=lang!=='id'
     root.classList.toggle('dark',!!style.dark)
     root.classList.toggle('glass',!!style.glass)
@@ -1085,11 +1297,11 @@ async function configure(){
   }catch{}
   if(en){
     root.lang=lang
-    document.title=title='Notify · '+local('LAN Chat')
-    const labels={'h1':'Join LAN Chat','#welcome p':'Send messages and files over the same Wi-Fi.',
+    document.title=title='Notify · '+local('Chat')
+    const labels={'h1':'Join Chat','#welcome p':'Send messages and files over the same Wi-Fi.',
       '[for=name]':'Display name','[for=code]':'Invitation code','#enter':'Join room',
       '#welcome p:last-child':'Use trusted Wi-Fi. Local HTTP is unencrypted. Everyone in the room can read its history and download files.',
-      '#heading':'LAN Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
+      '#heading':'Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
       '#selectMessages':'Select','#clear':'Clear chat','#done':'Done'}
     for(const [selector,label] of Object.entries(labels))document.querySelector(selector).textContent=local(label)
     $('name').placeholder=local('Your name')
@@ -1100,8 +1312,94 @@ async function configure(){
   if(location.protocol==='https:')document.querySelector('#welcome p:last-child').textContent=tr(
     'Tunnel HTTPS melalui Cloudflare. Semua peserta bisa membaca riwayat dan mengunduh file yang diizinkan.',
     'HTTPS tunnel via Cloudflare. Room members can read the history and download permitted files.')
+  document.body.append($('look'))
+  settingsUI()
+  button($('settings'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
   document.querySelector('header .logo').append(document.querySelector('.brand svg').cloneNode(true))
 }
+const startup=new URLSearchParams(location.search)
+const defaults={theme:'system',accent:'#b8f45b',font:'jakarta',corner:'soft',size:100,overlay:40,
+  language:navigator.language.startsWith('id')?'id':'en'}
+let cloudConfigured=false
+let appearance={...defaults}
+try{Object.assign(appearance,JSON.parse(localStorage.getItem('notify.appearance')||'{}'))}catch{}
+const systemDark=matchMedia('(prefers-color-scheme: dark)')
+function applyLook(){
+  const root=document.documentElement
+  const {theme,font,corner,size,accent}=appearance
+  const dark=theme==='system'?systemDark.matches:['dark','darkBlur','amoled'].includes(theme)
+  root.classList.toggle('dark',dark)
+  root.classList.toggle('glass',theme.endsWith('Blur'))
+  for(const [key,color] of [['--bg','#000'],['--paper','#111']]){
+    if(theme==='amoled')root.style.setProperty(key,color)
+    else root.style.removeProperty(key)
+  }
+  root.style.setProperty('--corner',({soft:14,round:24,square:4})[corner]+'px')
+  root.style.setProperty('--overlay',appearance.overlay+'%')
+  root.style.setProperty('--scale',size/100)
+  root.style.setProperty('--action',accent)
+  const [r,g,b]=accent.slice(1).match(/../g).map(hex=>{
+    const c=parseInt(hex,16)/255
+    return c<=.04045?c/12.92:((c+.055)/1.055)**2.4
+  })
+  root.style.setProperty('--on',.2126*r+.7152*g+.0722*b>.18?'black':'white')
+  document.body.style.fontFamily=font==='system'?'system-ui,sans-serif':'Jakarta,system-ui,sans-serif'
+  for(const sw of $('swatches').children)sw.setAttribute('aria-pressed',sw.value===accent)
+}
+systemDark.onchange=applyLook
+function settingsUI(){
+  const label=tr('Tampilan','Appearance')
+  $('openAppearance').textContent=$('lookTitle').textContent=label
+  $('openAppearance').onclick=()=>$('look').showModal()
+  function choose(id,key,title,options){
+    const field=$(id)
+    document.querySelector('[for='+id+']').textContent=title
+    for(const [k,v] of Object.entries(options))field.add(new Option(v,k))
+    field.onchange=()=>{appearance[key]=field.value;applyLook()}
+  }
+  const sys=tr('Sistem','System')
+  choose('lookTheme','theme',tr('Tema','Theme'),{system:sys,light:tr('Terang','Light'),dark:tr('Gelap','Dark'),darkBlur:'Dark Blur',lightBlur:'Light Blur',amoled:'AMOLED'})
+  choose('lookFont','font','Font',{jakarta:'Plus Jakarta Sans',system:sys})
+  choose('lookCorner','corner',tr('Sudut kartu','Card corners'),{square:tr('Kotak','Square'),soft:'Soft',round:tr('Bulat','Round')})
+  choose('lookLanguage','language',tr('Bahasa','Language'),{en:'English',id:'Bahasa Indonesia',ja:'日本語',ko:'한국어'})
+  $('accentLabel').textContent=tr('Warna aksen','Accent color')
+  document.querySelector('.customColor span').textContent=tr('Warna sendiri','Custom color')
+  for(const color of ['#b8f45b','#6be9bd','#84d6ff','#c4abff','#ffa6cc','#ff9682','#ffbf78','#ffda60']){
+    const sw=button($('swatches'),'',()=>{appearance.accent=$('customAccent').value=color;applyLook()})
+    sw.setAttribute('aria-label',color)
+    sw.style.setProperty('--swatch',sw.value=color)
+  }
+  $('customAccent').oninput=e=>{appearance.accent=e.target.value;applyLook()}
+  $('lookSize').oninput=()=>{
+    appearance.size=+$('lookSize').value
+    document.querySelector('[for=lookSize]').textContent=tr('Ukuran teks','Text size')+' · '+appearance.size+'%'
+    applyLook()
+  }
+  $('lookOverlay').oninput=()=>{
+    appearance.overlay=+$('lookOverlay').value
+    document.querySelector('[for=lookOverlay]').textContent='Overlay · '+appearance.overlay+'%'
+    applyLook()
+  }
+  const refresh=()=>{
+    for(const key of ['theme','font','corner','size','overlay','language'])$('look'+key[0].toUpperCase()+key.slice(1)).value=appearance[key]
+    $('customAccent').value=appearance.accent
+    $('lookSize').oninput()
+    $('lookOverlay').oninput()
+  }
+  refresh()
+  let saved={...appearance}
+  $('resetLook').textContent=tr('Atur ulang','Reset')
+  $('resetLook').onclick=()=>{appearance={...defaults};refresh()}
+  $('saveLook').textContent=tr('Simpan','Save')
+  $('saveLook').onclick=()=>{
+    try{localStorage.setItem('notify.appearance',JSON.stringify(appearance))}catch{return}
+    saved={...appearance}
+    $('look').close()
+    if(appearance.language!==lang)location.reload()
+  }
+  $('look').onclose=()=>{appearance={...saved};refresh()}
+}
+
 const roomKey='notify.lan.ticket'
 let offline=false
 function roomNotice(message){
@@ -1188,7 +1486,7 @@ configure().catch(()=>{}).then(async()=>{
 $('options').onclick=()=>{panel();$('settings').showModal()}
 $('done').onclick=()=>$('settings').close()
 $('clear').onclick=async()=>{
-  if(!confirm(tr('Sembunyikan riwayat chat untuk sesi ini saja? Peserta lain tetap bisa membacanya.','Clear this session’s chat? Other participants keep their history.')))return
+  if(!await ask(tr('Sembunyikan riwayat chat untuk sesi ini saja? Peserta lain tetap bisa membacanya.','Clear this session’s chat? Other participants keep their history.')))return
   try{await post('clear',{all:false});$('settings').close()}
   catch(e){$('settings').close();toast(failure(e))}
 }
@@ -1210,8 +1508,10 @@ function cancelEdit(){
   controls()
 }
 $('cancel').onclick=cancelEdit
-function chatText(parent,text,cls){
+function chatText(parent,text,cls,expanded=false){
   const box=add(parent,'div','',cls)
+  const full=text
+  if(!expanded&&text.length>350)text=Array.from(text).slice(0,350).join('')+'…'
   let start=0
   for(const match of text.matchAll(/(?:https?:\/\/|www\.)[^\s<>"']+/gi)){
     if(match.index&&/[\w@]/.test(text[match.index-1]))continue
@@ -1228,6 +1528,16 @@ function chatText(parent,text,cls){
     start=match.index+label.length
   }
   box.append(text.slice(start))
+  if(full!==text){
+    const more=add(box,'button',tr('Baca selengkapnya','Read more'),'readMore')
+    more.onclick=e=>{
+      e.stopPropagation()
+      const holder=document.createElement('div')
+      const expanded=chatText(holder,full,cls,true)
+      for(const item of [...box.childNodes])if(item.nodeName!=='BLOCKQUOTE')item.remove()
+      box.append(...expanded.childNodes)
+    }
+  }
   return box
 }
 function renderText(el,row,mine){
@@ -1263,12 +1573,24 @@ function ding(){
   tone.connect(gain);gain.connect(sound.destination)
   tone.start();tone.stop(t+.36)
 }
-function toast(text){
+function toast(text,kind='error'){
   clearTimeout(timer)
-  $('toast').classList.remove('out')
-  $('toast').textContent=text
-  $('toast').hidden=false
-  timer=setTimeout(()=>{ $('toast').classList.add('out');timer=setTimeout(()=>$('toast').hidden=true,240) },2700)
+  const box=$('toast')
+  box.className=kind
+  box.replaceChildren()
+  const [icon,label]=({error:['⊘',tr('Gagal','Error')],success:['✓',tr('Berhasil','Success')],info:['✉',tr('Pesan baru','New message')],warning:['⚠',tr('Perhatian','Warning')],neutral:['ⓘ','Chat']})[kind]
+  add(box,'b',icon)
+  const detail=add(box,'div','')
+  add(detail,'strong',label)
+  add(detail,'span',text)
+  function hide(){
+    clearTimeout(timer)
+    box.classList.add('out')
+    timer=setTimeout(()=>box.hidden=true,220)
+  }
+  button(box,'×',hide).ariaLabel=tr('Tutup','Close')
+  box.hidden=false
+  timer=setTimeout(hide,3400)
 }
 function validate(){
   const code=$('code')
@@ -1753,12 +2075,17 @@ function voice(el,row,allowed){
     if(activeAudio===audio)$('mini').querySelector('progress').value=audio.currentTime/audio.duration
     seek.disabled=false
     seek.value=1000*audio.currentTime/audio.duration
+    wave.style.setProperty('--position',seek.value/10+'%')
     timer.textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
     bars.forEach((b,i)=>b.classList.toggle('played',i/bars.length<seek.value/1000))
   }
   seek.oninput=()=>{audio.currentTime=audio.duration*seek.value/1000;refresh()}
   audio.ontimeupdate=audio.onloadedmetadata=refresh
+  const stop=button(box,'■',()=>{audio.pause();audio.currentTime=0;if(activeAudio===audio)closeMini()})
+  stop.className='stopAudio'
+  stop.ariaLabel=tr('Berhenti','Stop')
   audio.onplay=()=>{
+    box.classList.add('playing')
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
     activeAudio=audio
     $('mini').hidden=false
@@ -1771,7 +2098,7 @@ function voice(el,row,allowed){
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
   audio.onended=()=>{if(activeAudio===audio)closeMini()}
-  audio.onpause=()=>{if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  audio.onpause=()=>{box.classList.remove('playing');if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
   play.onclick=async()=>{
     const request=++playRequest
     if(!audio.paused){audio.pause();return}
@@ -1947,7 +2274,7 @@ function display(data){
     if(!mine&&!initial){
       autoSave(row)
       if(document.hidden)document.title='('+(++unread)+') '+title
-      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event);ding()}
+      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event,'info');ding()}
     }
     if(mine)bottom=true
   }
@@ -2122,11 +2449,13 @@ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDe
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')
+  const badge=add(row,'b',file.name.split('.').pop().slice(0,4).toUpperCase())
   const detail=add(row,'div','','detail')
   add(detail,'span',file.name)
   const percent=add(detail,'output','')
   const progress=add(detail,'progress','')
   progress.max=file.size
+  const amount=add(detail,'small','')
   const retry=add(row,'button',tr('Coba lagi','Retry'),'retry')
   retry.hidden=true
   const cancel=add(row,'button','×','soft')
@@ -2134,7 +2463,8 @@ function transferRow(file){
   const task={controller:new AbortController(),row,cancel,file,retry,percent,
     update(sent){
       progress.value=sent
-      percent.textContent=Math.floor(100*sent/file.size)+'% · '+sizeText(sent)+' / '+sizeText(file.size)
+      percent.textContent=Math.floor(100*sent/file.size)+'%'
+      amount.textContent=sizeText(sent)+' / '+sizeText(file.size)
     }}
   task.update(0)
   cancel.onclick=()=>{
@@ -2187,7 +2517,10 @@ async function runBatch(batch,allow,album){
       try{
         if(!writable)throw Error(tr('Hanya baca','Read only'))
         await upload(task.file,task,allow,task.caption||'',album)
-        task.row.remove()
+        task.percent.textContent='✓ '+tr('Selesai','Completed')
+        task.row.classList.add('complete')
+        task.cancel.disabled=false
+        setTimeout(()=>{task.row.remove();$('transfers').hidden=!$('transfers').childElementCount},3500)
       }catch(err){
         if(task.controller.signal.aborted)continue
         task.cancel.disabled=false

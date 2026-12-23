@@ -10,10 +10,11 @@ import javax.crypto.SecretKey
 
 internal object RoomVault {
     private const val alias="notify.lan.v1"
-    private var storage:RoomStorage?=null
-    fun exists(c:Context)=File(c.noBackupFilesDir,"lan/profile").exists()
-    @Synchronized fun get(c:Context):RoomStorage {
-        storage?.let {return it}
+    private val storage=mutableMapOf<Int,RoomStorage>()
+    fun root(c:Context,slot:Int)=File(c.noBackupFilesDir,if(slot==0)"lan" else "lan-$slot")
+    fun exists(c:Context,slot:Int)=File(root(c,slot),"profile").exists()
+    @Synchronized fun get(c:Context,slot:Int):RoomStorage {
+        storage[slot]?.let {return it}
         val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val key=ks.getKey(alias,null) as? SecretKey ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -21,6 +22,6 @@ internal object RoomVault {
                 .setKeySize(256).build())
             generateKey()
         }
-        return RoomStorage(File(c.noBackupFilesDir,"lan"),key).also {storage=it}
+        return RoomStorage(root(c,slot),key).also {storage[slot]=it}
     }
 }

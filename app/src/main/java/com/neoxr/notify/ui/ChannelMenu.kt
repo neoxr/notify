@@ -16,7 +16,7 @@ internal enum class Channel(val icon: Int) {
     fun title(t: AppStrings) = when (this) {
         Network -> t.network
         Fcm -> "FCM"
-        Chat -> t.tr("LAN Chat","Chat LAN")
+        Chat -> t.tr("Chat","Chat")
     }
 
     fun hint(t: AppStrings) = when (this) {

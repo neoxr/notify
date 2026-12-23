@@ -70,7 +70,7 @@ internal object RoomAudio {
         if(current.value?.id==id && current.value?.loading==false)player?.seekTo(ms)
     }
     fun play(context:Context,client:RoomClient,id:String,name:String){
-        if(client!==LanSession.client.value)return
+        if(LanSession.rooms.none {it.client.value===client})return
         if(current.value?.id==id){toggle();return}
         close()
         val app=context.applicationContext

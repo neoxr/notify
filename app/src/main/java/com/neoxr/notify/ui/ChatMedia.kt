@@ -39,7 +39,8 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     val name=row.getString("file")
     val mime=row.getString("type")
     val ink=LocalContentColor.current
-    val saved by LanSession.savedFiles.collectAsStateWithLifecycle()
+    val session=remember(client){LanSession.rooms.firstOrNull {it.client.value===client} ?: LanSession.rooms[LanSession.selected.value]}
+    val saved by session.savedFiles.collectAsStateWithLifecycle()
     val local=saved[id]
     if(local!=null)LifecycleResumeEffect(local){
         val resolver=c.contentResolver
@@ -50,7 +51,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                         resolver.query(local,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {it.moveToFirst()}==true
                     }.getOrDefault(false)
                 }
-                if(!exists)LanSession.missing(id,local)
+                if(!exists)session.missing(id,local)
             }
         }
         val observer=object:android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())){
@@ -72,7 +73,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                 withContext(Dispatchers.IO){
                     val dest=requireNotNull(target ?: folderFile(c,name,mime))
                     try{
-                        LanSession.saveDownload(c,client,row,dest,target==null)
+                        session.saveDownload(c,client,row,dest,target==null)
                     }catch(e:Exception){
                         runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,dest)}
                         throw e

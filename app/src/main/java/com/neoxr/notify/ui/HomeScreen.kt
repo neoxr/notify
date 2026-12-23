@@ -200,8 +200,8 @@ private fun ChannelPage(settings: AppSettings, repo: SettingsRepository, channel
             OutlinedButton(onClick = sendTest, modifier = Modifier.fillMaxWidth()) {
                 Text(t.sendTestNotification)
             }
-            val session by com.neoxr.notify.server.LanSession.client.collectAsStateWithLifecycle()
-            ChannelCard(Channel.Chat, if(session!=null) t.tr("Open room","Buka ruang") else t.tr("Ready to host","Siap membuat ruang"),session!=null) { select(Channel.Chat) }
+            val session by com.neoxr.notify.server.LanSession.connected.collectAsStateWithLifecycle()
+            ChannelCard(Channel.Chat, if(session) t.tr("Open room","Buka ruang") else t.tr("Ready to host","Siap membuat ruang"),session) { select(Channel.Chat) }
             val history by HistoryStore.get(context).items.collectAsStateWithLifecycle()
             ActivityCard(history, settings.maskSensitive, openHistory)
             return@Column

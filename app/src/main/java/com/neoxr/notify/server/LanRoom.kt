@@ -37,6 +37,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     init {require(port==0 || port in 1024..65535)}
     private val server=WebhookServer(port,"/",""){WebhookResult(404,"")}.apply {room=this@LanRoom}
     private val random=SecureRandom()
+    private val avatars=mutableMapOf<String,String>()
     private val sessions=mutableMapOf<String,Pair<String,String>>()
     private val attempts=mutableMapOf<String,Pair<Long,Int>>()
     var font: (String)->ByteArray = {byteArrayOf()}
@@ -137,7 +138,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private fun online(token:String)=token==host || token in tunnelSeen || listeners.values.any {it.token==token}
     private fun members()=JSONArray(sessions.map {(token,user)->
         val (id,name)=user
-        JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
+        JSONObject().put("id",id).put("name",name).put("avatar",avatars[id]).put("admin",id in admins).put("muted",id in muted)
             .put("color",palette[id]).put("read",readThrough[id] ?: 0L)
             .put("online",online(token)).put("device",deviceTypes[id] ?: "Android")
     })
@@ -146,6 +147,15 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val key=data.optString("id")
         val op=data.optString("op")
         when(op){
+            "profile" -> {
+                val name=data.optString("name").trim()
+                if(name.length !in 1..32 || name.any {it.isISOControl()})return 400
+                if(sessions.values.any {it.first!=actor && it.second.equals(name,true)})return 422
+                val photo=data.optString("avatar")
+                if(photo.isNotEmpty() && (photo.length>12000 || !photo.matches(Regex("data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+=*"))))return 400
+                if(photo.isEmpty())avatars.remove(actor) else avatars[actor]=photo
+                sessions[token]=actor to name
+            }
             "limit" -> {
                 if(actor!="host")return 403
                 val mb=key.toIntOrNull() ?: return 400
@@ -248,6 +258,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         // It no longer resolves to any session (HTTP 401).
         tickets.entries.filter {it.value.session==token}.forEach {it.setValue(it.value.copy(session=""))}
         sessions.remove(token)?.let {
+            avatars.remove(it.first)
             val id=it.first
             deviceTypes.remove(id)
             typing.remove(id)
@@ -269,7 +280,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val devices=JSONArray()
         for((token,user) in sessions){
             val id=user.first
-            devices.put(JSONObject().put("key",token).put("id",id).put("name",user.second).put("device",deviceTypes[id] ?: "Android")
+            devices.put(JSONObject().put("key",token).put("id",id).put("name",user.second).put("avatar",avatars[id]).put("device",deviceTypes[id] ?: "Android")
                 .put("color",palette[id]).put("admin",id in admins).put("muted",id in muted)
                 .put("read",readThrough[id] ?: 0L).put("address",addresses[token])
                 .put("cutoff",hiddenThrough[token] ?: 0L).put("hidden",JSONArray(hidden[token].orEmpty())))
@@ -293,6 +304,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             val token=d.getString("key")
             if(id=="host")host=token
             sessions[token]=id to d.getString("name")
+            if(d.has("avatar"))avatars[id]=d.getString("avatar")
             deviceTypes[id]=d.getString("device")
             palette[id]=d.getInt("color")
             if(d.getBoolean("admin"))admins.add(id)

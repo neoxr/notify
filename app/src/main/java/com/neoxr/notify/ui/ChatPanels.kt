@@ -50,12 +50,13 @@ import org.json.JSONObject
     val host=client.id=="host"
     val admin=state.members.any {it.optString("id")==client.id && it.optBoolean("admin")}
     val c=LocalContext.current
-    val automatic by LanSession.automatic.collectAsStateWithLifecycle()
+    val session=remember(client){LanSession.rooms.firstOrNull {it.client.value===client} ?: LanSession.rooms[LanSession.selected.value]}
+    val automatic by session.automatic.collectAsStateWithLifecycle()
     var pending by remember {mutableStateOf("")}
     var denied by remember {mutableStateOf(false)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
         if(uri!=null){
-            denied=runCatching {setTree(c,uri);LanSession.autoSave(pending,true)}.isFailure
+            denied=runCatching {setTree(c,uri);session.autoSave(pending,true)}.isFailure
         }
     }
     var mb by remember {mutableStateOf(state.limit.toString())}
@@ -109,7 +110,7 @@ import org.json.JSONObject
                             Text(t.tr("Auto-download new files","Unduh otomatis file baru"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                             Switch(id in automatic,{enable->
                                 if(enable && tree(c)==null){pending=id;picker.launch(null)}
-                                else LanSession.autoSave(id,enable)
+                                else session.autoSave(id,enable)
                             },colors=chatSwitchColors())
                         }
                         if(denied && pending==id)Text(t.tr("Folder access denied","Akses folder ditolak"),color=MaterialTheme.colorScheme.error)

@@ -25,6 +25,16 @@ internal fun chatLinks(text:String)=chatUrl.findAll(text).mapNotNull {match->
 }
 
 @Composable internal fun ChatText(text:String,modifier:Modifier=Modifier){
+    val expanded=remember(text){androidx.compose.runtime.mutableStateOf(false)}
+    if(text.length>350 && !expanded.value){
+        androidx.compose.foundation.layout.Column(modifier){
+            Text(text.take(350).dropLastWhile {it.isHighSurrogate()}+"…")
+            androidx.compose.material3.TextButton({expanded.value=true}){
+                Text(LocalStrings.current.tr("Read more","Baca selengkapnya"),color=androidx.compose.material3.LocalContentColor.current)
+            }
+        }
+        return
+    }
     val handler=LocalUriHandler.current
     val annotated=remember(text,handler){
         buildAnnotatedString {

@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
                 if (protect) window.addFlags(flag) else window.clearFlags(flag)
             }
-            CompositionLocalProvider(LocalLock provides lock,
+            val frostSource = rememberFrostSource()
+            CompositionLocalProvider(LocalLock provides lock, LocalFrostSource provides frostSource,
                 LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*settings.scale/100f),
                 LocalUpdates provides updates, LocalStrings provides stringsFor(settings.language)) {
                 NotifyTheme(settings.themeMode, settings.accent, settings.systemFont, settings.shape) {
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     else {
                         var entered by remember { mutableStateOf(!lock.locked) }
                         if (!lock.locked) LaunchedEffect(Unit) { entered = true }
-                        if (entered) Box(Modifier.fillMaxSize().background(navigationSurface(MaterialTheme.colorScheme.background))
+                        if (entered) Box(Modifier.fillMaxSize().frostSource(frostSource).background(navigationSurface(MaterialTheme.colorScheme.background))
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .background(MaterialTheme.colorScheme.background)) {
                             NotifyApp(repo, if (lock.locked) null else pendingEntry) { pendingEntry = null }

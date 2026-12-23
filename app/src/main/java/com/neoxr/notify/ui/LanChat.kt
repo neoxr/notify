@@ -471,7 +471,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
                 contentPadding=PaddingValues(horizontal=8.dp),enabled=enabled,
                 onClick={selected=emptyList();click()})
         }
-        ModalBottomSheet(onDismissRequest={selected=emptyList()},containerColor=colors.surface,
+        FrostedBottomSheet(onDismissRequest={selected=emptyList()},containerColor=colors.surface,
             sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
             Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=16.dp)
                 .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
@@ -592,7 +592,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     } }
     if(confirmBatch){
         val canDelete=admin || picked.all {byId[it]?.optString("sender")==client.id}
-        AlertDialog(onDismissRequest={confirmBatch=false},
+        FrostedAlertDialog(onDismissRequest={confirmBatch=false},
             title={Text(t.tr("Delete selected messages?","Hapus pesan terpilih?"))},
             text={Column{
                 Text(picked.size.toString()+" · "+if(everyone && canDelete)t.tr("Delete for everyone","Hapus untuk semua") else t.tr("Delete for me","Hapus untuk saya"))
@@ -659,7 +659,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             }
         }
     }
-    if(clear) AlertDialog(onDismissRequest={clear=false},
+    if(clear) FrostedAlertDialog(onDismissRequest={clear=false},
         title={Text(t.tr("Clear chat?","Bersihkan chat?"))},
         text={Column {
             Text(if(everyone)t.tr("Permanently delete messages and shared files for everyone?","Hapus permanen pesan dan file bersama untuk semua peserta?")
@@ -674,7 +674,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
         confirmButton={TextButton({val all=everyone;clear=false;execute {client.clear(all)}},enabled=!busy){
             Text(t.tr("Clear chat","Bersihkan chat"),color=colors.error)
         }},dismissButton={TextButton({clear=false}){Text(t.cancelColor)}})
-    if(end) AlertDialog(onDismissRequest={end=false;dissolve=false},
+    if(end) FrostedAlertDialog(onDismissRequest={end=false;dissolve=false},
         title={Text(if(host || dissolve)t.tr("End room?","Bubarkan ruang?") else t.tr("Leave room?","Keluar dari ruang?"))},
         text={Text(if(host || dissolve)t.tr("Revoke all devices and permanently delete chat and shared files on this host. To keep the room, choose Stop server instead.",
             "Semua akses dicabut. Riwayat dan file bersama di host dihapus permanen. Pilih Matikan server untuk mempertahankan ruang.")
@@ -683,7 +683,7 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
             if(host)LanSession.stopHost() else if(remote)client.action("end") else LanSession.leave(c,client)
         }},enabled=!busy){Text(t.tr("Confirm","Konfirmasi"))}},
         dismissButton={TextButton({end=false;dissolve=false}){Text(t.cancelColor)}})
-    if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
+    if(host && show && invite.isNotEmpty()) FrostedAlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             EndpointRow(shareUrl)

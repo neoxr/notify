@@ -44,7 +44,7 @@ internal fun QrScanner(close:()->Unit,found:(String)->Unit) {
     LaunchedEffect(Unit) { if(!permission) ask.launch(Manifest.permission.CAMERA) }
     var view by remember { mutableStateOf<TextureView?>(null) }
     val receive by rememberUpdatedState(found)
-    AlertDialog(onDismissRequest=close,title={Text(t.tr("Scan QR","Pindai QR"))},text={
+    FrostedAlertDialog(onDismissRequest=close,title={Text(t.tr("Scan QR","Pindai QR"))},text={
         Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
             if(!permission || failed) {
                 Text(t.tr("Allow camera access in Android or choose an image instead.",

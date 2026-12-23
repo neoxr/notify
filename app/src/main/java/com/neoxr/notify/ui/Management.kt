@@ -39,7 +39,7 @@ internal fun SecureDelivery() {
     var required by remember { mutableStateOf(saved?.optBoolean("required")==true) }
     var error by remember { mutableStateOf(false) }
     val validKey=runCatching { Base64.getDecoder().decode(key).size==32 }.getOrDefault(false)
-    AlertDialog(onDismissRequest={edit=false},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+    FrostedAlertDialog(onDismissRequest={edit=false},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         title={ Text(t.tr("Delivery secrets","Kunci pengiriman")) },
         text={ Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(key,{key=it.trim()},label={Text("AES-256 · Base64")},singleLine=true,
@@ -247,11 +247,11 @@ internal fun WorkerAdmin(defaultUrl:String) {
         }
     }
     pending?.let { body ->
-        AlertDialog(onDismissRequest={pending=null},title={Text(t.tr("Revoke access?","Cabut akses?"))},
+        FrostedAlertDialog(onDismissRequest={pending=null},title={Text(t.tr("Revoke access?","Cabut akses?"))},
             text={Text(body.getString("id"))},confirmButton={Button({pending=null;submit(body)},enabled=!busy){Text(t.tr("Revoke","Cabut"))}},
             dismissButton={TextButton({pending=null}){Text(t.cancelColor)}})
     }
-    if(secret.isNotEmpty()) AlertDialog(onDismissRequest={secret=""},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+    if(secret.isNotEmpty()) FrostedAlertDialog(onDismissRequest={secret=""},properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         title={Text(if(qr) t.tr("Pair once · 5 min","Sekali pakai · 5 menit") else t.tr("Copy now","Salin sekarang"))},
         text={
             if(qr) {

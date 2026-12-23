@@ -73,7 +73,16 @@ class MainActivity : ComponentActivity() {
     private val updates by viewModels<UpdateModel>()
     private var pendingEntry by mutableStateOf<Long?>(null)
 
+    private var link:Pair<String,String>?=null
     private fun route(intent: Intent) {
+        link=null
+        if(intent.action==Intent.ACTION_VIEW){
+            val parsed=com.neoxr.notify.server.permanentInvite(intent.dataString.orEmpty()) ?: return
+            if(parsed.first!="https://chat.neoxr.eu")return
+            link=parsed
+            pendingEntry=Long.MIN_VALUE
+            return
+        }
         if (intent.action == "com.neoxr.notify.OPEN_CHAT") { com.neoxr.notify.server.LanSession.selected.value=intent.getIntExtra("slot",0).coerceIn(0,2); pendingEntry = Long.MIN_VALUE; return }
         if (intent.action != NotificationHelper.OPEN_HISTORY) return
         val uri = intent.data ?: return
@@ -116,7 +125,14 @@ class MainActivity : ComponentActivity() {
                         if (entered) Box(Modifier.fillMaxSize().background(navigationSurface(MaterialTheme.colorScheme.background))
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .background(MaterialTheme.colorScheme.background)) {
-                            NotifyApp(repo, if (lock.locked) null else pendingEntry) { pendingEntry = null }
+                            NotifyApp(repo, if (lock.locked) null else pendingEntry) {
+                                link?.let {
+                                    com.neoxr.notify.server.LanSession.selected.value=2
+                                    com.neoxr.notify.server.LanSession.invitation.value=it
+                                    link=null
+                                }
+                                pendingEntry = null
+                            }
                         }
                         if (lock.locked) androidx.compose.ui.window.Dialog(onDismissRequest = {},
                             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress=false,

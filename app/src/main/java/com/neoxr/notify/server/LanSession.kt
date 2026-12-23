@@ -33,6 +33,7 @@ internal fun mergeChatRows(previous:List<JSONObject>,items:org.json.JSONArray):L
 internal object LanSession {
     val rooms=List(3){ChatSession(it)}
     val selected=MutableStateFlow(0)
+    val invitation=MutableStateFlow<Pair<String,String>?>(null)
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
     val unread=kotlinx.coroutines.flow.combine(rooms.map {it.unread}){it.sum()}
         .stateIn(scope,kotlinx.coroutines.flow.SharingStarted.Eagerly,0)

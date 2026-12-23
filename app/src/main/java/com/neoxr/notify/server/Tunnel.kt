@@ -61,3 +61,11 @@ internal fun tunnelBody(input:java.io.InputStream,limit:Int):ByteArray {
     }
     throw java.io.IOException("Too many HTTP chunks")
 }
+
+internal fun permanentInvite(raw:String):Pair<String,String>? {
+    val input=raw.trim()
+    val key=input.substringAfter("/r/","")
+    if(!key.matches(Regex("[a-f0-9]{32}")))return null
+    val origin=tunnelOrigin(input.substringBefore("/r/")) ?: return null
+    return origin to key
+}

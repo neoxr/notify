@@ -186,6 +186,36 @@ internal fun LanChat() {
             } finally {busy=false}
         }
     }
+    fun joinGuest(origin:String,code:String,name:String,link:String?=null){
+        val device=if(cloud){
+            val prefs=c.getSharedPreferences("cloud-installations",0)
+            prefs.getString(origin,null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString(origin,it).apply()
+            }
+        }else null
+        session.join(c,RoomClient(origin).join(code,name,link,device))
+    }
+    if(cloud){
+        val pending by LanSession.invitation.collectAsStateWithLifecycle()
+        val locked=LocalLock.current.locked
+        LaunchedEffect(pending,busy,locked){
+            val link=pending ?: return@LaunchedEffect
+            if(!busy && !locked && LanSession.invitation.compareAndSet(link,null)){
+                publicUrl=link.first
+                run {
+                    if(session.client.value==null && RoomVault.exists(c,2))session.restore(c)
+                    val old=session.client.value
+                    if(old!=null){
+                        if(old.origin!=link.first)throw IllegalStateException("Cloud session")
+                        if(old.reconnect(link.first)==200)return@run
+                        session.drop(old)
+                    }
+                    val guest="Guest-"+java.util.UUID.randomUUID().toString().take(6)
+                    joinGuest(link.first,"",guest,link.second)
+                }
+            }
+        }
+    }
     val lobby=client==null
     val page=if(lobby)Modifier.padding(horizontal=20.dp) else Modifier.padding(horizontal=18.dp,vertical=10.dp)
     Column(Modifier.fillMaxSize().then(page),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -254,6 +284,7 @@ internal fun LanChat() {
                 if(!scan || busy)return@QrScanner
                 scan=false
                 runCatching {
+                    if(cloud)permanentInvite(value)?.let {LanSession.invitation.value=it;return@QrScanner}
                     val key=URI(value).fragment.orEmpty()
                     require(validCode(key))
                     val target=roomOrigin(value.substringBefore('#'))
@@ -265,12 +296,13 @@ internal fun LanChat() {
                     code=key
                     val display=name.trim().ifBlank {"Guest-"+java.util.UUID.randomUUID().toString().take(5)}
                     name=display
-                    run {session.join(c,RoomClient(target).join(key,display))}
+                    run {joinGuest(target,key,display)}
                 }.onFailure {status=t.tr("Invalid QR or wrong connection mode","QR salah atau mode koneksi tidak cocok")}
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(cloud){
                     CloudAddress(publicUrl){value->
+                        permanentInvite(value)?.let {LanSession.invitation.value=it;return@CloudAddress}
                         val invite=cloudInvitation(value)
                         publicUrl=invite?.first ?: value
                         if(invite!=null)code=invite.second
@@ -309,7 +341,7 @@ internal fun LanChat() {
                     if(!remote && origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
                     else if(!remote)Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
-                    Button({run {session.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
+                    Button({run {joinGuest(requireNotNull(origin),code,name.trim())}},
                         Modifier.fillMaxWidth(),enabled=!busy && (remote || parseRoomPort(port)!=null) && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
                     }
@@ -411,6 +443,14 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         }
     }
     val colors=MaterialTheme.colorScheme
+    var permanent by remember(client){mutableStateOf<String?>(null)}
+    val linkTitle=t.tr("Permanent invite link","Tautan undangan permanen")
+    if(admin && permanent!=null)AlertDialog(onDismissRequest={permanent=null},
+        title={Text(linkTitle)},text={EndpointRow(permanent.orEmpty())},
+        confirmButton={TextButton({permanent=null}){Text(t.tr("Close","Tutup"))}},
+        dismissButton={TextButton({execute {client.permanent("revoke");permanent=null}},enabled=!busy){
+            Text(t.tr("Revoke link","Cabut tautan"),color=MaterialTheme.colorScheme.error)
+        }})
     var menu by remember {mutableStateOf(false)}
     var clear by remember {mutableStateOf(false)}
     var everyone by remember {mutableStateOf(false)}
@@ -680,6 +720,9 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                     leadingIcon={Glyph(R.drawable.chat_stop_server,19)},
                     text={Text(t.tr("Stop server","Matikan server"))},onClick={menu=false;execute {session.pause(c)}})
+                if(admin && session.slot==2)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                    leadingIcon={Glyph(R.drawable.line_cloud,19)},text={Text(linkTitle)},enabled=!busy && connected,
+                    onClick={menu=false;execute {permanent=client.permanent("create")}})
                 if(admin && !host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                     text={Text(t.tr("End room","Bubarkan ruang"),color=colors.error)},onClick={menu=false;dissolve=true;end=true})
                 HorizontalDivider()
@@ -773,7 +816,15 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 }
             }
         }
-        if(!selecting)Column(Modifier.align(Alignment.BottomEnd).padding(10.dp),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(8.dp)){
+        if(!selecting)ModeSwitch(session.slot,busy,Modifier.align(Alignment.BottomEnd).padding(10.dp)){
+            if(list.canScrollBackward && !startingFollow && !following){
+                FilledTonalIconButton({
+                    jumpJob?.cancel()
+                    jumpJob=scope.launch {list.animateScrollToItem(0)}
+                },Modifier.size(42.dp)){
+                    Icon(painterResource(R.drawable.chat_latest),t.tr("First message","Pesan pertama"),Modifier.graphicsLayer {rotationZ=180f})
+                }
+            }
             if(away && !startingFollow && !following)Box{
                 FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
                     Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
@@ -781,7 +832,6 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 val count=pending.count {it in selectable}
                 if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
             }
-            ModeSwitch(session.slot,busy)
         }
     }
     if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
@@ -1224,7 +1274,7 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     }
 }
 
-@Composable private fun ModeSwitch(slot:Int,busy:Boolean){
+@Composable private fun ModeSwitch(slot:Int,busy:Boolean,modifier:Modifier,navigation:@Composable ()->Unit){
     var open by remember {mutableStateOf(false)}
     val t=LocalStrings.current
     val labels=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud")
@@ -1232,27 +1282,34 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     androidx.activity.compose.BackHandler(open){open=false}
     val colors=MaterialTheme.colorScheme
     // Reserve the same touch height while collapsed. Only the three icons move.
-    Row(Modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,
+    Row(modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        labels.forEachIndexed {idx,label->
-            val delay=(labels.lastIndex-idx)*55
-            AnimatedVisibility(open,
-                enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
-                exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
-                val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
-                val active=idx==slot
-                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
-                    FilledTonalIconToggleButton(checked=active,onCheckedChange={
-                        open=false
-                        LanSession.selected.value=idx
-                    },enabled=!busy,modifier=Modifier.size(42.dp),
-                        colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
-                            containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
-                            checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
-                        Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
+        Box(contentAlignment=Alignment.CenterEnd){
+            if(!open)Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                navigation()
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                labels.forEachIndexed {idx,label->
+                    val delay=(labels.lastIndex-idx)*55
+                    AnimatedVisibility(open,
+                        enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
+                        exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
+                        val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
+                        val active=idx==slot
+                        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                            FilledTonalIconToggleButton(checked=active,onCheckedChange={
+                                open=false
+                                LanSession.selected.value=idx
+                            },enabled=!busy,modifier=Modifier.size(42.dp),
+                                colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                    containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
+                                    checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
+                                Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
+                            }
+                            if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
+                                contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
+                        }
                     }
-                    if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
-                        contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
                 }
             }
         }

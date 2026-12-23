@@ -8,6 +8,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TunnelTest {
+    @Test fun permanentLinksAreStrict(){
+        val key="a".repeat(32)
+        assertEquals(origin to key, permanentInvite("$origin/r/$key"))
+        for(url in listOf("http://chat.example.com/r/$key","$origin/r/","$origin/r/$key?extra","$origin/r/$key/","https://user@chat.example.com/r/$key")) assertNull(permanentInvite(url))
+    }
     private val origin="https://chat.example.com"
     @Test fun cloudInviteRequiresTrustedFormat(){
         assertEquals(origin,cloudOrigin("chat.example.com/"))

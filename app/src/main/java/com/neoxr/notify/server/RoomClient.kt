@@ -181,7 +181,14 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         JSONObject(bytes.decodeToString()).getString("epoch")==expected
     }
 
-    fun join(code:String,name:String):RoomClient=request("/join",JSONObject().put("code",code).put("name",name).put("android",true)) {input,n->
+    fun permanent(op:String):String=request("/permanent",JSONObject().put("op",op)){input,n->
+        require(n in 1..4096)
+        val bytes=ByteArray(n.toInt())
+        DataInputStream(input).readFully(bytes)
+        val key=JSONObject(bytes.decodeToString()).optString("link")
+        if(key.isEmpty()) "" else "$origin/r/$key"
+    }
+    fun join(code:String,name:String,link:String?=null,device:String?=null):RoomClient=request("/join",JSONObject().put("installation",device).put("link",link).put("code",code).put("name",name).put("android",true)) {input,n->
         require(n in 1..4096)
         val bytes=ByteArray(n.toInt())
         DataInputStream(input).readFully(bytes)

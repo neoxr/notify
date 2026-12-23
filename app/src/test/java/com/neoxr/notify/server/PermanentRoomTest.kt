@@ -111,27 +111,29 @@ class PermanentRoomTest {
         }
     }
 
-    @Test fun onlyAdminsPinThreeAndDeletionFreesSlot(){
+    @Test fun onlyAdminsPinFiveAndDeletionFreesSlot(){
         val ids=host().use {room->
             val owner=room.owner()
             val guest=room.add("Member")
-            repeat(4){owner.send("Message $it")}
+            repeat(6){guest.send("Message $it")}
             val rows=owner.snapshot().getJSONArray("messages")
-            val ids=(1..4).map {rows.getJSONObject(it).getString("id")}
+            val ids=(1..6).map {rows.getJSONObject(it).getString("id")}
             assertEquals(403,(runCatching {guest.action("pin",ids.first(),true)}.exceptionOrNull() as RoomError).status)
-            ids.take(3).forEach {owner.action("pin",it,true)}
+            ids.take(5).forEach {owner.action("pin",it,true)}
             assertEquals(409,(runCatching {owner.action("pin",ids.last(),true)}.exceptionOrNull() as RoomError).status)
+            guest.updateProfile("New name","")
+            guest.leave()
             ids
         }
         host().use {room->
             val owner=room.owner()
             val rows=owner.snapshot().getJSONArray("messages")
-            assertTrue((1..3).all {rows.getJSONObject(it).getBoolean("pinned")})
+            assertTrue((1..5).all {rows.getJSONObject(it).getBoolean("pinned") && rows.getJSONObject(it).getString("name")=="New name"})
             owner.removeMessages(setOf(ids.first()),true)
             owner.action("pin",ids.last(),true)
             owner.action("pin",ids.last(),false)
             val updated=room.owner().snapshot().getJSONArray("messages")
-            assertEquals(2,(0 until updated.length()).count {updated.getJSONObject(it).optBoolean("pinned")})
+            assertEquals(4,(0 until updated.length()).count {updated.getJSONObject(it).optBoolean("pinned")})
         }
     }
 

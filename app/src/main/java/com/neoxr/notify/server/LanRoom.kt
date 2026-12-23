@@ -10,6 +10,7 @@ import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Semaphore
 
+internal const val CHAT_PIN_LIMIT=5
 internal const val FILE_LIMIT=5L*1024*1024*1024
 private const val HEARTBEAT_MS=5000L
 internal const val SESSION_GRACE_MS=30*60_000L
@@ -155,6 +156,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(photo.isNotEmpty() && (photo.length>12000 || !photo.matches(Regex("data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+=*"))))return 400
                 if(photo.isEmpty())avatars.remove(actor) else avatars[actor]=photo
                 sessions[token]=actor to name
+                // Keep the most recent name available after the author leaves.
+                history.forEach { if(it.optBoolean("pinned") && it.optString("sender")==actor)it.put("name",name) }
             }
             "limit" -> {
                 if(actor!="host")return 403
@@ -180,7 +183,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(actor !in admins)return 403
                 val row=history.find {it.optString("id")==key && !it.has("kind")} ?: return 404
                 if(data.optBoolean("value")){
-                    if(!row.optBoolean("pinned") && history.count {it.optBoolean("pinned")}>=3)return 409
+                    if(!row.optBoolean("pinned") && history.count {it.optBoolean("pinned")}>=CHAT_PIN_LIMIT)return 409
+                    sessions.values.find {it.first==row.optString("sender")}?.let {row.put("name",it.second)}
                     row.put("pinned",true)
                 }else row.remove("pinned")
             }

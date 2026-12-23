@@ -1,4 +1,4 @@
-import {check,uuid,configured,readCookie,loginCookie,startGoogle,finishGoogle,redirect,Drive} from './google.js'
+import {GoogleFailure,check,uuid,configured,readCookie,loginCookie,startGoogle,finishGoogle,redirect,Drive} from './google.js'
 import {createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable} from './room.js'
 import {Store} from './storage.js'
 import {upload,finish} from './media.js'
@@ -112,6 +112,7 @@ export class ChatRoom {
   async fetch(req){
     try{return await this.route(req)}
     catch(e){
+      if(e instanceof GoogleFailure)return json({},502)
       if(e instanceof Response)return e
       if(e instanceof SyntaxError)return json({},400)
       return json({},500)
@@ -127,7 +128,11 @@ export class ChatRoom {
           const result=await finishGoogle(req,this.env,store)
           this.drive=new Drive(this.env,store)
           return result
-        }catch(e){return redirect(e.status===403?'/?denied':'/?failed')}
+        }catch(e){
+          if(e instanceof Response && e.status===403)return redirect('/?denied')
+          const reason=e instanceof GoogleFailure?e.reason:'worker'
+          return redirect('/?failed='+reason)
+        }
       }
       if(path==='/live'){
         check(req.headers.get('Upgrade')==='websocket'&&req.headers.get('Origin')===url.origin,403)

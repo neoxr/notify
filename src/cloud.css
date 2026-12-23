@@ -21,3 +21,5 @@
 body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 #log article .bubble{line-height:1.5}
 @media(max-width:600px){#room{border-radius:0}#room .tools{gap:2px}#room .tools button{padding:9px}}
+
+#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:12px;overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}

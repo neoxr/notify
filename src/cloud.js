@@ -73,9 +73,31 @@ function settingsUI(){
   }
   $('look').onclose=()=>{appearance={...saved};refresh()}
 }
+function connectionError(reason){
+  const messages={
+    expired:['Sesi kedaluwarsa atau sudah dipakai. Hubungkan ulang dari halaman utama.','This sign-in expired or was already used. Start again on the home page.'],
+    cookie:['Buka situs di Chrome atau Safari, izinkan cookie dan selesaikan login di browser yang sama.','Allow cookies and finish signing in using the same browser and domain.'],
+    consent:['Login Google dibatalkan atau ditolak. Periksa akun test user dan izinkan akses Drive.','Google sign-in was canceled or denied. Check the test account and grant Drive access.'],
+    client:['Periksa GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di Worker. Keduanya harus dari OAuth client Web yang sama.','Check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Use values from the same Web OAuth client.'],
+    grant:['Kode Google ditolak. Mulai login baru dan periksa URL callback di Google Cloud.','Google rejected the code. Start a fresh sign-in and check the callback URL in Google Cloud.'],
+    redirect:['Daftarkan alamat callback berikut di Google Cloud.','Register this callback in Google Cloud.'],
+    token:['Gagal menukar kode Google. Periksa konfigurasi OAuth Worker.','Code exchange failed. Check the Worker OAuth client settings.'],
+    identity:['Google gagal mengonfirmasi identitas. Izinkan akses email akun pemilik.','Google could not confirm the owner identity. Grant email access.'],
+    permission:['Hubungkan ulang dan centang izin untuk file Google Drive yang digunakan aplikasi ini.','Reconnect and select the permission for Google Drive files used by this app.'],
+    offline:['Google tidak memberi akses offline. Hubungkan ulang dan setujui izin.','Google did not grant offline access. Reconnect and approve access.'],
+    drive_api:['Aktifkan Google Drive API di proyek Google Cloud tempat OAuth client dibuat. Tunggu beberapa menit lalu hubungkan ulang.','Enable Google Drive API in the Google Cloud project that owns this OAuth client. Wait a few minutes and reconnect.'],
+    quota:['Penyimpanan Google Drive penuh. Kosongkan ruang lalu hubungkan ulang.','Google Drive is full. Free some space and reconnect.'],
+    folder:['Gagal membuat folder Notify Chat. Periksa Drive API dan izin membuat folder.','Could not create the Notify Chat folder. Check Drive API and folder creation permissions.'],
+    worker:['Worker gagal menyimpan sesi Google. Periksa log Worker.','Worker could not complete sign-in. Check the Worker logs.']
+  }
+  const key=Object.hasOwn(messages,reason)?reason:'worker'
+  const callback=['grant','redirect'].includes(key)?' '+location.origin+'/oauth/callback':''
+  return tr(...messages[key])+callback+' ['+key+']'
+}
 async function setupCloud(){
   for(const id of ['look','invitation'])document.body.append($(id))
   settingsUI()
+  document.querySelector(".brand").after($('roomNotice'))
   $('heading').textContent='Cloud Chat'
   document.title=title='Notify · Cloud Chat'
   const intro=document.querySelector('#welcome p')
@@ -100,7 +122,7 @@ async function setupCloud(){
     }catch(e){drive.disabled=false;roomNotice(failure(e))}
   }
   if(startup.has('denied'))roomNotice(tr('Gunakan akun pemilik dan izinkan Drive.','Use the owner account and grant Drive access.'))
-  if(startup.has('failed'))roomNotice(tr('Google Drive belum terhubung. Coba lagi.','Drive connection failed. Please retry.'))
+  if(startup.has('failed'))roomNotice(connectionError(startup.get('failed')))
 }
 async function signInOwner(){
   if(!startup.has('connected'))return false

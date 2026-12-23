@@ -26,7 +26,7 @@ replace('<section id="people">','<div id="cloudTools"></div><section id="people"
 replace('const roomKey=', read('src/cloud.js')+'\nconst roomKey=')
 replace("lang=style.lang||'id'","cloudConfigured=style.configured;lang=appearance.language")
 between("  if(location.protocol==='https:')document.querySelector", "  document.querySelector('header .logo')", "  await setupCloud()\n")
-replace('  await completeDeparture()', '  if(await signInOwner())return\n  await completeDeparture()')
+replace('  await completeDeparture()', '  if(startup.has("failed")||startup.has("denied")||await signInOwner())return\n  await completeDeparture()')
 replace('  user=session','  user=session\n  cloudControls()')
 replace('  members=data.members','  members=data.members\n  if(!data.invited)closeInvite()')
 replace('  forgetTicket(user.ticket)','  closeInvite()\n  forgetTicket(user.ticket)')

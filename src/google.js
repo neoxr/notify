@@ -16,16 +16,41 @@ export function redirect(path, ...cookies) {
   for (const item of cookies) headers.append('Set-Cookie',item)
   return new Response(null,{status:303,headers})
 }
+// Only internal, fixed reason codes may be sent to the browser. Never forward
+// Google's error body, callback parameters, email or tokens.
+export class GoogleFailure extends Error {
+  constructor(reason){super(reason);this.reason=reason}
+}
+function fail(reason){throw new GoogleFailure(reason)}
+async function googleJSON(stage,url,options) {
+  let res
+  try{res=await fetch(url,{...options,redirect:'manual'})}catch{fail(stage)}
+  const data=await res.json().catch(()=>null)
+  if(res.ok && data)return data
+  const error=data?.error
+  if(stage==='token'){
+    if(error==='invalid_client'||error==='unauthorized_client'||res.status===401)fail('client')
+    if(error==='invalid_grant')fail('grant')
+    if(error==='redirect_uri_mismatch')fail('redirect')
+  }
+  if(stage==='folder'){
+    const reasons=[...(error?.errors||[]),...(error?.details||[])].map(item=>item.reason)
+    if(reasons.includes('SERVICE_DISABLED')||reasons.includes('accessNotConfigured'))fail('drive_api')
+    if(reasons.includes('storageQuotaExceeded'))fail('quota')
+    if(reasons.includes('insufficientPermissions')||reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT'))fail('permission')
+  }
+  fail(stage)
+}
 export function configured(env) {
-  return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.OWNER_EMAIL)
+  return [env.GOOGLE_CLIENT_ID,env.GOOGLE_CLIENT_SECRET,env.OWNER_EMAIL].every(v=>typeof v==='string' && v.trim())
 }
 async function token(env, params) {
-  const res = await fetch(tokenURL, {method:'POST',body:new URLSearchParams({
-    client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,...params
-  })})
-  check(res.ok,502)
-  const data = await res.json()
-  check(data.access_token,502)
+  const body=new URLSearchParams({
+    client_id:env.GOOGLE_CLIENT_ID.trim(),client_secret:env.GOOGLE_CLIENT_SECRET.trim(),...params
+  })
+  const data=await googleJSON('token',tokenURL,{method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()})
+  if(!data.access_token)fail('token')
   return data
 }
 export async function startGoogle(req, env, store) {
@@ -35,38 +60,40 @@ export async function startGoogle(req, env, store) {
   const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
   const redirect_uri=new URL('/oauth/callback',req.url).href
   store.temp('oauth',state,{browser,verifier,redirect_uri},600)
-  const query = new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri,response_type:'code',
+  const query = new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID.trim(),redirect_uri,response_type:'code',
     scope:'openid email '+scope,state,access_type:'offline',prompt:'consent',
     code_challenge:challenge,code_challenge_method:'S256'})
-  return Response.json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+query},{headers:{'Set-Cookie':cookie('state',browser,600),'Cache-Control':'no-store'}})
+  return Response.json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+query},{headers:{'Set-Cookie':cookie('state-'+state,browser,600),'Cache-Control':'no-store'}})
 }
 export async function finishGoogle(req, env, store) {
   const params=new URL(req.url).searchParams
   const state=params.get('state'), entry=store.get('oauth',state)
-  check(entry && entry.browser===readCookie(req,'state') && params.get('code'))
+  if(!entry)fail('expired')
+  const cookieName='state-'+state
+  if(entry.browser!==readCookie(req,cookieName))fail('cookie')
+  if(params.has('error')||!params.get('code'))fail('consent')
   store.del('oauth',state)
   const result=await token(env,{code:params.get('code'),code_verifier:entry.verifier,
     redirect_uri:entry.redirect_uri,grant_type:'authorization_code'})
-  const identity=await fetch('https://openidconnect.googleapis.com/v1/userinfo',
+  const info=await googleJSON('identity','https://openidconnect.googleapis.com/v1/userinfo',
     {headers:{Authorization:'Bearer '+result.access_token}})
-  check(identity.ok,502)
-  const info=await identity.json()
+  if(!info.sub||!info.email)fail('identity')
   check(info.email_verified===true && info.email?.toLowerCase()===env.OWNER_EMAIL.trim().toLowerCase(),403)
   const old=store.get('private','drive')
   check(!old || old.sub===info.sub,403)
-  check(result.scope?.split(' ').includes(scope) && (result.refresh_token || old?.refresh),403)
+  if(!result.scope?.split(' ').includes(scope))fail('permission')
+  if(!result.refresh_token&&!old?.refresh)fail('offline')
   let folder=old?.folder
   if(!folder){
-    const folderRes=await fetch(files+'?fields=id',{method:'POST',headers:{Authorization:'Bearer '+result.access_token,
+    const created=await googleJSON('folder',files+'?fields=id',{method:'POST',headers:{Authorization:'Bearer '+result.access_token,
       'Content-Type':'application/json'},body:JSON.stringify({name:'Notify Chat',mimeType:'application/vnd.google-apps.folder'})})
-    check(folderRes.ok,502)
-    folder=(await folderRes.json()).id
-    check(folder,502)
+    folder=created.id
+    if(!folder)fail('folder')
   }
   store.set('private','drive',{sub:info.sub,refresh:result.refresh_token||old.refresh,folder})
   const login=uuid()
   store.temp('login',login,true,60)
-  return redirect('/?connected',loginCookie(login),cookie('state','',0))
+  return redirect('/?connected',loginCookie(login),cookie(cookieName,'',0))
 }
 
 // The only place that handles Google credentials and resumable session URLs.

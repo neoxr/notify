@@ -17,7 +17,7 @@ test('Google owner, private room, Android resume, upload, moderation and dissolu
     assert.equal(url.searchParams.get('code_challenge_method'),'S256')
     const path='/oauth/callback?code='+code+'&state='+url.searchParams.get('state')
     const forged=await req(path)
-    assert.equal(forged.headers.get('Location'),'/?failed')
+    assert.equal(forged.headers.get('Location'),'/?failed=cookie')
     return req(path,{headers:{Cookie:cookie(res)}})
   }
   assert.equal((await post('host')).status,401)
@@ -129,4 +129,37 @@ test('request isolation, session reuse, private downloads and room cleanup', asy
   assert.equal((await post('action',{op:'end'},owner)).status,200)
   await new Promise(resolve=>setTimeout(resolve,3200))
   assert(calls.some(([,path,method])=>path==='/drive/v3/files/google-private-id'&&method==='DELETE'))
+})
+
+test('OAuth failures return only safe actionable codes and independent browser states',async t=>{
+  const fault={}
+  const {mf}=runtime(fault)
+  t.after(()=>mf.dispose())
+  const origin='https://chat.example.org'
+  async function start(){
+    const r=await mf.dispatchFetch(origin+'/connect',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'})
+    const state=new URL((await r.json()).url).searchParams.get('state')
+    return {state,cookie:r.headers.get('Set-Cookie').split(';')[0]}
+  }
+  async function callback(entry,expected,query='code=owner'){
+    const res=await mf.dispatchFetch(origin+'/oauth/callback?state='+entry.state+'&'+query,
+      {redirect:'manual',headers:{Cookie:entry.cookie}})
+    assert.equal(res.headers.get('Location'),'/?failed='+expected)
+    assert.equal(res.headers.get('Set-Cookie'),null)
+  }
+  const a=await start(),b=await start()
+  assert.notEqual(a.cookie.split('=')[0],b.cookie.split('=')[0])
+  await callback({...a,cookie:b.cookie},'cookie')
+  await callback(a,'consent','error=access_denied')
+  fault.token='invalid_client'
+  await callback(b,'client')
+  await callback(b,'expired')
+  fault.token='invalid_grant'
+  await callback(await start(),'grant')
+  delete fault.token
+  for(const [error,expected] of [['SERVICE_DISABLED','drive_api'],['accessNotConfigured','drive_api'],
+      ['storageQuotaExceeded','quota'],['insufficientPermissions','permission'],['other','folder']]){
+    fault.folder=error
+    await callback(await start(),expected)
+  }
 })

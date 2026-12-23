@@ -238,7 +238,8 @@ article{touch-action:pan-y;transition:transform .12s}
 #log.selecting article:has(.pickMessage:checked){background:color-mix(in srgb,var(--action) 16%,transparent);border-radius:14px}
 #room{position:relative}
 #log > :last-child{margin-bottom:0}
-#room #latest{position:absolute;right:18px;width:42px;height:42px;display:grid;place-items:center;z-index:4;border-radius:50%;padding:0;box-shadow:0 2px 10px #0002}
+#room :is(#latest,#earliest){position:absolute;right:18px;width:42px;height:42px;display:grid;place-items:center;z-index:4;border-radius:50%;padding:0;box-shadow:0 2px 10px #0002}
+#room #earliest svg{transform:rotate(180deg)}
 #latest span{position:absolute;top:-7px;right:-5px;border-radius:18px;background:var(--ink);color:var(--paper);font-size:12px;min-width:21px;padding:2px 5px}
 blockquote{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;white-space:normal;text-align:left}
 blockquote>div{min-width:0}
@@ -294,6 +295,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
+<button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
 <div id="mini" hidden><button id="miniPlay"></button><div><span></span><output id="miniTime"></output><div class="wave" id="miniWave"><input id="miniSeek" type="range" min="0" max="1000" value="0"></div></div><button id="miniClose" class="soft">✕</button></div>
@@ -726,6 +728,7 @@ $('selectMessages').onclick=()=>{
   $('pickAll').textContent=tr('Pilih semua','Select all')
   $('batchDelete').textContent=tr('Hapus','Delete')
   $('log').classList.add('selecting')
+  $('earliest').hidden=true
   $('latest').hidden=true
   syncSelection()
 }
@@ -801,6 +804,11 @@ function refreshLatest(){
   btn.hidden=atBottom()||selecting
   btn.ariaLabel=tr('Pesan terbaru','Latest messages')
   btn.style.top=timeline.offsetTop+timeline.clientHeight-58+'px'
+  const first=$('earliest')
+  first.hidden=selecting||timeline.scrollTop<5
+  first.ariaLabel=tr('Pesan pertama','First message')
+  first.style.top=btn.style.top
+  first.style.right=btn.hidden?'18px':'70px'
   count.hidden=!unseen.size
   count.textContent=String(unseen.size)
 }
@@ -808,6 +816,10 @@ function scrollLatest(){
   following=true
   timeline.scrollTo({top:timeline.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
   refreshLatest()
+}
+$('earliest').onclick=()=>{
+  following=false
+  timeline.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
 }
 $('latest').onclick=scrollLatest
 timeline.addEventListener('scroll',refreshLatest,{passive:true})

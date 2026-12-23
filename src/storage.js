@@ -21,6 +21,9 @@ export class Store {
     if(part.driveId)this.trash(part.driveId)
     this.del('part',part.key)
   }
+  clearRoomData(){
+    this.db.exec("DELETE FROM data WHERE kind IN ('file','stream','websocket','done','cancel')")
+  }
   expire(){
     this.db.exec('DELETE FROM data WHERE expires<=?',Date.now())
     for(const p of this.list('part'))if(p.until<Date.now())this.discard(p)

@@ -12,6 +12,15 @@ const session=({id,token,ticket,exit})=>({id,token,ticket,...(id==='host'?{}:{ex
 export default {
   async fetch(req,env){
     const url=new URL(req.url)
+    if(req.method==='GET' && url.pathname==='/.well-known/assetlinks.json')
+      return json([{relation:['delegate_permission/common.handle_all_urls'],target:{
+        namespace:'android_app',package_name:'com.neoxr.notify',
+        sha256_cert_fingerprints:['49:64:59:34:D8:83:5A:C4:6D:1D:BA:8E:22:E7:FC:62:C1:4F:2C:D4:D9:3E:85:E2:CB:B9:3C:E5:76:AA:EF:84']
+      }}])
+    if(req.method==='GET' && /^[/]r[/][a-f0-9]{32}$/.test(url.pathname)){
+      url.pathname='/'
+      req=new Request(url.origin+'/')
+    }
     if(url.pathname==='/favicon.ico')return new Response(null,{status:204})
     if(req.method==='GET' && (/^\/(?:index.html|regular.ttf|bold.ttf|OFL.txt|cloud.js|cloud.css|qr.js)?$/.test(url.pathname)||url.pathname.startsWith('/plyr/'))){
       const res=await env.ASSETS.fetch(req)
@@ -236,6 +245,14 @@ export class ChatRoom {
       store.temp('websocket',key,token,30)
       return json({key})
     }
+    if(path==='/permanent'){
+      check(u.admin,403)
+      check(data.op==='create'||data.op==='revoke')
+      if(data.op==='revoke')delete room.link
+      else room.link??=uuid().replaceAll('-','')
+      store.set('private','room',room)
+      return json({link:room.link||''})
+    }
     if(path==='/invite'){
       check(u.id==='host',403)
       const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -269,9 +286,16 @@ export class ChatRoom {
         return json()
       }
       if(data.op==='end'){
-        check(u.id==='host',403)
+        check(u.admin,403)
         remove(room,new Set(room.messages.map(m=>m.id)),store)
         for(const p of room.users)retire(room,p,store,410)
+        // Also drain abandoned transfers and orphaned file mappings. Drive retries
+        // and signed retirement proofs must survive deletion of the room.
+        for(const part of store.list('part'))store.discard(part)
+        for(const id of store.list('file'))store.trash(id)
+        store.clearRoomData()
+        this.presence.clear()
+        this.typing.clear()
         store.del('private','room')
         this.room=null
         this.broadcast()

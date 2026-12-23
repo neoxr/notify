@@ -90,3 +90,11 @@ Satu Worker terpisah menampung satu ruang permanen. Browser pemilik boleh ditutu
 - Riwayat menyimpan hingga 500 entri atau sekitar 260.000 unit UTF-16 setelah serialisasi, mana yang tercapai dulu. Saat riwayat lama tersingkir, pesan dihapus untuk semua, ruang dibersihkan untuk semua atau dibubarkan, **file Drive terkait ikut dihapus permanen** lewat antrean. Simpan cadangan terpisah. Salinan di luar Notify tidak selalu bisa ditarik kembali.
 - Anggota baru dapat membaca riwayat yang tersimpan. HTTPS melindungi koneksi, tetapi Worker dapat membaca isi pesan. Belum ada enkripsi end-to-end. Refresh token Google tersimpan di Durable Object. Tiket sesi web tersimpan di browser. Amankan akun Cloudflare dan jangan bagikan folder Drive secara publik. Mode lihat saja tidak bisa mencegah tangkapan layar.
 - Saat ruang dibubarkan, identitas pemilik dan izin Drive tetap disimpan untuk menyelesaikan penghapusan dan membuka ruang baru. Tunggu penghapusan selesai sebelum mencabut akses lewat akun Google. Gunakan Worker terpisah untuk pemilik lain. Kick juga memblokir IP di ruang tersebut dan dapat berdampak pada peserta lain yang berbagi jaringan.
+
+### Permanent Cloud invites
+
+Open **Trusted devices → Permanent invite link** as an admin. Copy the URL privately. Anyone with it can join and read retained history. Reopening the panel returns the same URL until an admin revokes the link or revokes a device. Revoking the link leaves current participants connected. The six-character code and QR remain single-use.
+
+Notify 1.11.3 supports verified Android links on `chat.neoxr.eu/r/…`. Other hosts open in the browser and their HTTPS links can be pasted into the Cloud tab. Avoid logging invitation paths.
+
+**Revoke access** permits a fresh invitation. **Kick** blocks the installation and its join IP until the room ends. Shared networks may be affected. Clearing client storage and changing networks can defeat anonymous device identification. Signing out preserves the room. **End room** is available to admins and removes the room, history and invitations immediately. Drive file deletion retries in the background while Drive remains authorized.

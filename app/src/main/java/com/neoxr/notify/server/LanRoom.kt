@@ -67,7 +67,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(fits(size,except))return true
         if(store==null || size>quotaBytes)return false
         // Do not evict history for a request that cannot fit even in an empty room.
-        val reclaimable=history.sumOf {it.optLong("size")}
+        val reclaimable=history.sumOf {if(it.optBoolean("pinned"))0L else it.optLong("size")}
         // Stage first. A cancelled or failed upload must not erase earlier files.
         return fits(size-reclaimable,except)
     }
@@ -176,15 +176,23 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 locked=data.optBoolean("value")
                 typing.clear()
             }
+            "pin" -> {
+                if(actor !in admins)return 403
+                val row=history.find {it.optString("id")==key && !it.has("kind")} ?: return 404
+                if(data.optBoolean("value")){
+                    if(!row.optBoolean("pinned") && history.count {it.optBoolean("pinned")}>=3)return 409
+                    row.put("pinned",true)
+                }else row.remove("pinned")
+            }
             "kick","revoke","mute","promote" -> {
                 val target=sessions.entries.find {it.value.first==key} ?: return 404
                 if(actor !in admins || key=="host" || actor==key || (actor!="host" && (key in admins || op=="promote"))) return 403
                 val enabled=data.optBoolean("value")
                 when(op){
-                    "revoke" -> {leave(target.key);code=""}
+                    "revoke" -> {leave(target.key,op,sessions.getValue(token).second);code=""}
                     "kick" -> {
                         addresses[target.key]?.let { blocked.add(it) }
-                        leave(target.key)
+                        leave(target.key,op,sessions.getValue(token).second)
                         code=""
                     }
                     "mute" -> {
@@ -243,11 +251,11 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         revision++
         monitor.notifyAll()
     }
-    private fun presence(user:Pair<String,String>,kind:String) {
+    private fun presence(user:Pair<String,String>,kind:String,actor:String?=null) {
         record(JSONObject().put("id",UUID.randomUUID().toString()).put("sender",user.first)
-            .put("name",user.second).put("kind",kind).put("at",System.currentTimeMillis()))
+            .put("name",user.second).put("actor",actor).put("kind",kind).put("at",System.currentTimeMillis()))
     }
-    private fun leave(token:String){
+    private fun leave(token:String,kind:String="leave",actor:String?=null){
         discard(token)
         hiddenThrough.remove(token)
         tunnelSeen.remove(token)
@@ -263,7 +271,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             deviceTypes.remove(id)
             typing.remove(id)
             admins.remove(id);muted.remove(id);palette.remove(id);readThrough.remove(id)
-            presence(it,"leave")
+            presence(it,kind,actor)
         }
     }
     private var total=0L
@@ -423,7 +431,8 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         history.addLast(row.put("seq",++serial))
         contentVersion++
         while(history.size>100 || (store!=null && total>quotaBytes && history.isNotEmpty())) {
-            val old=history.removeFirst()
+            val old=history.firstOrNull {!it.optBoolean("pinned")} ?: break
+            history.remove(old)
             hidden.values.forEach {it.remove(old.getString("id"))}
             if(old.has("size")) {
                 previews.remove(old.getString("id"))

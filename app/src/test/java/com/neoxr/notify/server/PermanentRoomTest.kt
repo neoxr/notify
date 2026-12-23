@@ -111,6 +111,30 @@ class PermanentRoomTest {
         }
     }
 
+    @Test fun onlyAdminsPinThreeAndDeletionFreesSlot(){
+        val ids=host().use {room->
+            val owner=room.owner()
+            val guest=room.add("Member")
+            repeat(4){owner.send("Message $it")}
+            val rows=owner.snapshot().getJSONArray("messages")
+            val ids=(1..4).map {rows.getJSONObject(it).getString("id")}
+            assertEquals(403,(runCatching {guest.action("pin",ids.first(),true)}.exceptionOrNull() as RoomError).status)
+            ids.take(3).forEach {owner.action("pin",it,true)}
+            assertEquals(409,(runCatching {owner.action("pin",ids.last(),true)}.exceptionOrNull() as RoomError).status)
+            ids
+        }
+        host().use {room->
+            val owner=room.owner()
+            val rows=owner.snapshot().getJSONArray("messages")
+            assertTrue((1..3).all {rows.getJSONObject(it).getBoolean("pinned")})
+            owner.removeMessages(setOf(ids.first()),true)
+            owner.action("pin",ids.last(),true)
+            owner.action("pin",ids.last(),false)
+            val updated=room.owner().snapshot().getJSONArray("messages")
+            assertEquals(2,(0 until updated.length()).count {updated.getJSONObject(it).optBoolean("pinned")})
+        }
+    }
+
     @Test fun leaveRevokeAndKickArePerDeviceEvenAfterRestart(){
         val guests=host().use {room->
             val people=(1..4).map {room.add("device$it")}
@@ -118,6 +142,13 @@ class PermanentRoomTest {
             people[0].leave()
             room.owner().action("revoke",people[1].id)
             room.owner().action("kick",people[2].id)
+            val events=room.owner().snapshot().getJSONArray("messages")
+            for((index,kind) in listOf("revoke","kick").withIndex()){
+                val event=events.getJSONObject(events.length()-2+index)
+                assertEquals(kind,event.getString("kind"))
+                assertEquals("Host",event.getString("actor"))
+                assertEquals("device${index+2}",event.getString("name"))
+            }
             people
         }
         host().use {room->

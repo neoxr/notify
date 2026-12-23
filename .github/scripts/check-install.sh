@@ -92,6 +92,14 @@ if [[ -n "${2:-}" ]]; then
 fi
 adb install -r -g "$1" | grep -F Success
 adb shell pm path "$package" | grep -F 'base.apk'
+# Verify the package-scoped HTTPS intent used by the browser fallback without
+# opening a real invite or creating a room membership.
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 33 ]]; then
+  adb shell cmd package query-activities --brief -a android.intent.action.VIEW \
+    -c android.intent.category.BROWSABLE -p "$package" \
+    -d https://chat.neoxr.eu/r/00000000000000000000000000000000 | grep -F "$package/"
+  adb shell pm get-app-links "$package"
+fi
 # Exercise the shared endpoint row with a long, synthetic URL on the debug emulator.
 if [[ "$1" == *debug.apk && $(adb shell getprop ro.build.version.sdk | tr -d '\r') -eq 35 ]]; then
   adb shell run-as "$package" mkdir -p shared_prefs

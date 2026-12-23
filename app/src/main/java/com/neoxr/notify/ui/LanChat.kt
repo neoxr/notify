@@ -383,6 +383,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
     val invite by session.invitation.collectAsStateWithLifecycle()
     val state by session.state.collectAsStateWithLifecycle()
     val messages=state.rows
+    val pins=remember(messages){messages.filter {it.optBoolean("pinned")}}
     var selecting by remember {mutableStateOf(false)}
     var picked by remember {mutableStateOf(emptySet<String>())}
     var confirmBatch by remember {mutableStateOf(false)}
@@ -547,6 +548,18 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                     color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                 Spacer(Modifier.height(5.dp))
                 HorizontalDivider()
+                if(admin){
+                    val pinned=targets.firstOrNull {it.optBoolean("pinned")}
+                    val full=pinned==null && pins.size>=3
+                    val label=when {
+                        pinned!=null -> t.tr("Unpin","Lepas sematan")
+                        full -> t.tr("Pin limit reached (3)","Batas sematan tercapai (3)")
+                        else -> t.tr("Pin message","Sematkan pesan")
+                    }
+                    actionItem(R.drawable.chat_pin,label,enabled=!full && !busy){
+                        execute {client.action("pin",pinned?.getString("id") ?: id,pinned==null)}
+                    }
+                }
                 if(writable){
                     actionItem(R.drawable.chat_reply,t.tr("Reply","Balas"),enabled=editing.isEmpty()){quote=id}
                     if(mine && row.has("text"))actionItem(R.drawable.chat_pencil,t.tr("Edit","Edit")){
@@ -644,13 +657,13 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             jumpJob=scope.launch {
                 try{
                     val group=currentGroups[index]
-                    val line=albumLines(group.take(6)).indexOfFirst {pair->pair.any {it.optString("id")==id}}.let {if(it<0)2 else it}
+                    val line=albumLines(group.take(4)).indexOfFirst {pair->pair.any {it.optString("id")==id}}.let {if(it<0)1 else it}
                     list.animateScrollToItem(index)
                     if(line>0){
                         val height=list.layoutInfo.visibleItemsInfo.find {it.index==index}?.size ?: 0
-                        list.animateScrollToItem(index,height*line/albumLines(group.take(6)).size)
+                        list.animateScrollToItem(index,height*line/albumLines(group.take(4)).size)
                     }
-                    highlight=if(group.indexOfFirst {it.optString("id")==id}>=6)group[5].getString("id") else id
+                    highlight=if(group.indexOfFirst {it.optString("id")==id}>=4)group[3].getString("id") else id
                     delay(1450)
                 }finally{highlight=null}
             }
@@ -784,6 +797,29 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 "Buka alamat di browser atau pakai Notify. Satu tamu per undangan, berlaku 5 menit."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
         dismissButton={TextButton({session.invite()}){Text(t.tr("New code","Kode baru"))}})
+    if(pins.isNotEmpty() && !selecting){
+        var index by remember(pins.map {it.getString("id")}){mutableIntStateOf(0)}
+        val pin=pins[index]
+        val id=pin.getString("id")
+        Surface(shape=MaterialTheme.shapes.medium,color=colors.secondaryContainer){
+            Row(Modifier.fillMaxWidth().clickable {
+                jumpTo(id)
+                index=(index+1)%pins.size
+            }.padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Glyph(R.drawable.chat_pin,18)
+                Column(Modifier.weight(1f).padding(vertical=7.dp)){
+                    Text(t.tr("Pinned","Disematkan")+" · ${index+1}/${pins.size} · "+pin.optString("name"),
+                        style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(pin.optString("text").ifBlank {pin.optString("caption").ifBlank {pin.optString("file")}},
+                        style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                if(admin)IconButton({execute {client.action("pin",id,false)}},enabled=!busy){
+                    Icon(painterResource(R.drawable.chat_cancel),t.tr("Unpin","Lepas sematan"),Modifier.size(17.dp))
+                }
+            }
+        }
+    }
     val onAlbum=remember(list){ {show:Boolean->albumPlayer(show)} }
     val selectMessage=remember { {ids:List<String>->selected=ids} }
     val replyTo=remember { {id:String->quote=id} }
@@ -817,7 +853,8 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             }
         }
         if(!selecting)ModeSwitch(session.slot,busy,Modifier.align(Alignment.BottomEnd).padding(10.dp)){
-            if(list.canScrollBackward && !startingFollow && !following){
+            androidx.compose.animation.AnimatedVisibility(list.canScrollBackward && !startingFollow && !following,
+                enter=fadeIn(tween(170))+expandVertically(tween(190)),exit=fadeOut(tween(130))+shrinkVertically(tween(160))){
                 FilledTonalIconButton({
                     jumpJob?.cancel()
                     jumpJob=scope.launch {list.animateScrollToItem(0)}
@@ -825,12 +862,15 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                     Icon(painterResource(R.drawable.chat_latest),t.tr("First message","Pesan pertama"),Modifier.graphicsLayer {rotationZ=180f})
                 }
             }
-            if(away && !startingFollow && !following)Box{
-                FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
-                    Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
+            androidx.compose.animation.AnimatedVisibility(away && !startingFollow && !following,
+                enter=fadeIn(tween(170))+expandVertically(tween(190)),exit=fadeOut(tween(130))+shrinkVertically(tween(160))){
+                Box{
+                    FilledTonalIconButton({scope.launch {latest(true)}},Modifier.size(42.dp)){
+                        Icon(painterResource(R.drawable.chat_latest),t.tr("Latest messages","Pesan terbaru"))
+                    }
+                    val count=pending.count {it in selectable}
+                    if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
                 }
-                val count=pending.count {it in selectable}
-                if(count>0)Badge(Modifier.align(Alignment.TopEnd).offset(4.dp,(-4).dp),containerColor=colors.primary,contentColor=colors.onPrimary){Text(count.toString())}
             }
         }
     }
@@ -1062,7 +1102,13 @@ private fun MessageBubble(
     val row=group.first()
     if(row.has("kind")){
         val name=row.optString("name")
-        Text(if(row.optString("kind")=="join") t.tr("$name joined","$name bergabung") else t.tr("$name left","$name keluar"),
+        val actor=row.optString("actor")
+        Text(when(row.optString("kind")){
+            "join" -> t.tr("$name joined","$name bergabung")
+            "kick" -> t.tr("$actor kicked $name","$actor mengeluarkan $name")
+            "revoke" -> t.tr("$actor revoked access for $name","$actor mencabut akses $name")
+            else -> t.tr("$name left","$name keluar")
+        },
             Modifier.fillMaxWidth().wrapContentWidth().background(colors.secondaryContainer,CircleShape).padding(12.dp,5.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
             style=MaterialTheme.typography.labelSmall,color=colors.onSecondaryContainer)
         return
@@ -1085,7 +1131,8 @@ private fun MessageBubble(
     val attachment=row.has("file")
     val flash by androidx.compose.animation.animateColorAsState(
         if(highlight!=null)colors.primary.copy(alpha=.22f) else androidx.compose.ui.graphics.Color.Transparent,label="Original message")
-    Row(Modifier.fillMaxWidth().background(flash,MaterialTheme.shapes.medium).graphicsLayer {translationX=translation;alpha=opacity.value},verticalAlignment=Alignment.Bottom){
+    Row(Modifier.fillMaxWidth().combinedClickable(interactionSource=remember {MutableInteractionSource()},
+        indication=null,onClick={},onLongClick={hold()}).background(flash,MaterialTheme.shapes.medium).graphicsLayer {translationX=translation;alpha=opacity.value},verticalAlignment=Alignment.Bottom){
         if(!mine){
             ChatAvatar(sender ?: row,32)
             Spacer(Modifier.width(7.dp))
@@ -1093,10 +1140,18 @@ private fun MessageBubble(
         Column(Modifier.weight(1f),horizontalAlignment=if(mine) Alignment.End else Alignment.Start,
             verticalArrangement=Arrangement.spacedBy(5.dp)){
             Row(Modifier.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
-                Text((if(mine)t.tr("You","Kamu") else sender?.optString("name") ?: row.getString("name"))+
-                    (if(bubble.admin) " · Admin" else ""),
+                Text(if(mine)t.tr("You","Kamu") else sender?.optString("name") ?: row.getString("name"),
                     Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
                     style=MaterialTheme.typography.labelSmall,color=if(mine)colors.onSurfaceVariant else memberColor(row))
+                if(bubble.admin){
+                    val sparkle=rememberInfiniteTransition(label="Admin")
+                    val brightness=sparkle.animateFloat(.25f,1f,infiniteRepeatable(
+                        keyframes {durationMillis=3600;.25f at 0;1f at 470;.25f at 950;.25f at 3600}
+                    ),label="Sparkle")
+                    val ink=if(mine)colors.onSurfaceVariant else memberColor(row)
+                    Text(" · Admin",style=MaterialTheme.typography.labelSmall,color=ink)
+                    Text(" ✦",Modifier.graphicsLayer {alpha=brightness.value},style=MaterialTheme.typography.labelSmall,color=ink)
+                }
                 if(!attachment) Text("  ·  "+(if(row.optBoolean("edited")) t.tr("Edited · ","Diedit · ") else "")+stamp+
                     (if(!mine)"" else if(seen)"  ●" else "  ○"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
             }
@@ -1118,7 +1173,7 @@ private fun MessageBubble(
                 Column(if(quoted)padding.width(IntrinsicSize.Max) else padding,verticalArrangement=Arrangement.spacedBy(6.dp)){
                     if(quoted)ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo,inBubble=true)
                     if(group.size>1){
-                        albumLines(group.take(6)).forEach {pair->
+                        albumLines(group.take(4)).forEach {pair->
                             Row(Modifier.width(264.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                 pair.forEach {part->
                                     val keyId=part.getString("id")
@@ -1127,9 +1182,9 @@ private fun MessageBubble(
                                             interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                                             indication=null,onClick={},onLongClick={hold()})){
                                             ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){hold()}
-                                            if(group.size>6 && part===group[5]){
+                                            if(group.size>4 && part===group[3]){
                                                 Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.48f),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){
-                                                    Text("+${group.size-6}",color=androidx.compose.ui.graphics.Color.White,style=MaterialTheme.typography.headlineSmall)
+                                                    Text("+${group.size-4}",color=androidx.compose.ui.graphics.Color.White,style=MaterialTheme.typography.headlineSmall)
                                                 }
                                             }
                                         }
@@ -1281,42 +1336,43 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     val icons=listOf(R.drawable.line_wifi,R.drawable.line_code,R.drawable.line_cloud)
     androidx.activity.compose.BackHandler(open){open=false}
     val colors=MaterialTheme.colorScheme
-    // Reserve the same touch height while collapsed. Only the three icons move.
-    Row(modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        Box(contentAlignment=Alignment.CenterEnd){
-            if(!open)Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                navigation()
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                labels.forEachIndexed {idx,label->
-                    val delay=(labels.lastIndex-idx)*55
-                    AnimatedVisibility(open,
-                        enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
-                        exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
-                        val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
-                        val active=idx==slot
-                        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
-                            FilledTonalIconToggleButton(checked=active,onCheckedChange={
-                                open=false
-                                LanSession.selected.value=idx
-                            },enabled=!busy,modifier=Modifier.size(42.dp),
-                                colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
-                                    containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
-                                    checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
-                                Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
+    Column(modifier,horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Column(Modifier.width(48.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)){
+            navigation()
+        }
+        Row(Modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            Box(contentAlignment=Alignment.CenterEnd){
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    labels.forEachIndexed {idx,label->
+                        val delay=(labels.lastIndex-idx)*55
+                        AnimatedVisibility(open,
+                            enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
+                            exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
+                            val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
+                            val active=idx==slot
+                            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                                FilledTonalIconToggleButton(checked=active,onCheckedChange={
+                                    open=false
+                                    LanSession.selected.value=idx
+                                },enabled=!busy,modifier=Modifier.size(42.dp),
+                                    colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                        containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
+                                        checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
+                                    Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
+                                }
+                                if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
+                                    contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
                             }
-                            if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
-                                contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
                         }
                     }
                 }
             }
-        }
-        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
-            FilledTonalIconButton({open=!open},Modifier.size(42.dp),enabled=!busy){
-                Icon(painterResource(if(open)R.drawable.chat_cancel else R.drawable.chat_switch),
-                    t.tr("Switch mode","Ganti mode")+" · "+labels[slot],Modifier.size(20.dp))
+            Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                FilledTonalIconButton({open=!open},Modifier.size(42.dp),enabled=!busy){
+                    Icon(painterResource(if(open)R.drawable.chat_cancel else R.drawable.chat_switch),
+                        t.tr("Switch mode","Ganti mode")+" · "+labels[slot],Modifier.size(20.dp))
+                }
             }
         }
     }

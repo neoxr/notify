@@ -419,6 +419,27 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #batchConfirm #allUsers:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #permanent input{display:block;width:100%;margin:16px 0}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
+
+#room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}
+#pins{display:flex;gap:6px;align-items:center;padding-block:6px;background:var(--paper)}
+#pins button{border-radius:var(--corner);margin:0;padding:10px;display:flex;align-items:center;gap:12px}
+#pinnedJump{flex:1;min-width:0;text-align:left}
+#pinnedJump svg{flex:none}
+#pinnedJump>span{min-width:0}
+#pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#pinnedJump strong{font-size:12px;color:var(--muted);margin-bottom:2px}
+#pinnedJump span span{font-weight:500;font-size:14px}
+.adminLabel::after{content:' ✦';display:inline-block;margin-left:.3em;opacity:.6}
+#handoff a{display:block;text-align:center;font-weight:600;line-height:1.5;padding:12px;margin-top:18px;background:var(--action);color:var(--on);border-radius:var(--corner);text-decoration:none}
+#handoff button{border-radius:var(--corner);width:100%;margin-top:10px}
+@media(prefers-reduced-motion:no-preference){
+  .adminLabel::after{animation:shimmer 3.6s ease-in-out infinite}
+  @keyframes shimmer{0%,28%,100%{opacity:.3;transform:scale(.8)}13%{opacity:1;transform:scale(1.1)}}
+  #room :is(#earliest,#latest){transition:top .18s ease,opacity .15s ease,scale .18s ease,display .18s allow-discrete}
+  #room :is(#earliest,#latest)[hidden]{opacity:0;scale:.85;pointer-events:none}
+  @starting-style{#room :is(#earliest,#latest):not([hidden]){opacity:0;scale:.85}}
+}
+@media(max-width:600px){.roomStatus #count{font-size:11px}}
 </style>
 <body hidden>
 <main id="welcome">
@@ -449,6 +470,7 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <header><div class="logo"></div><div><strong id="heading">Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
+<div id="pins" hidden><button id="pinnedJump" class="soft"><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
@@ -764,7 +786,7 @@ function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
   if(offline){$('count').textContent='Host offline';return}
-  $('count').textContent=(me()?.admin?'Admin · ':'')+members.filter(p=>p.online!==false).length+tr(' peserta',' in room')+(latency?' · '+latency+' ms':'')
+  $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+' · '+members.filter(p=>p.online!==false).length+tr(' daring',' online')+(latency?' · '+latency+' ms':'')
 }
 async function ping(id=""){
   if(!user||offline)return
@@ -822,6 +844,14 @@ function menu(row){
     if(!icon)return
     if(['clear','trash'].includes(icon))item.classList.add('danger')
     prependIcon(item,icons[icon])
+  }
+  if(me()?.admin){
+    const pinned=targets.find(m=>m.pinned)
+    const full=!pinned&&rows.filter(m=>m.pinned).length>=3
+    const label=pinned?tr('Lepas sematan','Unpin'):full?tr('Batas sematan tercapai (3)','Pin limit reached (3)'):tr('Sematkan pesan','Pin message')
+    icons.pin=pinPath
+    option('pin',label,()=>action('pin',pinned?.id||row.id,!pinned))
+    dialog.lastElementChild.disabled=full
   }
   if(writable){
     option('reply',tr('Balas','Reply'),()=>beginReply(row))
@@ -954,6 +984,34 @@ function gestures(el,id){
 const timeline=$('log'),unseen=new Set()
 const atBottom=()=>timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<5
 let following=false
+// Handle the blank strip next to a bubble without resizing its hit targets or media.
+function rowAt(e){
+  if(selecting||e.target.closest('article,button,input,a,dialog,.system'))return
+  const box=Array.from(timeline.children).find(node=>{
+    const r=node.getBoundingClientRect()
+    return e.clientY>=r.top&&e.clientY<r.bottom
+  })
+  const item=box?.matches('article')?box:box?.querySelector('article')
+  if(item)for(const [id,node] of nodes)if(node===item)return find(id)
+}
+let holdTimer,holdPoint
+function cancelRowHold(){clearTimeout(holdTimer);holdPoint=null}
+timeline.addEventListener('contextmenu',e=>{
+  const row=rowAt(e)
+  if(row){cancelRowHold();e.preventDefault();menu(row)}
+})
+timeline.addEventListener('pointerdown',e=>{
+  cancelRowHold()
+  if(!e.isPrimary||e.button!==0)return
+  const row=rowAt(e)
+  if(!row)return
+  holdPoint=e
+  holdTimer=setTimeout(()=>{if(!selecting&&find(row.id))menu(row)},530)
+})
+timeline.addEventListener('pointermove',e=>{
+  if(holdPoint&&Math.hypot(e.clientX-holdPoint.clientX,e.clientY-holdPoint.clientY)>8)cancelRowHold()
+})
+for(const event of ['pointerup','pointercancel','pointerleave','scroll'])timeline.addEventListener(event,cancelRowHold)
 function refreshLatest(){
   const btn=$('latest'),count=btn.querySelector('span')
   if(atBottom()){unseen.clear();following=false;acknowledge()}
@@ -963,8 +1021,7 @@ function refreshLatest(){
   const first=$('earliest')
   first.hidden=selecting||timeline.scrollTop<5
   first.ariaLabel=tr('Pesan pertama','First message')
-  first.style.top=btn.style.top
-  first.style.right=btn.hidden?'18px':'70px'
+  first.style.top=timeline.offsetTop+timeline.clientHeight-(btn.hidden?58:110)+'px'
   count.hidden=!unseen.size
   count.textContent=String(unseen.size)
 }
@@ -1035,7 +1092,8 @@ function decorate(el,row){
         el.querySelector(':scope > .portrait')?.remove()
         portrait(el,person||row)
       }
-      name.append(label)
+      name.append(person?.name||row.name)
+      if(admin)add(name,'span',' · Admin','adminLabel')
       name.dataset.label=label
       name.dataset.avatar=person?.avatar||''
     }
@@ -1572,6 +1630,15 @@ configure().catch(()=>{}).then(async()=>{
   controls()
   $('log').scrollTop=$('log').scrollHeight
 })
+document.addEventListener('click',e=>{
+  const dialog=e.target
+  if(!dialog.matches('dialog:is(#look,#settings,#profileEdit,#actions,.memberActions,#permanent,#invitation)'))return
+  const r=dialog.getBoundingClientRect()
+  if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)return
+  if(dialog.id==='look')return $('saveLook').click()
+  if(dialog.id==='profileEdit'&&($('profileName').value.trim()!==me()?.name||photo!==(me()?.avatar||'')))return $('profileSave').click()
+  dialog.close()
+})
 $('options').onclick=()=>{panel();$('settings').showModal()}
 $('done').onclick=()=>$('settings').close()
 $('clear').onclick=async()=>{
@@ -1667,8 +1734,8 @@ function toast(text,kind='error'){
   const box=$('toast')
   box.className=kind
   box.replaceChildren()
-  const [icon,label]=({error:['⊘',tr('Gagal','Error')],success:['✓',tr('Berhasil','Success')],info:['✉',tr('Pesan baru','New message')],warning:['⚠',tr('Perhatian','Warning')],neutral:['ⓘ','Chat']})[kind]
-  add(box,'b',icon)
+  const [icon,label]=({error:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',tr('Gagal','Error')],success:['M3 12l5 5L20 5M13 17l8-8',tr('Berhasil','Success')],info:['M3 5h18v14H3z M3 6l9 7 9-7',tr('Pesan baru','New message')],warning:['M12 3L2 20h20L12 3Z M12 9v5m0 3v.1',tr('Perhatian','Warning')],neutral:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8v.1M12 11v5','Chat']})[kind]
+  prependIcon(add(box,'b',''),icon,22)
   const detail=add(box,'div','')
   add(detail,'strong',label)
   add(detail,'span',text)
@@ -2315,21 +2382,45 @@ function groupMedia(log,messages){
     album.photo=version?.avatar
     album.dataset.ids=key
     album.querySelectorAll(':scope > small,:scope > .caption,:scope > .portrait').forEach(n=>n.remove())
-    if(group[0].sender!==user.id){
-      portrait(album,members.find(p=>p.id===group[0].sender)||group[0])
+    if(group[0].sender!==user.id||first.querySelector('.adminLabel')){
+      if(group[0].sender!==user.id)portrait(album,members.find(p=>p.id===group[0].sender)||group[0])
       const label=add(album,'small',first.querySelector('small')?.textContent||group[0].name)
+      if(first.querySelector('.adminLabel'))label.classList.add('adminLabel')
       label.style.color=nameColor(group[0]);album.prepend(label)
     }
     for(const [index,row] of group.entries()){
       const node=nodes.get(row.id)
-      node.classList.toggle('extra',index>=6)
+      node.classList.toggle('extra',index>=4)
       node.querySelector('.overflowCount')?.remove()
-      if(index===5&&group.length>6)add(node.querySelector('.stage'),'div','+'+(group.length-6),'overflowCount')
+      if(index===3&&group.length>4)add(node.querySelector('.stage'),'div','+'+(group.length-4),'overflowCount')
       if(node.parentElement!==album)album.append(node)
     }
     for(const row of group)if(row.caption)chatText(album,row.caption,'caption')
   }
   for(const box of log.querySelectorAll('.album'))if(!box.querySelector('article'))box.remove()
+}
+const pinPath='M15 3l6 6-3 1-4 4-1 5-8-8 5-1 4-4z M9 15l-6 6'
+prependIcon($('pinnedJump'),pinPath)
+prependIcon($('unpin'),'M6 6l12 12M6 18L18 6')
+let pinIndex=0,pinKeys=''
+function refreshPins(){
+  const pins=rows.filter(m=>m.pinned)
+  const keys=pins.map(m=>m.id).join(',')
+  if(pinKeys!==keys){pinIndex=0;pinKeys=keys}
+  $('pins').hidden=!pins.length
+  const pin=pins[pinIndex]
+  if(!pin)return
+  const jump=$('pinnedJump')
+  jump.querySelector('strong').textContent=tr('Disematkan','Pinned')+' · '+(pinIndex+1)+'/'+pins.length+' · '+pin.name
+  jump.querySelector('span span').textContent=pin.text||pin.caption||pin.file
+  jump.onclick=()=>{
+    jumpTo(pin.id)
+    pinIndex=(pinIndex+1)%pins.length
+    refreshPins()
+  }
+  $('unpin').hidden=!me()?.admin
+  $('unpin').ariaLabel=tr('Lepas sematan','Unpin')
+  $('unpin').onclick=()=>action('pin',pin.id,false)
 }
 function display(data){
   members=data.members
@@ -2370,7 +2461,9 @@ function display(data){
       if(!row.kind)decorate(old,row)
       continue
     }
-    const event=row.name+(row.kind==='join'?tr(' bergabung',' joined'):row.kind==='leave'?tr(' keluar',' left'):row.file?tr(' mengirim file',' sent a file'):tr(' mengirim pesan',' sent a message'))
+    const event=row.kind==='kick'?row.actor+tr(' mengeluarkan ',' kicked ')+row.name:
+      row.kind==='revoke'?row.actor+tr(' mencabut akses ',' revoked access for ')+row.name:
+      row.name+(row.kind==='join'?tr(' bergabung',' joined'):row.kind==='leave'?tr(' keluar',' left'):row.file?tr(' mengirim file',' sent a file'):tr(' mengirim pesan',' sent a message'))
     const el=row.kind?add(log,'div',event,'system'):add(log,'article','',mine?'mine':'')
     added=true
     if(!initial)el.classList.add('fresh')
@@ -2386,11 +2479,12 @@ function display(data){
     if(!mine&&!initial){
       autoSave(row)
       if(document.hidden)document.title='('+(++unread)+') '+title
-      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event,'info');ding()}
+      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);if(!matchMedia('(pointer: coarse), (max-width: 600px)').matches&&!/Android|iPhone|iPad/i.test(navigator.userAgent))toast(event,'info');ding()}
     }
     if(mine)bottom=true
   }
   groupMedia(log,data.messages)
+  refreshPins()
   if(selecting)syncSelection()
   if(initial)log.scrollTop=log.scrollHeight
   else if(added&&bottom&&!previewActive()&&!selecting)scrollLatest()
@@ -2401,6 +2495,7 @@ function display(data){
 }
 document.onvisibilitychange=()=>{if(!document.hidden){acknowledge();ping();document.title=title;unread=0}}
 function enterSession(session){
+  $('pins').hidden=true
   user=session
   offline=false
   roomNotice('')

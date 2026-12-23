@@ -228,7 +228,7 @@ import org.json.JSONObject
         }})
 }
 
-@Composable internal fun RoomOptions(open:Boolean,dismiss:()->Unit,items:@Composable ColumnScope.()->Unit){
+@Composable internal fun RoomOptions(open:Boolean,dismiss:()->Unit,header:@Composable ()->Unit,items:@Composable ColumnScope.()->Unit){
     val state=remember {MutableTransitionState(false)}
     state.targetState=open
     if(!open && state.isIdle && !state.currentState)return
@@ -241,7 +241,10 @@ import org.json.JSONObject
             exit=fadeOut(tween(150))+scaleOut(tween(150),targetScale=.96f,transformOrigin=pivot)){
             Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
                 shape=MaterialTheme.shapes.large,tonalElevation=4.dp,shadowElevation=4.dp){
-                Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)
+                Column(Modifier.heightIn(max=400.dp).padding(vertical=6.dp)){
+                    header()
+                    Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),content=items)
+                }
             }
         }
     }

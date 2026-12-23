@@ -292,7 +292,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 #invitation{text-align:center}
 #invitePin{display:block;font-size:24px;letter-spacing:4px;font-weight:700;margin-bottom:10px}
 #qr svg{width:min(220px,100%);height:auto;display:block;margin:16px auto;border-radius:12px}
-#settings .memberActions{flex-wrap:wrap}
+#settings .memberActions:not([open]){display:none}
 #settings .memberActions button{white-space:normal}
 #welcome,dialog,#room{border-radius:var(--corner,24px)}
 #room article .bubble,#room article .attachment,#room .album{border-radius:min(10px,var(--corner,14px))}
@@ -308,7 +308,7 @@ body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 :is(input:not([type=range],[type=checkbox],#code),select,textarea,.pin span){
   transition:box-shadow .22s ease,background .22s ease,border-color .22s ease
 }
-:is(input:not([type=range],[type=checkbox],#code),select,textarea):is(:hover,:focus-visible),.pin:is(:hover,:focus-within) span{
+:is(input:not([type=range],[type=checkbox],#code),select,textarea:not(#message)):is(:hover,:focus-visible),.pin:is(:hover,:focus-within) span{
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent)
 }
 #look #customAccent{appearance:none;border-radius:50%;width:38px;height:38px;padding:3px;overflow:hidden;border:1px solid var(--line)}
@@ -331,11 +331,17 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #profileError{color:var(--ink);margin-top:8px}
 .portrait{display:inline-grid;place-items:center;flex:none;vertical-align:middle;width:32px;height:32px;border-radius:50%;background:var(--paper);color:var(--ink);font-weight:700;overflow:hidden}
 .portrait img{width:100%;height:100%;object-fit:cover}
-#log small .portrait{width:25px;height:25px;margin-right:7px;background:var(--bg)}
-:is(#myProfile,#photoButton) .portrait{width:46px;height:46px;outline:2px solid var(--action);outline-offset:2px}
+#log>article:not(.mine),#log>.album:not(.outgoing){position:relative;margin-left:40px;max-width:min(82%,calc(100% - 40px))}
+#log>.album:not(.outgoing){overflow:visible}
+#log>article>.portrait,#log>.album>.portrait{position:absolute;left:-40px;bottom:0;background:var(--bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
+.album article>.portrait,#log:not(.selecting) article.extra{display:none}
+.overflowCount{position:absolute;inset:0;display:grid;place-items:center;background:#0007;color:white;font-size:24px;font-weight:700;pointer-events:none}
+#log.selecting .overflowCount{display:none}
+.stage:has(.overflowCount) .save{z-index:1}
+:is(#myProfile,#photoButton) .portrait{width:46px;height:46px;outline:1px solid color-mix(in srgb,var(--ink) 13%,transparent);outline-offset:2px}
 #room button.readMore{display:block;margin:5px 0 0;background:none;color:inherit;padding:0;font-size:13px;text-decoration:underline}
-#toast:not([hidden]){--tone:#df5146;display:flex;align-items:center;gap:12px;pointer-events:auto;padding:12px;border-radius:var(--corner);color:var(--ink);background:color-mix(in srgb,var(--tone) 12%,var(--paper));box-shadow:0 5px 30px #10111816;text-align:left}
-#toast.info{--tone:#5483f6}#toast.success{--tone:#17b583}#toast.neutral{--tone:#808080}#toast.warning{--tone:#fb9323}
+#toast:not([hidden]){--tone:color-mix(in srgb,var(--ink) 78%,var(--action));display:flex;align-items:center;gap:12px;pointer-events:auto;padding:12px;border-radius:var(--corner);color:var(--ink);background:color-mix(in srgb,var(--tone) 12%,var(--paper));box-shadow:0 5px 30px #10111816;text-align:left}
+
 #toast b,#toast button{flex:none;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 75%,transparent);color:var(--tone);border-radius:10px;font-size:21px;padding:0;width:36px;height:36px}
 #toast button{background:transparent;color:var(--muted);margin:0;font-weight:400}
 #toast strong,#toast span{display:block;overflow-wrap:anywhere}
@@ -352,16 +358,28 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #transfers progress{accent-color:var(--bar);border:none;border-radius:4px;overflow:hidden}
 #transfers progress::-webkit-progress-bar{background:var(--line)}
 #transfers progress::-webkit-progress-value{background:var(--bar);transition:width .15s}
-#room .voice{padding:10px;transition:background .2s,color .2s;border-radius:var(--corner);min-width:0}
-#room .voice.playing{background:#19191c;color:#fff}
-.voice .stopAudio{display:none}
-.voice.playing .stopAudio,.voice.playing button:first-child{display:grid;place-items:center;margin:0;background:#ffffff12;color:#ff735f;padding:0;width:32px;height:32px;border-radius:50%;flex:none}
-.voice.playing output{color:#ff9586;font-variant-numeric:tabular-nums}
-.voice.playing .wave{background:#ffffff08;border-radius:8px;height:42px;margin:5px 0}
-.voice.playing .wave:after{content:"";position:absolute;pointer-events:none;left:var(--position,0%);height:100%;width:2px;background:#ff644d;border-radius:2px}
-.ask .warningLine{background:color-mix(in srgb,#faaa40 12%,var(--paper));border-radius:var(--corner);display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:14px}
-.warningLine b{color:#e4942d;font-size:23px}
+.ask .warningLine{background:var(--bg);border-radius:var(--corner);display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:14px}
+.warningLine b{color:var(--ink);font-size:23px}
 .ask button{border-radius:var(--corner);margin-top:12px}
+#room #message{outline:none;border:none;box-shadow:none}
+#settings .manage{margin:0;flex:none;letter-spacing:2px;background:var(--bg);padding:10px}
+#settings .memberActions[open]{display:flex;flex-direction:column;gap:3px;width:min(320px,90vw);padding:12px;border-radius:var(--corner)}
+#settings .memberActions>button{display:flex;justify-content:flex-start;width:100%;margin:0;padding:13px 16px;gap:14px;background:transparent;color:var(--ink)}
+#settings .memberActions>button:hover{background:var(--hover)}
+.memberTitle{display:flex;gap:10px;align-items:center;background:var(--bg);padding:10px;border-radius:var(--corner)}
+.memberTitle strong{flex:1;min-width:0;overflow-wrap:anywhere}
+#settings .memberTitle button{margin:0;font-size:21px;padding:3px 10px}
+#room #transfers{padding:12px 16px;max-height:min(230px,26dvh);overscroll-behavior:contain;scrollbar-width:thin;mask-image:linear-gradient(transparent,#0002 3px,#000c 8px,#000 12px,#000 calc(100% - 12px),#000c calc(100% - 8px),#0002 calc(100% - 3px),transparent)}
+#transfers .leaving{overflow:hidden;pointer-events:none}
+#room #mini{margin:6px 16px;padding:12px 16px;gap:12px;min-width:0;border-radius:var(--corner);box-shadow:0 2px 9px #0000000a}
+#mini>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+#mini>div>span{font-weight:650}
+#miniTime{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+#mini button{width:38px;height:38px;flex:none;display:grid;place-items:center;padding:0;margin:0;border-radius:50%;font-size:16px}
+#mini #miniWave{grid-column:1/-1;display:flex;height:26px;gap:2px;min-width:0;color:var(--ink)}
+#miniWave:after{content:"";position:absolute;pointer-events:none;left:var(--position,0%);height:100%;width:2px;background:color-mix(in srgb,var(--action) 60%,var(--ink));border-radius:2px}
+#miniWave input{width:100%;height:100%}
+#miniWave span{min-width:0}
 </style>
 <body hidden>
 <main id="welcome">
@@ -396,7 +414,7 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <div id="log" role="log" aria-live="polite"></div>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
-<div id="mini" hidden><button id="miniPlay"></button><div><span></span><progress max="1" value="0"></progress></div><button id="miniClose" class="soft">✕</button></div>
+<div id="mini" hidden><button id="miniPlay"></button><div><span></span><output id="miniTime"></output><div class="wave" id="miniWave"><input id="miniSeek" type="range" min="0" max="1000" value="0"></div></div><button id="miniClose" class="soft">✕</button></div>
 <div id="transfers" hidden></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
@@ -475,6 +493,8 @@ function prependIcon(item,path,size=20){
   svg.setAttribute('aria-hidden','true')
 }
 const memberIcons={
+  promote:'M5 17l7 -7l7 7 M5 10l7 -7l7 7',
+  demote:'M5 7l7 7l7 -7 M5 14l7 7l7 -7',
   mute:'M3 9h4l5 -4v14l-5 -4H3z M16 9.5l5 5 M21 9.5l-5 5',
   unmute:'M3 9h4l5 -4v14l-5 -4H3z M16 9a4.5 4.5 0 0 1 0 6 M19 6a8.5 8.5 0 0 1 0 12',
   revoke:'M12 2L4 5v6c0 5 3 8.5 8 11c5 -2.5 8 -6 8 -11V5z M8.5 11.5h7',
@@ -608,8 +628,15 @@ function panel(){
         label.append(' '+tr('Unduh otomatis file baru','Auto-download new files'))
       }
       if(me()?.admin&&!p.admin){
-        const actions=add(line,'div','','memberActions')
-        const control=(icon,label,fn)=>prependIcon(button(actions,label,fn),memberIcons[icon],18)
+        const more=button(item,'•••',()=>actions.showModal())
+        more.className='soft manage'
+        more.ariaLabel=tr('Kelola','Manage')+' '+p.name
+        const actions=add(item,'dialog','','memberActions')
+        const heading=add(actions,'div','','memberTitle')
+        portrait(heading,p)
+        add(heading,'strong',p.name)
+        button(heading,'×',()=>actions.close()).ariaLabel=tr('Tutup','Close')
+        const control=(icon,label,fn)=>prependIcon(button(actions,label,()=>{actions.close();fn()}),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
         control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
         control('kick',tr('Keluarkan','Kick'),async()=>{if(await ask(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
@@ -898,7 +925,8 @@ timeline.addEventListener('scroll',refreshLatest,{passive:true})
 for(const e of ['wheel','touchstart','pointerdown','keydown'])timeline.addEventListener(e,()=>{following=false},{passive:true})
 new ResizeObserver(refreshLatest).observe(timeline)
 function jumpTo(id){
-  const node=nodes.get(id)
+  let node=nodes.get(id)
+  if(!selecting&&node?.classList.contains('extra'))node=node.parentElement.querySelector('.overflowCount')?.closest('article')
   if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'),'neutral');return}
   following=false
   const pos=node.getBoundingClientRect().top-timeline.getBoundingClientRect().top
@@ -937,7 +965,7 @@ function quoteCard(id,composer=false){
   return ref
 }
 function decorate(el,row){
-  let name=el.querySelector('small')
+  let name=el.querySelector(':scope > small')
   const person=members.find(p=>p.id===row.sender)
   const mine=user.id===row.sender
   const admin=person?.admin??row.admin
@@ -946,7 +974,10 @@ function decorate(el,row){
     const label=(person?.name||row.name)+(admin?' · Admin':'')
     if(name.dataset.label!==label || name.dataset.avatar!==(person?.avatar||'')){
       name.replaceChildren()
-      if(!mine)portrait(name,person||row)
+      if(!mine){
+        el.querySelector(':scope > .portrait')?.remove()
+        portrait(el,person||row)
+      }
       name.append(label)
       name.dataset.label=label
       name.dataset.avatar=person?.avatar||''
@@ -2036,6 +2067,19 @@ function expandMedia(dialog,row,image,footer){
   fit()
 }
 let activeAudio=null,playRequest=0
+const miniBars=Array.from({length:64},(_,i)=>{
+  const bar=add($('miniWave'),'span','')
+  bar.style.height=(18+75*Math.abs(Math.sin(i*1.43)*Math.cos(i*.32)))+'%'
+  return bar
+})
+$('miniSeek').oninput=()=>{
+  if(activeAudio&&Number.isFinite(activeAudio.duration))activeAudio.currentTime=activeAudio.duration*$('miniSeek').value/1000
+}
+function miniState(playing){
+  const button=$('miniPlay')
+  button.textContent=playing?'Ⅱ':'▶'
+  button.ariaLabel=button.title=playing?tr('Jeda','Pause'):tr('Putar','Play')
+}
 function closeMini(){
   playRequest++
   const audio=activeAudio
@@ -2072,33 +2116,34 @@ function voice(el,row,allowed){
   const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
   const refresh=()=>{
     if(!Number.isFinite(audio.duration)||!audio.duration)return
-    if(activeAudio===audio)$('mini').querySelector('progress').value=audio.currentTime/audio.duration
+    if(activeAudio===audio){
+      const ratio=audio.currentTime/audio.duration
+      $('miniSeek').value=1000*ratio
+      $('miniWave').style.setProperty('--position',ratio*100+'%')
+      $('miniTime').textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
+      miniBars.forEach((b,i)=>b.classList.toggle('played',i/miniBars.length<ratio))
+    }
     seek.disabled=false
     seek.value=1000*audio.currentTime/audio.duration
-    wave.style.setProperty('--position',seek.value/10+'%')
     timer.textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
     bars.forEach((b,i)=>b.classList.toggle('played',i/bars.length<seek.value/1000))
   }
   seek.oninput=()=>{audio.currentTime=audio.duration*seek.value/1000;refresh()}
   audio.ontimeupdate=audio.onloadedmetadata=refresh
-  const stop=button(box,'■',()=>{audio.pause();audio.currentTime=0;if(activeAudio===audio)closeMini()})
-  stop.className='stopAudio'
-  stop.ariaLabel=tr('Berhenti','Stop')
   audio.onplay=()=>{
-    box.classList.add('playing')
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
     activeAudio=audio
     $('mini').hidden=false
     $('mini').querySelector('span').textContent=row.file
-    $('mini').querySelector('progress').value=0
+    $('miniSeek').ariaLabel=row.file
     $('miniClose').ariaLabel=tr('Tutup','Close')
-    $('miniPlay').textContent=tr('Jeda','Pause')
+    miniState(true)
     refresh()
     play.ariaLabel=play.title=tr('Jeda','Pause')
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
   audio.onended=()=>{if(activeAudio===audio)closeMini()}
-  audio.onpause=()=>{box.classList.remove('playing');if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  audio.onpause=()=>{if(activeAudio===audio)miniState(false);play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
   play.onclick=async()=>{
     const request=++playRequest
     if(!audio.paused){audio.pause();return}
@@ -2187,7 +2232,7 @@ function groupMedia(log,messages){
   const groups=[]
   for(const row of messages){
     const group=groups.at(-1),prev=group?.at(-1)
-    if(visual(prev)&&visual(row)&&group.length<6&&row.sender===prev.sender&&
+    if(visual(prev)&&visual(row)&&row.sender===prev.sender&&
        ((row.album&&row.album===prev.album)||(row.at>=prev.at&&row.at-prev.at<=60000)))group.push(row)
     else groups.push([row])
   }
@@ -2195,6 +2240,8 @@ function groupMedia(log,messages){
     const first=nodes.get(group[0].id)
     const parent=first.parentElement
     if(group.length===1){
+      first.classList.remove('extra')
+      first.querySelector('.overflowCount')?.remove()
       if(parent!==log)parent.before(first)
       continue
     }
@@ -2204,15 +2251,22 @@ function groupMedia(log,messages){
       first.before(album)
     }
     const key=group.map(r=>r.id).join(',')
-    if(album.dataset.ids===key)continue
+    const version=first.querySelector('small')?.dataset
+    if(album.dataset.ids===key && album.senderName===version?.label && album.photo===version?.avatar)continue
+    album.senderName=version?.label
+    album.photo=version?.avatar
     album.dataset.ids=key
-    album.querySelectorAll(':scope > small,:scope > .caption').forEach(n=>n.remove())
+    album.querySelectorAll(':scope > small,:scope > .caption,:scope > .portrait').forEach(n=>n.remove())
     if(group[0].sender!==user.id){
+      portrait(album,members.find(p=>p.id===group[0].sender)||group[0])
       const label=add(album,'small',first.querySelector('small')?.textContent||group[0].name)
       label.style.color=nameColor(group[0]);album.prepend(label)
     }
-    for(const row of group){
+    for(const [index,row] of group.entries()){
       const node=nodes.get(row.id)
+      node.classList.toggle('extra',index>=6)
+      node.querySelector('.overflowCount')?.remove()
+      if(index===5&&group.length>6)add(node.querySelector('.stage'),'div','+'+(group.length-6),'overflowCount')
       if(node.parentElement!==album)album.append(node)
     }
     for(const row of group)if(row.caption)chatText(album,row.caption,'caption')
@@ -2230,7 +2284,7 @@ function display(data){
   field.placeholder=writable?tr('Tulis pesan…','Write a message…'):tr('Hanya baca','Read only')
   count()
   controls()
-  if(data.messages)rows=data.messages
+  if(data.messages){rows=data.messages;if(editing)controls()}
   if($('settings').open)panel()
   if(!data.messages)for(const row of rows)if(row.sender===user.id&&!row.kind&&nodes.has(row.id))decorate(nodes.get(row.id),row)
   const typing=$('typing')
@@ -2410,9 +2464,12 @@ function leave(explicit=true){
 $('leave').onclick=leave
 window.addEventListener('pagehide',()=>stream?.abort())
 window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
+function canSubmit(text){
+  return !!text.trim()&&(!editing||text.trim()!==find(editing)?.text?.trim())
+}
 function controls(){
   for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
-  $('send').disabled=!writable||busy||!field.value.trim()
+  $('send').disabled=!writable||busy||!canSubmit(field.value)
   $('attach').disabled=!writable||busy||!!editing
   $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(!field.clientWidth){field.measured=null;return}
@@ -2434,7 +2491,7 @@ field.oninput=()=>{
 }
 async function send(){
   const text=field.value
-  if(!user||!writable||busy||!text.trim())return
+  if(!user||!writable||busy||!canSubmit(text))return
   busy=true
   controls()
   const current=stream
@@ -2449,6 +2506,16 @@ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDe
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')
+  function dismiss(){
+    if(!row.isConnected||row.classList.contains('leaving'))return
+    row.classList.add('leaving')
+    const animation=row.animate([{height:row.offsetHeight+'px',opacity:1},{height:'0px',paddingBlock:'0px',marginBottom:'0px',opacity:0}],{
+      duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:210,easing:'ease-out',fill:'forwards'})
+    animation.finished.finally(()=>{
+      row.remove()
+      $('transfers').hidden=!$('transfers').childElementCount
+    })
+  }
   const badge=add(row,'b',file.name.split('.').pop().slice(0,4).toUpperCase())
   const detail=add(row,'div','','detail')
   add(detail,'span',file.name)
@@ -2460,7 +2527,7 @@ function transferRow(file){
   retry.hidden=true
   const cancel=add(row,'button','×','soft')
   cancel.setAttribute('aria-label',tr('Batal','Cancel')+' '+file.name)
-  const task={controller:new AbortController(),row,cancel,file,retry,percent,
+  const task={controller:new AbortController(),row,cancel,file,retry,percent,dismiss,
     update(sent){
       progress.value=sent
       percent.textContent=Math.floor(100*sent/file.size)+'%'
@@ -2469,8 +2536,7 @@ function transferRow(file){
   task.update(0)
   cancel.onclick=()=>{
     task.controller.abort()
-    row.remove()
-    $('transfers').hidden=!$('transfers').childElementCount
+    dismiss()
   }
   return task
 }
@@ -2520,7 +2586,7 @@ async function runBatch(batch,allow,album){
         task.percent.textContent='✓ '+tr('Selesai','Completed')
         task.row.classList.add('complete')
         task.cancel.disabled=false
-        setTimeout(()=>{task.row.remove();$('transfers').hidden=!$('transfers').childElementCount},3500)
+        setTimeout(task.dismiss,3500)
       }catch(err){
         if(task.controller.signal.aborted)continue
         task.cancel.disabled=false

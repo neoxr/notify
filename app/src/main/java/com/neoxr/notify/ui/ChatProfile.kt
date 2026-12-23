@@ -51,7 +51,7 @@ private fun thumbnail(c:Context,uri:Uri):String {
             BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
         }.getOrNull()
     }
-    Box(Modifier.size(size.dp).border(1.dp,MaterialTheme.colorScheme.primary,CircleShape).padding(2.dp)
+    Box(Modifier.size(size.dp).border(1.dp,MaterialTheme.colorScheme.onSurface.copy(alpha=.12f),CircleShape).padding(2.dp)
         .clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),contentAlignment=Alignment.Center){
         if(image!=null)Image(image,null,Modifier.fillMaxSize())
         else Text(person.optString("name").take(1).uppercase(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSecondaryContainer)

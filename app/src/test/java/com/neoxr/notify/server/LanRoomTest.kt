@@ -320,6 +320,13 @@ class LanRoomTest {
         }
     }
 
+    @Test fun overflowAlbumKeepsEveryId(){
+        val rows=List(13){JSONObject().put("id",it).put("sender","a").put("album","album").put("type","image/jpeg")}
+        val group=com.neoxr.notify.ui.chatAlbums(rows).single()
+        assertEquals(rows,group)
+        assertEquals(7,group.size-com.neoxr.notify.ui.albumLines(group.take(6)).flatten().size)
+    }
+
     @Test fun mediaCaptionAndGrouping(){
         val dir=Files.createTempDirectory("album").toFile()
         LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->

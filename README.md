@@ -11,7 +11,7 @@ Host one persistent room on a separate Cloudflare Worker. The browser can close 
 1. Use Node.js 24. This branch includes its own web assets in `web/`. If the Worker name is already taken in the account, change the name in `wrangler.toml` first. Never overwrite the FCM Worker.
 
    ```sh
-   git clone --single-branch --branch workers/cloud-chat https://github.com/neoxr/notify.git notify-cloud-chat
+   git clone --single-branch --branch worker/cloud-chat https://github.com/neoxr/notify.git notify-cloud-chat
    cd notify-cloud-chat
    npm ci
    npm test
@@ -19,7 +19,7 @@ Host one persistent room on a separate Cloudflare Worker. The browser can close 
    npm run deploy
    ```
 
-2. Copy the HTTPS origin Wrangler prints, for example `https://notify-cloud-chat.example.workers.dev`. The initial page disables Google sign-in until configured. To deploy from Cloudflare Workers Builds, connect the repository, set the production branch to `workers/cloud-chat`, use the repository root (`/`), `npm ci && npm run build` as the build command and `npm run deploy` as the deploy command.
+2. Copy the HTTPS origin Wrangler prints, for example `https://notify-cloud-chat.example.workers.dev`. The initial page disables Google sign-in until configured. To deploy from Cloudflare Workers Builds, connect the repository, set the production branch to `worker/cloud-chat`, use the repository root (`/`), `npm ci && npm run build` as the build command and `npm run deploy` as the deploy command.
 3. In [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com), create or select a project and enable **Google Drive API**. In **Google Auth Platform** configure Branding, Audience and Data Access. When using External in Testing, add the owner email as a test user. Request `openid`, `email` and `https://www.googleapis.com/auth/drive.file`. The last scope limits access to files used with this application.
 4. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. Add the exact **Authorized redirect URI** for the final domain, for example `https://notify-cloud-chat.example.workers.dev/oauth/callback`. No trailing slash. Update this URI if switching to a custom domain.
 5. In **Cloudflare → Workers & Pages → notify-cloud-chat → Settings → Variables and Secrets**, add these three runtime secrets and deploy the changes. Keep them out of Git, browser code and chat.
@@ -57,7 +57,7 @@ Satu Worker terpisah menampung satu ruang permanen. Browser pemilik boleh ditutu
 1. Gunakan Node.js 24. Semua aset web ada di folder `web/` pada branch ini. Jika nama Worker sudah dipakai, ubah dulu di `wrangler.toml`. Jangan menimpa Worker FCM.
 
    ```sh
-   git clone --single-branch --branch workers/cloud-chat https://github.com/neoxr/notify.git notify-cloud-chat
+   git clone --single-branch --branch worker/cloud-chat https://github.com/neoxr/notify.git notify-cloud-chat
    cd notify-cloud-chat
    npm ci
    npm test
@@ -65,7 +65,7 @@ Satu Worker terpisah menampung satu ruang permanen. Browser pemilik boleh ditutu
    npm run deploy
    ```
 
-2. Salin URL HTTPS dari Wrangler, misalnya `https://notify-cloud-chat.example.workers.dev`. Tombol Google aktif setelah konfigurasi selesai. Jika memakai Workers Builds, hubungkan repositori di Cloudflare, pilih branch produksi `workers/cloud-chat`, folder utama `/`, perintah build `npm ci && npm run build` dan perintah deploy `npm run deploy`.
+2. Salin URL HTTPS dari Wrangler, misalnya `https://notify-cloud-chat.example.workers.dev`. Tombol Google aktif setelah konfigurasi selesai. Jika memakai Workers Builds, hubungkan repositori di Cloudflare, pilih branch produksi `worker/cloud-chat`, folder utama `/`, perintah build `npm ci && npm run build` dan perintah deploy `npm run deploy`.
 3. Di [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com), pilih atau buat proyek. Aktifkan **Google Drive API**. Di **Google Auth Platform**, lengkapi Branding, Audience, dan Data Access. Untuk External dalam mode Testing, tambahkan email pemilik sebagai test user. Pilih scope `openid`, `email` dan `https://www.googleapis.com/auth/drive.file`. Scope terakhir membatasi akses pada file yang digunakan bersama aplikasi ini.
 4. Di [Clients](https://console.cloud.google.com/auth/clients) buat OAuth client tipe **Web application**. Masukkan URL Worker ditambah `/oauth/callback` ke **Authorized redirect URIs**. Contohnya `https://notify-cloud-chat.example.workers.dev/oauth/callback`. Jangan tambahkan garis miring di akhir. Jika memakai domain sendiri, sesuaikan URL ini.
 5. Buka **Cloudflare → Workers & Pages → notify-cloud-chat → Settings → Variables and Secrets**. Tambahkan tiga secret runtime berikut lalu deploy. Jangan menaruh nilainya di Git, kode browser, atau chat.

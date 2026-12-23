@@ -1,0 +1,20 @@
+{
+  "name": "notify-cloud-chat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:browser": "npm run build && node test/browser.cjs"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261210.1",
+    "playwright": "1.56.1",
+    "wrangler": "4.175.0"
+  }
+}

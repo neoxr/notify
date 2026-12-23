@@ -1,0 +1,287 @@
+import {check,uuid,configured,readCookie,loginCookie,startGoogle,finishGoogle,redirect,Drive} from './google.js'
+import {createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable} from './room.js'
+import {Store} from './storage.js'
+import {upload,finish} from './media.js'
+
+function json(body={},status=200,headers={}){
+  const bytes=new TextEncoder().encode(JSON.stringify(body))
+  return new Response(bytes,{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',
+    'X-Notify-Length':String(bytes.length),...headers}})
+}
+const session=({id,token,ticket,exit})=>({id,token,ticket,...(id==='host'?{}:{exit})})
+export default {
+  async fetch(req,env){
+    const url=new URL(req.url)
+    if(url.pathname==='/favicon.ico')return new Response(null,{status:204})
+    if(req.method==='GET' && (/^\/(?:index.html|regular.ttf|bold.ttf|OFL.txt|cloud.js|cloud.css|qr.js)?$/.test(url.pathname)||url.pathname.startsWith('/plyr/'))){
+      const res=await env.ASSETS.fetch(req)
+      const headers=new Headers(res.headers)
+      headers.set('Referrer-Policy','no-referrer')
+      headers.set('X-Content-Type-Options','nosniff')
+      headers.set('Content-Security-Policy',"default-src 'self'; connect-src 'self' wss://"+url.host+"; img-src 'self' blob: data:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+      return new Response(res.body,{status:res.status,headers})
+    }
+    const origin=req.headers.get('Origin')
+    if(origin&&origin!==url.origin)return json({},403)
+    const room=env.ROOM.get(env.ROOM.idFromName('notify'))
+    return room.fetch(req)
+  }
+}
+
+export class ChatRoom {
+  constructor(ctx,env){
+    this.ctx=ctx
+    this.env=env
+    this.store=new Store(ctx.storage)
+    this.drive=new Drive(env,this.store)
+    this.room=this.store.get('private','room')
+    this.active=new Set()
+    this.waiters=new Set()
+    this.presence=new Map()
+    this.typing=new Map()
+    this.version=uuid()
+    this.content=this.version
+    this.rates=new Map()
+  }
+  rate(key,max){
+    const now=Date.now()
+    if(this.rates.size>1024)for(const [k,v] of this.rates)if(v.until<=now)this.rates.delete(k)
+    let bucket=this.rates.get(key)
+    if(!bucket||bucket.until<now){
+      check(this.rates.size<2048,429)
+      bucket={until:now+60000,n:0}
+      this.rates.set(key,bucket)
+    }
+    check(++bucket.n<=max,429)
+  }
+  sockets(){return this.ctx.getWebSockets()}
+  view(u,full){
+    const online=new Set(this.sockets().map(ws=>ws.deserializeAttachment()))
+    return snapshot(this.room,u,t=>online.has(t)||this.presence.get(t)>Date.now(),id=>this.typing.get(id)>Date.now(),full)
+  }
+  broadcast(full=false){
+    this.version=uuid()
+    if(full)this.content=this.version
+    for(const wake of this.waiters)wake()
+    for(const ws of this.sockets()){
+      const u=byToken(this.room,ws.deserializeAttachment())
+      try{
+        if(u)ws.send(JSON.stringify(this.view(u,full)))
+        else ws.close(4001,'Session ended')
+      }catch{ws.close(1011,'Reconnect')}
+    }
+  }
+  save(full=true){
+    this.store.set('private','room',this.room)
+    this.broadcast(full)
+  }
+  async sync(token,cursor){
+    const connected=this.presence.get(token)>Date.now()
+    const expiry=Date.now()+38000
+    this.presence.set(token,expiry)
+    setTimeout(()=>{
+      if(this.presence.get(token)===expiry){
+        this.presence.delete(token)
+        this.broadcast()
+      }
+    },38000)
+    if(!connected)this.broadcast()
+    if(cursor===this.version+'/'+this.content){
+      check(this.waiters.size<32,429)
+      await new Promise(resolve=>{
+        const wake=()=>{clearTimeout(timer);this.waiters.delete(wake);resolve()}
+        const timer=setTimeout(wake,15000)
+        this.waiters.add(wake)
+      })
+    }
+    const u=byToken(this.room,token)
+    check(u,401)
+    return json({...this.view(u,!String(cursor).endsWith('/'+this.content)),cursor:this.version+'/'+this.content})
+  }
+  webSocketClose(ws,code){ws.close(code===1000?1000:1001);this.broadcast()}
+  webSocketError(ws){ws.close(1011,'Reconnect');this.broadcast()}
+  webSocketMessage(ws){ws.close(1008,'Receive only')}
+  async alarm(){
+    this.store.expire()
+    for(const id of this.store.list('trash').slice(0,10)){
+      try{await this.drive.remove(id);this.store.del('trash',id)}catch{break}
+    }
+    if(this.store.list('trash').length||this.store.list('part').length)
+      await this.ctx.storage.setAlarm(Date.now()+60000)
+  }
+  async fetch(req){
+    try{return await this.route(req)}
+    catch(e){
+      if(e instanceof Response)return e
+      if(e instanceof SyntaxError)return json({},400)
+      return json({},500)
+    }
+  }
+  async route(req){
+    const url=new URL(req.url),path=url.pathname,store=this.store
+    const ip=req.headers.get('CF-Connecting-IP')||'local'
+    if(req.method==='GET'){
+      if(path==='/style')return json({lang:'en',configured:configured(this.env),active:!!this.room})
+      if(path==='/oauth/callback'){
+        try{
+          const result=await finishGoogle(req,this.env,store)
+          this.drive=new Drive(this.env,store)
+          return result
+        }catch(e){return redirect(e.status===403?'/?denied':'/?failed')}
+      }
+      if(path==='/live'){
+        check(req.headers.get('Upgrade')==='websocket'&&req.headers.get('Origin')===url.origin,403)
+        const key=url.searchParams.get('key'),token=store.get('websocket',key)
+        const u=byToken(this.room,token)
+        check(u,401)
+        store.del('websocket',key)
+        check(this.sockets().filter(s=>s.deserializeAttachment()===token).length<6,429)
+      const pair=new WebSocketPair()
+        this.ctx.acceptWebSocket(pair[1])
+        pair[1].serializeAttachment(token)
+        this.broadcast(true)
+        return new Response(null,{status:101,webSocket:pair[0]})
+      }
+      const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
+      check(match,404)
+      let [,mode,id]=match
+      let token=req.headers.get('Authorization')?.slice(7)
+      if(mode==='stream'){
+        const ticket=store.get('stream',id)
+        check(ticket,401)
+        ;({mode,id,token}=ticket)
+      }
+      const u=byToken(this.room,token)
+      check(u,401)
+      const row=this.attachment(u,id,mode)
+      return this.drive.media(store.get('file',id),row,mode,req.headers.get('Range'))
+    }
+    check(req.method==='POST',405)
+    const len=Number(req.headers.get('Content-Length'))
+    check(len>0&&len<=(path==='/file'?524288:24576),413)
+    if(path==='/file'){
+      const owner=req.headers.get('Authorization')?.slice(7)
+      check(byToken(this.room,owner),401)
+      const bytes=await req.arrayBuffer()
+      return json({},await upload(this,req,owner,bytes))
+    }
+    check(req.headers.get('Content-Type')?.startsWith('application/json'),415)
+    const data=await req.json()
+    check(data&&typeof data==='object')
+    if(!this.cleanupAt||Date.now()>=this.cleanupAt){
+      store.expire()
+      this.cleanupAt=Date.now()+60000
+    }
+    const room=this.room
+    if(path==='/connect'){
+      check(req.headers.get('Origin')===url.origin,403)
+      this.rate('oauth:'+ip,10)
+      return startGoogle(req,this.env,store)
+    }
+    if(path==='/host'){
+      check(req.headers.get('Origin')===url.origin,403)
+      const login=readCookie(req,'login')
+      check(store.get('login',login),401)
+      store.del('login',login)
+      if(!room)this.room=createRoom(data.name)
+      else{
+        const old=room.users[0]
+        for(const p of store.list('part'))if(p.owner===old.token)store.discard(p)
+        Object.assign(old,{token:uuid(),ticket:uuid()})
+      }
+      this.save()
+      return json(session(this.room.users[0]),200,{'Set-Cookie':loginCookie('',0)})
+    }
+    if(path==='/join'){
+      this.rate('join:'+ip,8)
+      this.rate('join',80)
+      const u=join(room,data,ip,store)
+      this.save()
+      return json(session(u))
+    }
+    if(path==='/resume'){
+      this.rate('resume:'+ip,120)
+      check(typeof data.ticket==='string')
+      const u=room?.users.find(m=>m.ticket===data.ticket)||store.get('retired',data.ticket)
+      check(u,404)
+      if(u.device==='Android')return json(await proof(u.token,data.nonce,u.status||200))
+      if(u.status)return json({},u.status)
+      return json(session(u))
+    }
+    if(path==='/depart'){
+      const u=room?.users.find(m=>m.exit===data.exit&&m.id!=='host')
+      if(u){retire(room,u,store);this.save()}
+      return json()
+    }
+    const token=req.headers.get('Authorization')?.slice(7),u=byToken(room,token)
+    check(u,401)
+    if(path==='/leave' && u.id==='host'){
+      // Signing out closes the browser session but never dissolves the room.
+      for(const p of store.list('part'))if(p.owner===token)store.discard(p)
+      Object.assign(u,{token:uuid(),ticket:uuid()})
+      delete room.invite
+      this.save(false)
+      return json()
+    }
+    if(path==='/sync')return this.sync(token,data.cursor)
+    this.rate('write:'+token,600)
+    if(path==='/socket'){
+      this.rate('socket:'+token,30)
+      const key=uuid()
+      store.temp('websocket',key,token,30)
+      return json({key})
+    }
+    if(path==='/invite'){
+      check(u.id==='host',403)
+      const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('')
+      room.invite={code,until:Date.now()+300000}
+      this.save(false)
+      return json(room.invite)
+    }
+    if(path==='/ticket'){
+      const mode=data.preview?'preview':'file'
+      this.attachment(u,data.id,mode)
+      const key=uuid()
+      store.temp('stream',key,{token,id:data.id,mode},data.preview?1800:120)
+      return json({url:'/stream/'+key})
+    }
+    if(path==='/typing'){
+      check(writable(room,u),403)
+      const until=data.active?Date.now()+3500:0
+      this.typing.set(u.id,until)
+      this.broadcast()
+      if(until)setTimeout(()=>{if(this.typing.get(u.id)===until){this.typing.delete(u.id);this.broadcast()}},3500)
+      return json()
+    }
+    if(path==='/action'){
+      if(data.op==='ping')return json()
+      if(data.op==='lock')this.typing.clear()
+      if(data.op==='mute')this.typing.delete(data.id)
+      if(['finishUpload','cancelUpload'].includes(data.op)){
+        finish(room,u,data.id,store,data.op==='cancelUpload')
+        this.save()
+        return json()
+      }
+      if(data.op==='end'){
+        check(u.id==='host',403)
+        remove(room,new Set(room.messages.map(m=>m.id)),store)
+        for(const p of room.users)retire(room,p,store,410)
+        store.del('private','room')
+        this.room=null
+        this.broadcast()
+        return json()
+      }
+    }
+    change(room,u,path,data,store)
+    this.typing.delete(u.id)
+    this.save(!(path==='/action'&&['ping','read','lock','mute','promote','limit'].includes(data.op)))
+    return json()
+  }
+  attachment(u,id,mode){
+    const row=this.room.messages.find(m=>m.id===id&&m.file&&visible(u,m))
+    check(row,404)
+    check(mode==='file'?row.download:row.type!=='application/octet-stream',403)
+    return row
+  }
+}

@@ -1,0 +1,23 @@
+#welcome{position:relative}
+#openAppearance{position:absolute;right:20px;top:30px}
+#drive{width:100%;background:var(--ink);color:var(--paper);display:flex;justify-content:center;align-items:center;gap:10px;margin:20px 0 8px}
+#drive svg{width:19px;height:19px}
+#cloudTools,.cloudRow,#swatches,.customColor{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#cloudTools{flex-wrap:wrap;margin:14px 0}
+#cloudTools button{margin:0;background:var(--bg);color:var(--ink);flex:auto;padding:10px}
+#look,#invitation{position:fixed;inset:0;max-height:90dvh;text-align:left}
+#look label{margin:13px 0 5px}
+#look input[type=range]{padding:0;accent-color:var(--ink)}
+#swatches button{background:var(--swatch);min-width:0;width:10%;aspect-ratio:1;padding:0;margin:4px 0;border-radius:100%;border:1px solid #80808030}
+#swatches button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+#customAccent{width:48px;height:32px;padding:2px 4px;cursor:pointer}
+#invitation{text-align:center}
+#invitePin{display:block;font-size:24px;letter-spacing:4px;font-weight:700;margin-bottom:10px}
+#qr svg{width:min(220px,100%);height:auto;display:block;margin:16px auto;border-radius:12px}
+#settings .memberActions{flex-wrap:wrap}
+#settings .memberActions button{white-space:normal}
+#welcome,dialog,#room{border-radius:var(--corner,24px)}
+#room article .bubble,#room article .attachment,#room .album{border-radius:min(10px,var(--corner,14px))}
+body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
+#log article .bubble{line-height:1.5}
+@media(max-width:600px){#room{border-radius:0}#room .tools{gap:2px}#room .tools button{padding:9px}}

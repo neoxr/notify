@@ -13,7 +13,13 @@ const path=require('node:path')
     await page.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url())
       if(url.origin!=='https://chat.neoxr.eu')return route.abort()
-      if(['/thumb/photo','/preview/photo'].includes(url.pathname))return route.fulfill({
+      if(url.pathname==='/preview/audio'){
+        // Silent PCM fixture
+        const wav=Buffer.alloc(32044)
+        Buffer.from('52494646247d000057415645666d74201000000001000100401f0000803e00000200100064617461007d0000','hex').copy(wav)
+        return route.fulfill({contentType:'audio/wav',body:wav})
+      }
+      if(/^\/(thumb|preview|file)\/photo/.test(url.pathname))return route.fulfill({
         contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
       })
       if(url.pathname==='/action')return route.fulfill({json:{}})
@@ -76,6 +82,42 @@ const path=require('node:path')
     assert.equal(await page.locator('.zoom').count(),0)
     await page.locator('#actions').evaluate(el=>el.close())
     console.log('PASS: single tap, single click and long press on photo')
+
+    await page.evaluate(()=>{
+      rows=Array.from({length:6},(_,i)=>({id:'photo'+i,file:'photo'+i+'.png',type:'image/png',
+        sender:'host',album:'six',size:68,at:Date.now(),download:i!==5}))
+      for(const row of rows){
+        const item=add($('log'),'article','','mine')
+        nodes.set(row.id,item)
+        attachment(add(item,'div',''),row)
+      }
+      groupMedia($('log'),rows)
+      return openVisual(nodes.get('photo4').querySelector('.attachment'),rows[4])
+    })
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('.zoom footer .save')])
+    assert.equal(download.suggestedFilename(),'photo4.png')
+    await page.keyboard.press('ArrowRight')
+    await page.locator('.zoom img[alt="photo5.png"]').waitFor()
+    assert.equal(await page.locator('.zoom footer .save').count(),0)
+    await page.locator('.zoom').evaluate(el=>el.close())
+    await page.evaluate(()=>{
+      const row={id:'audio',file:'sample.wav',size:32044,type:'audio/wav',sender:'host',at:Date.now()}
+      const item=add($('log'),'article','','mine')
+      nodes.set(row.id,item)
+      attachment(add(item,'div',''),row)
+      item.querySelector("audio").loop=true
+      savingRows.set(row.id,47)
+      downloadStatus(row,47)
+    })
+    assert.match(await page.locator('.voice .size').innerText(),/ · 47%$/)
+    await page.click('.voice button:first-child')
+    await page.waitForFunction(()=>activeAudio&&!activeAudio.paused&&$('mini').hidden)
+    await page.click('.backgroundAudio')
+    await page.waitForFunction(()=>!$('mini').hidden&&!activeAudio.paused)
+    assert.equal(await page.evaluate(()=>[...document.querySelectorAll('audio')].filter(a=>!a.paused).length),1)
+    await page.click('#miniClose')
+    assert.equal(await page.evaluate(()=>document.querySelector('.voice audio').paused),true)
+    console.log('PASS: overflow download, view-only slide, audio transfer and progress')
 
     console.log('PASS: Android intent, browser fallback, no duplicate joins and album overflow')
   }finally{await browser.close()}

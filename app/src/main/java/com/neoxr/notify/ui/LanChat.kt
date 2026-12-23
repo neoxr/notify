@@ -804,12 +804,6 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 index=(index+1)%pins.size
             }.padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                Column(Modifier.height(36.dp).width(3.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                    repeat(pins.size){position->
-                        val color by animateColorAsState(if(position==index)colors.tertiary else colors.onSecondaryContainer.copy(alpha=.2f),tween(160),label="Pin position")
-                        Spacer(Modifier.weight(1f).fillMaxWidth().background(color,CircleShape))
-                    }
-                }
                 Glyph(R.drawable.chat_pin,18)
                 Column(Modifier.weight(1f).padding(vertical=7.dp)){
                     Text(t.tr("Pinned","Disematkan")+" · ${index+1}/${pins.size} · "+author,

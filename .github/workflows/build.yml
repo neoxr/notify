@@ -76,6 +76,22 @@ jobs:
         with:
           name: ${{ endsWith(needs.build.outputs.artifact, '-unsigned') && 'notify-debug-apk' || needs.build.outputs.artifact }}
           path: candidate
+      - name: Fetch the previous stable APK for upgrade testing
+        id: previous
+        if: github.repository == 'neoxr/notify' && needs.build.outputs.channel == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          tag=$(jq -er '.tag_name' latest.json)
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]]
+          asset="Notify-$tag.apk"
+          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest' latest.json)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output previous.apk
+          echo "${digest#sha256:}  previous.apk" | sha256sum -c -
+          echo "Testing upgrade from $tag"
+          echo "apk=previous.apk" >> "$GITHUB_OUTPUT"
       - name: Enable KVM
         run: sudo chown "$USER" /dev/kvm
       - name: Install APK and check Network, FCM, history confirmation and audio settings
@@ -84,7 +100,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
-          script: bash .github/scripts/check-install.sh candidate/*.apk
+          script: bash .github/scripts/check-install.sh candidate/*.apk ${{ steps.previous.outputs.apk }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:

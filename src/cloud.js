@@ -1,5 +1,5 @@
 const startup=new URLSearchParams(location.search)
-const defaults={theme:'system',accent:'#b8f45b',font:'jakarta',corner:'soft',size:100,
+const defaults={theme:'system',accent:'#b8f45b',font:'jakarta',corner:'soft',size:100,overlay:40,
   language:navigator.language.startsWith('id')?'id':'en'}
 let cloudConfigured=false
 let appearance={...defaults}
@@ -16,6 +16,7 @@ function applyLook(){
     else root.style.removeProperty(key)
   }
   root.style.setProperty('--corner',({soft:14,round:24,square:4})[corner]+'px')
+  root.style.setProperty('--overlay',appearance.overlay+'%')
   root.style.setProperty('--scale',size/100)
   root.style.setProperty('--action',accent)
   const [r,g,b]=accent.slice(1).match(/../g).map(hex=>{
@@ -41,7 +42,7 @@ function settingsUI(){
   choose('lookTheme','theme',tr('Tema','Theme'),{system:sys,light:tr('Terang','Light'),dark:tr('Gelap','Dark'),darkBlur:'Dark Blur',lightBlur:'Light Blur',amoled:'AMOLED'})
   choose('lookFont','font','Font',{jakarta:'Plus Jakarta Sans',system:sys})
   choose('lookCorner','corner',tr('Sudut kartu','Card corners'),{square:tr('Kotak','Square'),soft:'Soft',round:tr('Bulat','Round')})
-  choose('lookLanguage','language',tr('Bahasa','Language'),{en:'English',id:'Bahasa Indonesia'})
+  choose('lookLanguage','language',tr('Bahasa','Language'),{en:'English',id:'Bahasa Indonesia',ja:'日本語',ko:'한국어'})
   $('accentLabel').textContent=tr('Warna aksen','Accent color')
   document.querySelector('.customColor span').textContent=tr('Warna sendiri','Custom color')
   for(const color of ['#b8f45b','#6be9bd','#84d6ff','#c4abff','#ffa6cc','#ff9682','#ffbf78','#ffda60']){
@@ -55,10 +56,16 @@ function settingsUI(){
     document.querySelector('[for=lookSize]').textContent=tr('Ukuran teks','Text size')+' · '+appearance.size+'%'
     applyLook()
   }
+  $('lookOverlay').oninput=()=>{
+    appearance.overlay=+$('lookOverlay').value
+    document.querySelector('[for=lookOverlay]').textContent='Overlay · '+appearance.overlay+'%'
+    applyLook()
+  }
   const refresh=()=>{
-    for(const key of ['theme','font','corner','size','language'])$('look'+key[0].toUpperCase()+key.slice(1)).value=appearance[key]
+    for(const key of ['theme','font','corner','size','overlay','language'])$('look'+key[0].toUpperCase()+key.slice(1)).value=appearance[key]
     $('customAccent').value=appearance.accent
     $('lookSize').oninput()
+    $('lookOverlay').oninput()
   }
   refresh()
   let saved={...appearance}
@@ -98,8 +105,8 @@ async function setupCloud(){
   for(const id of ['look','invitation'])document.body.append($(id))
   settingsUI()
   document.querySelector(".brand").after($('roomNotice'))
-  $('heading').textContent='Cloud Chat'
-  document.title=title='Notify · Cloud Chat'
+  $('heading').textContent='Chat'
+  document.title=title='Notify · Chat'
   const intro=document.querySelector('#welcome p')
   intro.textContent=tr('Masukkan kode undangan untuk bergabung.','Enter your invitation code to join.')
   const note=document.querySelector('#welcome p:last-child')
@@ -148,7 +155,7 @@ async function inviteGuest(){
     $('copyInvite').textContent=tr('Salin tautan','Copy link')
     $('copyInvite').onclick=async()=>{
       try{await navigator.clipboard.writeText(link);$('copyInvite').textContent=tr('Disalin','Copied')}
-      catch{prompt(tr('Salin tautan','Copy link'),link)}
+      catch{await ask(tr('Salin tautan','Copy link'),link)}
     }
     $('closeInvite').textContent=tr('Tutup','Close')
     $('closeInvite').onclick=closeInvite
@@ -164,12 +171,12 @@ function cloudControls(){
   if(user.id==='host'){
     $('leave').textContent=tr('Keluar','Sign out')
     button(tools,tr('Undang','Invite'),inviteGuest)
-    button(tools,tr('Batas file','File limit'),()=>{
-      const n=prompt(tr('Ukuran maksimal dalam MiB (1–5120)','Maximum file size in MiB (1–5120)'),limit)
+    button(tools,tr('Batas file','File limit'),async()=>{
+      const n=await ask(tr('Ukuran maksimal dalam MiB (1–5120)','Maximum file size in MiB (1–5120)'),limit)
       if(n!==null&&Number.isInteger(+n)&&+n>0&&+n<=5120)action('limit',String(+n))
     })
     button(tools,tr('Hapus untuk semua','Clear for everyone'),async()=>{
-      if(!confirm(tr('Hapus semua pesan dan file ruang dari Drive?','Delete all room messages and shared files from Drive?')))return
+      if(!await ask(tr('Hapus semua pesan dan file ruang dari Drive?','Delete all room messages and shared files from Drive?')))return
       try{await post('clear',{all:true});$('settings').close()}catch(e){toast(failure(e))}
     })
     button(tools,tr('Hubungkan ulang Drive','Reconnect Drive'),()=>$('drive').click())

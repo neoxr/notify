@@ -19,9 +19,27 @@ function between(start,end,value){
   if(i<0||j<i)throw Error('Missing web chat integration point '+start)
   html=html.slice(0,i)+value+html.slice(j)
 }
+if(process.argv[2]==='--local'){
+  replace('</style>',read('src/cloud.css')+'</style>')
+  replace('<h1>Gabung Chat',read('src/panels.html').split('<dialog id="invitation">')[0]+'<h1>Gabung Chat')
+  replace('const roomKey=',read('src/cloud.js').split('function connectionError')[0]+'\nconst roomKey=')
+  replace("lang=style.lang||'id'",`Object.assign(defaults,{
+      theme:style.amoled?'amoled':(style.dark?'dark':'light')+(style.glass?'Blur':''),
+      accent:style.accent||defaults.accent,font:style.system?'system':'jakarta',language:style.lang||'id'
+    })
+    try{appearance={...defaults,...JSON.parse(localStorage.getItem('notify.appearance')||'{}')}}catch{}
+    lang=appearance.language`)
+  replace("  document.querySelector('header .logo')",`  document.body.append($('look'))
+  settingsUI()
+  button($('settings'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
+  document.querySelector('header .logo')`)
+  new Function(html.split('<script>')[1].split('</script>')[0])
+  writeFileSync(process.argv[3],html)
+  process.exit(0)
+}
 replace('</style>','</style><link rel="stylesheet" href="/cloud.css">')
 replace('<script src="/plyr/plyr.min.js">','<script src="/qr.js"></script><script src="/plyr/plyr.min.js">')
-replace('<h1>Gabung chat LAN',read('src/panels.html')+'<h1>Gabung Cloud Chat')
+replace('<h1>Gabung Chat',read('src/panels.html')+'<h1>Gabung Chat')
 replace('<section id="people">','<div id="cloudTools"></div><section id="people">')
 replace('const roomKey=', read('src/cloud.js')+'\nconst roomKey=')
 replace("lang=style.lang||'id'","cloudConfigured=style.configured;lang=appearance.language")
@@ -43,7 +61,7 @@ replace("      if(location.protocol==='https:'){",`      if('WebSocket' in windo
 between("      const res=await fetch('/events'",'    }catch{}finally{','')
 replace("if(res.status===401&&!user.ticket){denied=401;break}", "if(res.status===401){offline=true;throw Error()}")
 replace("if(attempt===2&&res?.status===500)", "if(res?.status===502)throw Error(tr('Periksa koneksi Google Drive pemilik','Check the owner’s Google Drive connection'))\n        if(attempt===2&&res?.status===500)")
-html=html.replaceAll('LAN Chat','Cloud Chat')
+html=html
   .replace('Host device storage full','Google Drive storage full')
   .replace('Penyimpanan perangkat admin penuh','Penyimpanan Google Drive penuh')
   .replace('Host could not write the file','Could not save the file to Google Drive')

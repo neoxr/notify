@@ -14,8 +14,8 @@ export function createRoom(name){
 export const writable=(room,u)=>u.admin||(!room.locked&&!u.muted)
 export const visible=(u,m)=>m.seq>u.cutoff&&!u.hidden.includes(m.id)
 export function snapshot(room,user,online,typing,full=true){
-  const members=room.users.map(({id,name,admin,muted,device,color,read,token})=>
-    ({id,name,admin,muted,device,color,read,online:online(token)}))
+  const members=room.users.map(({id,name,avatar,admin,muted,device,color,read,token})=>
+    ({id,name,avatar,admin,muted,device,color,read,online:online(token)}))
   const view={members,locked:room.locked,limit:room.limit,people:members.filter(m=>m.online).length,
     typing:room.users.find(u=>u!==user&&typing(u.id))?.name||'',invited:room.invite?.until>Date.now()}
   if(full){
@@ -103,6 +103,15 @@ export function change(room,u,path,data,store){
   }
   check(path==='/action',404)
   switch(op){
+    case 'profile':{
+      const name=cleanName(data.name),avatar=data.avatar||''
+      check(name && !/[\x00-\x1f\x7f]/.test(name))
+      check(!room.users.some(other=>other!==u&&other.name.toLowerCase()===name.toLowerCase()),422)
+      check(typeof avatar==='string' && avatar.length<=12000 && (!avatar||/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(avatar)))
+      u.name=name
+      u.avatar=avatar
+      return
+    }
     case 'read':
       if(row)u.read=Math.max(u.read,row.seq)
       return

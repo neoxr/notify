@@ -2,7 +2,7 @@
 <html lang="id">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Notify · LAN Chat</title>
+<title>Notify · Chat</title>
 <link rel="stylesheet" href="/plyr/plyr.css">
 <style>
 @font-face{font-family:Jakarta;src:url(/regular.ttf);font-weight:400;font-display:swap}
@@ -281,7 +281,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <main id="welcome">
 <div id="roomNotice" role="status" hidden></div>
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
-<h1>Gabung chat LAN</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
+<h1>Gabung Chat</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
 <form id="join">
 <label for="name">Nama tampilan</label><input id="name" maxlength="32" placeholder="Nama kamu" required autocomplete="nickname">
 <label for="code">Kode dari pembuat ruang</label>
@@ -290,7 +290,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <p>Gunakan Wi-Fi tepercaya. Koneksi HTTP lokal tidak terenkripsi. Semua peserta bisa membaca riwayat dan mengunduh file.</p>
 </main>
 <main id="room" hidden>
-<header><div class="logo"></div><div><strong id="heading">LAN Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
+<header><div class="logo"></div><div><strong id="heading">Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
@@ -305,7 +305,16 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
+<dialog id="profileEdit">
+<strong></strong>
+<button type="button" class="soft" id="photoButton"></button>
+<input hidden id="photoFile" type="file" accept="image/*">
+<input id="profileName" maxlength="32" autocomplete="nickname">
+<p id="profileError" role="alert"></p>
+<div class="cloudRow"><button id="profileBack" class="soft"></button><button id="profileSave"></button></div>
+</dialog>
 <dialog id="settings">
+<button class="soft" id="myProfile"></button>
 <div class="tabs"><button id="participants"></button><button id="stats"></button></div>
 <section id="people"></section>
 <button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
@@ -376,10 +385,103 @@ let stats=false,panelKey=''
 $('participants').onclick=()=>{stats=false;panel()}
 $('stats').onclick=()=>{stats=true;panel()}
 const audioExt={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/aac':'aac','audio/webm':'weba'}
+function ask(text,initial){
+  return new Promise(resolve=>{
+    const box=add(document.body,'dialog','','ask')
+    const detail=add(box,'div','','warningLine')
+    add(detail,'b',initial===undefined?'⚠':'ⓘ')
+    add(detail,'strong',text)
+    const field=initial===undefined?null:add(box,'input','')
+    if(field){field.value=initial;field.ariaLabel=text}
+    const buttons=add(box,'div','','cloudRow')
+    button(buttons,tr('Batal','Cancel'),()=>box.close())
+    button(buttons,tr('Lanjut','Continue'),()=>box.close('yes')).className=''
+    box.onclose=()=>{
+      resolve(box.returnValue==='yes'?(field?field.value:true):null)
+      setTimeout(()=>box.remove(),190)
+    }
+    box.showModal()
+    field?.select()
+  })
+}
+function portrait(parent,p){
+  const avatar=add(parent,'span','','portrait')
+  if(p?.avatar?.startsWith('data:image/jpeg;base64,')){
+    const img=add(avatar,'img','')
+    img.alt=''
+    img.src=p.avatar
+  }else avatar.textContent=Array.from(p?.name||'?')[0].toUpperCase()
+}
+let photo=''
+$('myProfile').onclick=()=>{
+  const person=me()
+  if(!person)return
+  photo=person.avatar||''
+  const dialog=$('profileEdit')
+  dialog.querySelector('strong').textContent=tr('Edit profil','Edit profile')
+  $('profileName').value=person.name
+  $('profileName').ariaLabel=tr('Nama tampilan','Display name')
+  $('profileSave').textContent=tr('Simpan','Save')
+  $('profileBack').textContent=tr('Batal','Cancel')
+  $('profileError').textContent=''
+  showPhoto()
+  dialog.showModal()
+}
+function showPhoto(){
+  $('photoButton').replaceChildren()
+  portrait($('photoButton'),{name:me()?.name,avatar:photo})
+  $('photoButton').append(tr('Pilih foto','Choose photo'))
+}
+$('profileBack').onclick=()=>$('profileEdit').close()
+$('photoButton').onclick=()=>$('photoFile').click()
+$('photoFile').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  e.target.value=''
+  $('profileSave').disabled=true
+  try{
+    const image=await createImageBitmap(file)
+    const size=Math.min(image.width,image.height)
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=96
+    canvas.getContext('2d').drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,96,96)
+    image.close()
+    photo=canvas.toDataURL('image/jpeg',.72)
+    showPhoto()
+  }catch{$('profileError').textContent=tr('Foto tidak valid','Invalid photo')}
+  finally{$('profileSave').disabled=false}
+}
+$('profileSave').onclick=async()=>{
+  const name=$('profileName').value.trim()
+  if(!name)return $('profileName').focus()
+  const changed=photo && photo!==me()?.avatar
+  $('profileSave').disabled=true
+  try{
+    await post('action',{op:'profile',name,avatar:photo})
+    if(changed){
+      const a=document.createElement('a')
+      a.href=photo
+      a.download='Chat-profile.jpg'
+      a.click()
+    }
+    try{localStorage.setItem('lanName',name)}catch{}
+    $('profileEdit').close()
+    $('settings').close()
+    toast(tr('Profil diperbarui','Profile updated'),'success')
+  }catch(e){$('profileError').textContent=failure(e)}
+  finally{$('profileSave').disabled=false}
+}
+
 function panel(){
-  const key=JSON.stringify([stats,locked,offline,members.map(p=>[p.id,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
+  const key=JSON.stringify([stats,locked,offline,members.map(p=>[p.id,p.name,p.avatar,p.muted,p.admin,p.online]),rows.map(r=>r.id)])
   if(key===panelKey)return
   panelKey=key
+  const profile=$('myProfile')
+  profile.replaceChildren()
+  const details=add(profile,'div','')
+  add(details,'strong',me()?.name||'')
+  add(details,'span',tr('Edit profil','Edit profile'))
+  portrait(profile,me())
   $('participants').textContent=(me()?.admin?tr('Perangkat tepercaya','Trusted devices'):tr('Peserta','Participants'))+' · '+members.length
   $('stats').textContent=tr('Statistik riwayat','History statistics')
   $('participants').classList.toggle('active',!stats)
@@ -389,12 +491,12 @@ function panel(){
   box.replaceChildren()
   if(!stats){
     if(me()?.admin)button(box,locked?tr('Buka chat','Unlock chat'):tr('Kunci chat','Lock chat'),()=>action('lock','',!locked))
-    if(me()?.admin)button(box,tr('Bubarkan ruang','End room'),()=>{
-      if(confirm(tr('Cabut semua akses dan hapus permanen riwayat serta file di host?','Revoke all access and permanently delete history and files on the host?')))action('end')
+    if(me()?.admin)button(box,tr('Bubarkan ruang','End room'),async()=>{
+      if(await ask(tr('Cabut semua akses dan hapus permanen riwayat serta file di host?','Revoke all access and permanently delete history and files on the host?')))action('end')
     })
     for(const p of members){
       const item=add(box,'div','','person')
-      add(item,'span',Array.from(p.name)[0],'avatar').style.color=nameColor(p)
+      portrait(item,p)
       const line=add(item,'div','')
       add(line,'b',p.name+(p.admin?' · Admin':'')+(p.muted?tr(' · Dibisukan',' · Muted'):'')).style.color=nameColor(p)
       if(me()?.admin && p.id!=='host')add(line,'small',p.device+' · '+(offline?'—':p.online?'Online':'Offline')+' · '+p.id.slice(0,6))
@@ -410,8 +512,8 @@ function panel(){
         const actions=add(line,'div','','memberActions')
         const control=(icon,label,fn)=>prependIcon(button(actions,label,fn),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
-        control('revoke',tr('Cabut akses','Revoke access'),()=>{if(confirm(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
-        control('kick',tr('Keluarkan','Kick'),()=>{if(confirm(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
+        control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
+        control('kick',tr('Keluarkan','Kick'),async()=>{if(await ask(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
       }
     }
     return
@@ -520,7 +622,7 @@ async function copyMessage(text){
         if(!document.execCommand('copy'))throw Error()
       }finally{field.remove()}
     }
-    toast(tr('Pesan disalin','Message copied'))
+    toast(tr('Pesan disalin','Message copied'),'success')
   }catch{toast(tr('Gagal menyalin','Copy failed'))}
 }
 function menu(row){
@@ -698,7 +800,7 @@ for(const e of ['wheel','touchstart','pointerdown','keydown'])timeline.addEventL
 new ResizeObserver(refreshLatest).observe(timeline)
 function jumpTo(id){
   const node=nodes.get(id)
-  if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'));return}
+  if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'),'neutral');return}
   following=false
   const pos=node.getBoundingClientRect().top-timeline.getBoundingClientRect().top
   timeline.scrollTo({top:timeline.scrollTop+pos-Math.max(0,(timeline.clientHeight-node.offsetHeight)/2),behavior:'smooth'})
@@ -714,7 +816,7 @@ function quoteCard(id,composer=false){
   ref.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();ref.click()}}
   ref.version=source?JSON.stringify([id,source.text]):'deleted'
   const col=add(ref,'div','')
-  if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'));return ref}
+  if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'),'neutral');return ref}
   add(col,'b',source.sender===user.id?tr('Kamu','You'):source.name)
   const visual=/^(image|video)\//.test(source.type)
   const icon=source.type?.startsWith('audio/')?'♫ ':source.type?.startsWith('video/')?'▶ ':source.file&&!visual?'📄 ':''
@@ -742,8 +844,14 @@ function decorate(el,row){
   const admin=person?.admin??row.admin
   if(!mine||admin){
     if(!name){name=document.createElement('small');el.prepend(name)}
-    const label=row.name+(admin?' · Admin':'')
-    if(name.textContent!==label)name.textContent=label
+    const label=(person?.name||row.name)+(admin?' · Admin':'')
+    if(name.dataset.label!==label || name.dataset.avatar!==(person?.avatar||'')){
+      name.replaceChildren()
+      if(!mine)portrait(name,person||row)
+      name.append(label)
+      name.dataset.label=label
+      name.dataset.avatar=person?.avatar||''
+    }
     name.style.color=mine?'inherit':nameColor(row)
   }else name?.remove()
   if(row.quote){
@@ -1001,9 +1109,9 @@ const languages={
   "送信",
   "보내기"
  ],
- "Join LAN Chat": [
-  "LAN チャットに参加",
-  "LAN 채팅 참여"
+ "Join Chat": [
+  "チャットに参加",
+  "채팅 참여"
  ],
  "Send messages and files over the same Wi-Fi.": [
   "同じ Wi-Fi でメッセージとファイルを送信。",
@@ -1025,9 +1133,9 @@ const languages={
   "信頼できる Wi-Fi のみを使用。HTTP は暗号化されず、全員が履歴とファイルを閲覧できます。",
   "신뢰하는 Wi-Fi만 사용하세요. HTTP는 암호화되지 않으며 모든 참여자가 기록과 파일을 볼 수 있습니다."
  ],
- "LAN Chat": [
-  "LAN チャット",
-  "LAN 채팅"
+ "Chat": [
+  "チャット",
+  "채팅"
  ],
  "Connecting…": [
   "接続中…",
@@ -1085,11 +1193,11 @@ async function configure(){
   }catch{}
   if(en){
     root.lang=lang
-    document.title=title='Notify · '+local('LAN Chat')
-    const labels={'h1':'Join LAN Chat','#welcome p':'Send messages and files over the same Wi-Fi.',
+    document.title=title='Notify · '+local('Chat')
+    const labels={'h1':'Join Chat','#welcome p':'Send messages and files over the same Wi-Fi.',
       '[for=name]':'Display name','[for=code]':'Invitation code','#enter':'Join room',
       '#welcome p:last-child':'Use trusted Wi-Fi. Local HTTP is unencrypted. Everyone in the room can read its history and download files.',
-      '#heading':'LAN Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
+      '#heading':'Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
       '#selectMessages':'Select','#clear':'Clear chat','#done':'Done'}
     for(const [selector,label] of Object.entries(labels))document.querySelector(selector).textContent=local(label)
     $('name').placeholder=local('Your name')
@@ -1188,7 +1296,7 @@ configure().catch(()=>{}).then(async()=>{
 $('options').onclick=()=>{panel();$('settings').showModal()}
 $('done').onclick=()=>$('settings').close()
 $('clear').onclick=async()=>{
-  if(!confirm(tr('Sembunyikan riwayat chat untuk sesi ini saja? Peserta lain tetap bisa membacanya.','Clear this session’s chat? Other participants keep their history.')))return
+  if(!await ask(tr('Sembunyikan riwayat chat untuk sesi ini saja? Peserta lain tetap bisa membacanya.','Clear this session’s chat? Other participants keep their history.')))return
   try{await post('clear',{all:false});$('settings').close()}
   catch(e){$('settings').close();toast(failure(e))}
 }
@@ -1210,8 +1318,10 @@ function cancelEdit(){
   controls()
 }
 $('cancel').onclick=cancelEdit
-function chatText(parent,text,cls){
+function chatText(parent,text,cls,expanded=false){
   const box=add(parent,'div','',cls)
+  const full=text
+  if(!expanded&&text.length>350)text=Array.from(text).slice(0,350).join('')+'…'
   let start=0
   for(const match of text.matchAll(/(?:https?:\/\/|www\.)[^\s<>"']+/gi)){
     if(match.index&&/[\w@]/.test(text[match.index-1]))continue
@@ -1228,6 +1338,16 @@ function chatText(parent,text,cls){
     start=match.index+label.length
   }
   box.append(text.slice(start))
+  if(full!==text){
+    const more=add(box,'button',tr('Baca selengkapnya','Read more'),'readMore')
+    more.onclick=e=>{
+      e.stopPropagation()
+      const holder=document.createElement('div')
+      const expanded=chatText(holder,full,cls,true)
+      for(const item of [...box.childNodes])if(item.nodeName!=='BLOCKQUOTE')item.remove()
+      box.append(...expanded.childNodes)
+    }
+  }
   return box
 }
 function renderText(el,row,mine){
@@ -1263,12 +1383,24 @@ function ding(){
   tone.connect(gain);gain.connect(sound.destination)
   tone.start();tone.stop(t+.36)
 }
-function toast(text){
+function toast(text,kind='error'){
   clearTimeout(timer)
-  $('toast').classList.remove('out')
-  $('toast').textContent=text
-  $('toast').hidden=false
-  timer=setTimeout(()=>{ $('toast').classList.add('out');timer=setTimeout(()=>$('toast').hidden=true,240) },2700)
+  const box=$('toast')
+  box.className=kind
+  box.replaceChildren()
+  const [icon,label]=({error:['⊘',tr('Gagal','Error')],success:['✓',tr('Berhasil','Success')],info:['✉',tr('Pesan baru','New message')],warning:['⚠',tr('Perhatian','Warning')],neutral:['ⓘ','Chat']})[kind]
+  add(box,'b',icon)
+  const detail=add(box,'div','')
+  add(detail,'strong',label)
+  add(detail,'span',text)
+  function hide(){
+    clearTimeout(timer)
+    box.classList.add('out')
+    timer=setTimeout(()=>box.hidden=true,220)
+  }
+  button(box,'×',hide).ariaLabel=tr('Tutup','Close')
+  box.hidden=false
+  timer=setTimeout(hide,3400)
 }
 function validate(){
   const code=$('code')
@@ -1753,12 +1885,17 @@ function voice(el,row,allowed){
     if(activeAudio===audio)$('mini').querySelector('progress').value=audio.currentTime/audio.duration
     seek.disabled=false
     seek.value=1000*audio.currentTime/audio.duration
+    wave.style.setProperty('--position',seek.value/10+'%')
     timer.textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
     bars.forEach((b,i)=>b.classList.toggle('played',i/bars.length<seek.value/1000))
   }
   seek.oninput=()=>{audio.currentTime=audio.duration*seek.value/1000;refresh()}
   audio.ontimeupdate=audio.onloadedmetadata=refresh
+  const stop=button(box,'■',()=>{audio.pause();audio.currentTime=0;if(activeAudio===audio)closeMini()})
+  stop.className='stopAudio'
+  stop.ariaLabel=tr('Berhenti','Stop')
   audio.onplay=()=>{
+    box.classList.add('playing')
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
     activeAudio=audio
     $('mini').hidden=false
@@ -1771,7 +1908,7 @@ function voice(el,row,allowed){
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
   audio.onended=()=>{if(activeAudio===audio)closeMini()}
-  audio.onpause=()=>{if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  audio.onpause=()=>{box.classList.remove('playing');if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
   play.onclick=async()=>{
     const request=++playRequest
     if(!audio.paused){audio.pause();return}
@@ -1947,7 +2084,7 @@ function display(data){
     if(!mine&&!initial){
       autoSave(row)
       if(document.hidden)document.title='('+(++unread)+') '+title
-      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event);ding()}
+      if(!row.kind){if(!bottom||previewActive())unseen.add(row.id);toast(event,'info');ding()}
     }
     if(mine)bottom=true
   }
@@ -2122,11 +2259,13 @@ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDe
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')
+  const badge=add(row,'b',file.name.split('.').pop().slice(0,4).toUpperCase())
   const detail=add(row,'div','','detail')
   add(detail,'span',file.name)
   const percent=add(detail,'output','')
   const progress=add(detail,'progress','')
   progress.max=file.size
+  const amount=add(detail,'small','')
   const retry=add(row,'button',tr('Coba lagi','Retry'),'retry')
   retry.hidden=true
   const cancel=add(row,'button','×','soft')
@@ -2134,7 +2273,8 @@ function transferRow(file){
   const task={controller:new AbortController(),row,cancel,file,retry,percent,
     update(sent){
       progress.value=sent
-      percent.textContent=Math.floor(100*sent/file.size)+'% · '+sizeText(sent)+' / '+sizeText(file.size)
+      percent.textContent=Math.floor(100*sent/file.size)+'%'
+      amount.textContent=sizeText(sent)+' / '+sizeText(file.size)
     }}
   task.update(0)
   cancel.onclick=()=>{
@@ -2187,7 +2327,10 @@ async function runBatch(batch,allow,album){
       try{
         if(!writable)throw Error(tr('Hanya baca','Read only'))
         await upload(task.file,task,allow,task.caption||'',album)
-        task.row.remove()
+        task.percent.textContent='✓ '+tr('Selesai','Completed')
+        task.row.classList.add('complete')
+        task.cancel.disabled=false
+        setTimeout(()=>{task.row.remove();$('transfers').hidden=!$('transfers').childElementCount},3500)
       }catch(err){
         if(task.controller.signal.aborted)continue
         task.cancel.disabled=false

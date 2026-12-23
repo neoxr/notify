@@ -1230,23 +1230,37 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     val labels=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud")
     val icons=listOf(R.drawable.line_wifi,R.drawable.line_code,R.drawable.line_cloud)
     androidx.activity.compose.BackHandler(open){open=false}
-    Row(verticalAlignment=Alignment.CenterVertically){
-        AnimatedVisibility(open,enter=expandHorizontally(tween(175),expandFrom=Alignment.End)+fadeIn(tween(140)),
-            exit=shrinkHorizontally(tween(150),shrinkTowards=Alignment.End)+fadeOut(tween(110))){
-            Row(Modifier.padding(end=8.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh,CircleShape).padding(3.dp)){
-                labels.forEachIndexed {idx,label->
-                    FilledTonalIconToggleButton(checked=idx==slot,onCheckedChange={
+    val colors=MaterialTheme.colorScheme
+    // Reserve the same touch height while collapsed. Only the three icons move.
+    Row(Modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        labels.forEachIndexed {idx,label->
+            val delay=(labels.lastIndex-idx)*55
+            AnimatedVisibility(open,
+                enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
+                exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
+                val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
+                val active=idx==slot
+                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+                    FilledTonalIconToggleButton(checked=active,onCheckedChange={
                         open=false
                         LanSession.selected.value=idx
-                    },enabled=!busy,modifier=Modifier.size(42.dp)){
+                    },enabled=!busy,modifier=Modifier.size(42.dp),
+                        colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
+                            containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
+                            checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
                         Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
                     }
+                    if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
+                        contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
                 }
             }
         }
-        FilledTonalIconButton({open=!open},Modifier.size(42.dp),enabled=!busy){
-            Icon(painterResource(if(open)R.drawable.chat_cancel else R.drawable.chat_switch),
-                t.tr("Switch mode","Ganti mode")+" · "+labels[slot],Modifier.size(20.dp))
+        Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+            FilledTonalIconButton({open=!open},Modifier.size(42.dp),enabled=!busy){
+                Icon(painterResource(if(open)R.drawable.chat_cancel else R.drawable.chat_switch),
+                    t.tr("Switch mode","Ganti mode")+" · "+labels[slot],Modifier.size(20.dp))
+            }
         }
     }
 }

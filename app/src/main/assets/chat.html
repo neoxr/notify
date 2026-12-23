@@ -24,7 +24,7 @@ input,.pin,button,select{transition:box-shadow .24s,background .24s,transform .1
 button{font-size:14px;font-weight:650;cursor:pointer;background:var(--action);color:var(--on)}
 button:disabled{opacity:.45;cursor:default}
 button:active:enabled{transform:scale(.95)}
-button:focus-visible,select:focus-visible{outline:2px solid var(--muted)}
+button:focus-visible{outline:2px solid var(--muted)}
 input,textarea{outline:0}
 input:not(#code):not(#name):not([type=checkbox]):focus{background:color-mix(in srgb,var(--action) 11%,var(--bg))}
 .pin{position:relative;display:flex;gap:7px;border-radius:12px}
@@ -75,7 +75,6 @@ dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
 dialog button{margin-top:20px}
 #clear{color:var(--ink);background:var(--bg)}
-#done{float:right}
 [hidden]{display:none!important}
 @media(max-width:600px){#room{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}main{padding:20px}header{padding:12px;gap:8px}footer{padding-inline:12px}#log{padding:12px}article{max-width:88%}}
 .person label{margin:5px 0;font-weight:400}
@@ -300,7 +299,7 @@ body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 #log article .bubble{line-height:1.5}
 @media(max-width:600px){#room{border-radius:0}#room .tools{gap:2px}#room .tools button{padding:9px}}
 
-#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:12px;overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
+#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:var(--corner);overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
 
 /* Shared chat controls */
 :is(#welcome,#settings,#actions,#profileEdit,#look,#batchConfirm,#uploadPanel,#cloudTools,#invitation) button:not(#swatches button),
@@ -363,12 +362,32 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 .ask button{border-radius:var(--corner);margin-top:12px}
 #room #message{outline:none;border:none;box-shadow:none}
 #settings .manage{margin:0;flex:none;letter-spacing:2px;background:var(--bg);padding:10px}
-#settings .memberActions[open]{display:flex;flex-direction:column;gap:3px;width:min(320px,90vw);padding:12px;border-radius:var(--corner)}
+#settings .memberActions[open]{display:flex;flex-direction:column;gap:7px;width:min(320px,90vw);padding:12px;border-radius:var(--corner)}
 #settings .memberActions>button{display:flex;justify-content:flex-start;width:100%;margin:0;padding:13px 16px;gap:14px;background:transparent;color:var(--ink)}
 #settings .memberActions>button:hover{background:var(--hover)}
 .memberTitle{display:flex;gap:10px;align-items:center;background:var(--bg);padding:10px;border-radius:var(--corner)}
 .memberTitle strong{flex:1;min-width:0;overflow-wrap:anywhere}
-#settings .memberTitle button{margin:0;font-size:21px;padding:3px 10px}
+#settings .memberTitle button,#toast button{display:grid;place-items:center;flex:none;width:36px;height:36px;margin:0;padding:0;line-height:1}
+#settings .memberTitle svg,#toast button svg{display:block}
+#settings .person>.portrait,#settings .memberTitle .portrait{width:40px;height:40px;background:color-mix(in srgb,var(--ink) 9%,var(--paper));font-size:16px;line-height:1}
+#look select{
+  appearance:none;outline:none;padding-inline-end:44px;
+  background-image:linear-gradient(45deg,transparent 44%,currentColor 45% 60%,transparent 61%),
+    linear-gradient(-45deg,transparent 44%,currentColor 45% 60%,transparent 61%);
+  background-position:right 21px center,right 16px center;
+  background-size:6px 6px;background-repeat:no-repeat
+}
+@media(forced-colors:active){#look select{appearance:auto;outline:revert;background-image:none}}
+#settings :is(.tabs,.tabs button,.tile,.ext,.badge),#files :is(.doc,.badge),#invitation #qr svg,
+#actions button,.ask :is(input,button),#uploadPanel textarea{border-radius:var(--corner)}
+.panelButtons{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.panelButtons button{flex:1 1 auto;margin:0}
+#cloudTools,.cloudRow{gap:10px}
+#settings .tabs{gap:6px}
+#people>button{margin:0 10px 10px 0}
+#actions>button+button{margin-top:5px}
+#actions>button:last-child{margin-top:12px}
+#settings .memberTitle{margin-bottom:4px}
 #room #transfers{padding:12px 16px;max-height:min(230px,26dvh);overscroll-behavior:contain;scrollbar-width:thin;mask-image:linear-gradient(transparent,#0002 3px,#000c 8px,#000 12px,#000 calc(100% - 12px),#000c calc(100% - 8px),#0002 calc(100% - 3px),transparent)}
 #transfers .leaving{overflow:hidden;pointer-events:none}
 #room #mini{margin:6px 16px;padding:12px 16px;gap:12px;min-width:0;border-radius:var(--corner);box-shadow:0 2px 9px #0000000a}
@@ -383,8 +402,8 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 </style>
 <body hidden>
 <main id="welcome">
-<div id="roomNotice" role="status" hidden></div>
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
+<div id="roomNotice" role="status" hidden></div>
 <button class="soft" id="openAppearance" type="button">Appearance</button>
 <dialog id="look">
   <strong id="lookTitle"></strong>
@@ -433,14 +452,14 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <dialog id="settings">
 <button class="soft" id="myProfile"></button>
 <div class="tabs"><button id="participants"></button><button id="stats"></button></div>
-<section id="people"></section>
-<button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
+<div id="cloudTools"></div><section id="people"></section>
+<div class="panelButtons"><button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button></div>
 </dialog>
-<dialog id="batchConfirm"><strong></strong><label><input type="checkbox" id="allUsers"><span></span></label><button id="keep" class="soft"></button><button id="removePicked"></button></dialog>
+<dialog id="batchConfirm"><strong></strong><label><input type="checkbox" id="allUsers"><span></span></label><div class="panelButtons"><button id="keep" class="soft"></button><button id="removePicked"></button></div></dialog>
 <dialog id="actions"></dialog>
 <dialog id="uploadPanel"><strong id="summary"></strong><div id="files"></div><textarea hidden id="caption" maxlength="512" rows="2"></textarea>
 <label><span id="allowLabel">Izinkan unduhan</span><input type="checkbox" id="allow" checked></label>
-<p id="restrict"></p><button id="skip" class="soft">Batal</button> <button id="uploadNow">Kirim</button></dialog>
+<p id="restrict"></p><div class="panelButtons"><button id="skip" class="soft">Batal</button> <button id="uploadNow">Kirim</button></div></dialog>
 <template id="pencil"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"/></svg></template>
 <div id="toast" role="status" hidden></div>
 <script src="/plyr/plyr.min.js"></script>
@@ -492,6 +511,11 @@ function prependIcon(item,path,size=20){
   item.prepend(svg)
   svg.setAttribute('aria-hidden','true')
 }
+function closeButton(parent,handler){
+  const control=button(parent,'',handler)
+  control.ariaLabel=tr('Tutup','Close')
+  prependIcon(control,'M6 6L18 18M18 6L6 18',20)
+}
 const memberIcons={
   promote:'M5 17l7 -7l7 7 M5 10l7 -7l7 7',
   demote:'M5 7l7 7l7 -7 M5 14l7 7l7 -7',
@@ -525,11 +549,13 @@ function ask(text,initial){
 }
 function portrait(parent,p){
   const avatar=add(parent,'span','','portrait')
+  const initial=Array.from(p?.name?.trim()||'?')[0].toUpperCase()
   if(p?.avatar?.startsWith('data:image/jpeg;base64,')){
     const img=add(avatar,'img','')
     img.alt=''
+    img.onerror=()=>avatar.replaceChildren(initial)
     img.src=p.avatar
-  }else avatar.textContent=Array.from(p?.name||'?')[0].toUpperCase()
+  }else avatar.textContent=initial
 }
 let photo=''
 $('myProfile').onclick=()=>{
@@ -635,7 +661,7 @@ function panel(){
         const heading=add(actions,'div','','memberTitle')
         portrait(heading,p)
         add(heading,'strong',p.name)
-        button(heading,'×',()=>actions.close()).ariaLabel=tr('Tutup','Close')
+        closeButton(heading,()=>actions.close())
         const control=(icon,label,fn)=>prependIcon(button(actions,label,()=>{actions.close();fn()}),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
         control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
@@ -1345,7 +1371,7 @@ async function configure(){
     'HTTPS tunnel via Cloudflare. Room members can read the history and download permitted files.')
   document.body.append($('look'))
   settingsUI()
-  button($('settings'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
+  button($('cloudTools'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
   document.querySelector('header .logo').append(document.querySelector('.brand svg').cloneNode(true))
 }
 const startup=new URLSearchParams(location.search)
@@ -1434,6 +1460,7 @@ function settingsUI(){
 const roomKey='notify.lan.ticket'
 let offline=false
 function roomNotice(message){
+  if(message)$('welcome').scrollTop=0
   $('roomNotice').hidden=!message
   $('roomNotice').textContent=message
 }
@@ -1619,7 +1646,7 @@ function toast(text,kind='error'){
     box.classList.add('out')
     timer=setTimeout(()=>box.hidden=true,220)
   }
-  button(box,'×',hide).ariaLabel=tr('Tutup','Close')
+  closeButton(box,hide)
   box.hidden=false
   timer=setTimeout(hide,3400)
 }
@@ -1745,7 +1772,7 @@ async function joinRoom(){
     const name=$('name').value.trim()
     enterSession(await post('join',{code:$('code').value,name}))
     try{localStorage.setItem('lanName',name)}catch{}
-  }catch(err){toast(failure(err))}
+  }catch(err){roomNotice(failure(err))}
   finally{joining=false;validate()}
 }
 function add(parent,tag,text,cls){

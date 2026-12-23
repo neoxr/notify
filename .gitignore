@@ -16,6 +16,7 @@ app/build
 NOTIFY_SIGNING.txt
 KEYSTORE_BASE64.txt
 password.txt
+signin.txt
 
 # Only allow the Android client at the two supported CI paths
 google-services.json

@@ -115,7 +115,7 @@ if [[ -n "${2:-}" ]]; then
   tap after-upgrade Home
   screen home Stopped
 fi
-tap home Chat
+tap home "LTC Chat"
 screen chat "Create room"
 tap chat Cloud
 screen cloud-chat "Worker URL or invite link"

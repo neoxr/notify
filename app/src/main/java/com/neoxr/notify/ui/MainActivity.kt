@@ -215,7 +215,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         bottomBar = {
             Column {
                 AudioMiniPlayer()
-                if (!keyboard) TabBar(listOf(t.tabHome, t.tabHistory, t.tr("Chat","Chat"), t.tabBackup, t.tabSettings), current.ordinal) {
+                if (!keyboard) TabBar(listOf(t.tabHome, t.tabHistory, Channel.Chat.title(t), t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name

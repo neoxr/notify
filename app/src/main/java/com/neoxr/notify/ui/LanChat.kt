@@ -334,7 +334,7 @@ internal fun LanChat() {
                     else if(tunnel)Text(t.tr("Scan the host QR or use the HTTPS URL above and the pairing code.","Pindai QR host atau gunakan URL HTTPS di atas dan kode pairing."),style=MaterialTheme.typography.bodySmall)
                     else Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
                         "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan port dan kode."),style=MaterialTheme.typography.bodySmall)
-                    ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),if(cloud)t.tr("From Cloud Chat","Dari Cloud Chat") else t.tr("From the host phone","Dari HP pembuat ruang")) {if(!busy)scan=true}
+                    ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),if(cloud)t.tr("From LTC Chat Cloud","Dari LTC Chat Cloud") else t.tr("From the host phone","Dari HP pembuat ruang")) {if(!busy)scan=true}
                     if(!remote)PortField(port,false,false){port=it;address="";status=""}
                     val matches=rooms.filter {it.endsWith(":$port")}
                     val origin=if(remote)endpoint else address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
@@ -1051,7 +1051,7 @@ private fun CloudAddress(value:String,change:(String)->Unit){
     var failed by remember(value){mutableStateOf(false)}
     if(failed)Text(t.tr("Could not open browser","Gagal membuka browser"),color=MaterialTheme.colorScheme.error)
     TextButton({origin?.let {failed=runCatching {browser.openUri(it)}.isFailure}},enabled=origin!=null){
-        Text(t.tr("Open Cloud Chat in browser","Buka Cloud Chat di browser"))
+        Text(t.tr("Open LTC Chat Cloud in browser","Buka LTC Chat Cloud di browser"))
     }
 }
 

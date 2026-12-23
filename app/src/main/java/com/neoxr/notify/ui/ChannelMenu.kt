@@ -16,13 +16,13 @@ internal enum class Channel(val icon: Int) {
     fun title(t: AppStrings) = when (this) {
         Network -> t.network
         Fcm -> "FCM"
-        Chat -> t.tr("Chat","Chat")
+        Chat -> "LTC Chat"
     }
 
     fun hint(t: AppStrings) = when (this) {
         Network -> t.networkHint
         Fcm -> t.fcmHint
-        Chat -> t.tr("Send text, photos and files on the same Wi-Fi.","Kirim teks, foto, dan file di Wi-Fi yang sama.")
+        Chat -> t.tr("LTC stands for Local, Tunnel, and Cloud, the three chat modes.","LTC adalah singkatan dari Local, Tunnel, dan Cloud, tiga mode chat yang tersedia.")
     }
 }
 

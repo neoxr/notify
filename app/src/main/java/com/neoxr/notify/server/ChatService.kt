@@ -84,7 +84,7 @@ internal fun chatNotification(c:Context,kind:String,slot:Int=LanSession.selected
     val low=kind in setOf("connected","connecting","offline","retired")
     val channel=if(low) "chat_connection" else "chat_events"
     val manager=c.getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(channel,if(low) t.tr("Chat connection","Koneksi chat") else "Chat",
+    manager.createNotificationChannel(NotificationChannel(channel,if(low) t.tr("LTC Chat connection","Koneksi LTC Chat") else "LTC Chat",
         if(low) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH))
     val open=Intent(c,MainActivity::class.java).setAction("com.neoxr.notify.OPEN_CHAT").putExtra("slot",slot)
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -93,6 +93,8 @@ internal fun chatNotification(c:Context,kind:String,slot:Int=LanSession.selected
         "connected" -> t.tr("Connected to a room","Terhubung ke ruang")
         "join" -> t.tr("A participant joined","Peserta bergabung")
         "leave" -> t.tr("A participant left","Peserta keluar")
+        "kick" -> t.tr("A participant was removed","Peserta dikeluarkan")
+        "revoke" -> t.tr("A participant’s access was revoked","Akses peserta dicabut")
         "file" -> t.tr("New attachment","Lampiran baru")
         "ended" -> t.tr("Room dissolved","Ruang sudah dibubarkan")
         "revoked" -> t.tr("Access revoked","Akses dicabut")
@@ -102,7 +104,7 @@ internal fun chatNotification(c:Context,kind:String,slot:Int=LanSession.selected
         else -> t.tr("New message","Pesan baru")
     }
     return Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_notify_chat)
-        .setContentTitle("Chat").setContentText(text)
+        .setContentTitle("LTC Chat").setContentText(text)
         .setContentIntent(PendingIntent.getActivity(c,8800+slot,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(low).setAutoCancel(!low).apply {
             val current=LanSession.rooms[slot].client.value

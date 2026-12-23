@@ -203,6 +203,7 @@ internal val translations by lazy { mapOf(
     "Developer tools" to ("開発者ツール" to "개발자 도구"),
     "Generate new token" to ("トークンを再生成" to "새 토큰 생성"),
     "Keep LAN awake" to ("LAN を維持" to "LAN 연결 유지"),
+    "LTC stands for Local, Tunnel, and Cloud, the three chat modes." to ("LTC は、3つのチャットモード Local、Tunnel、Cloud の頭文字です。" to "LTC는 세 가지 채팅 모드인 Local, Tunnel, Cloud의 앞 글자를 딴 이름입니다."),
     "LAN Chat" to ("LAN チャット" to "LAN 채팅"),
     "Send text, photos and files on the same Wi-Fi." to ("同じ Wi-Fi でメッセージ、写真、ファイルを送信。" to "같은 Wi-Fi로 메시지, 사진 및 파일 전송"),
     "Manage Worker" to ("Worker 管理" to "Worker 관리"),

@@ -1,5 +1,7 @@
 package com.neoxr.notify.ui
 
+import androidx.compose.ui.unit.sp
+import com.neoxr.notify.server.RoomAudio
 import android.content.Context
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -585,7 +587,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         resumed=true
         session.visible=true
         session.read(c)
-        onPauseOrDispose {resumed=false;session.visible=false}
+        onPauseOrDispose {resumed=false;session.visible=false;RoomAudio.stopInline(client)}
     }
     var lastSeq by remember {mutableLongStateOf(-1L)}
     var highlight by remember {mutableStateOf<String?>(null)}
@@ -595,6 +597,8 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
     val tail=messages.lastOrNull()?.optLong("seq")
     // Decide before layout. Appending a row makes canScrollForward true for
     // the duration of the scroll, even if the reader never left the bottom.
+    var pending by remember(client){mutableStateOf(emptySet<String>())}
+    LaunchedEffect(away){if(!away)pending=emptySet()}
     val followTail=remember(tail){
         shouldFollowTail(tail,lastSeq,list.canScrollForward,following,
             messages.lastOrNull()?.optString("sender")==client.id,selecting || albumPlaying)
@@ -637,6 +641,10 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         val previous=lastSeq
         lastSeq=maxOf(seq,lastSeq)
         if(seq<=previous)return@LaunchedEffect
+        if(!followTail && away && previous>=0){
+            pending=pending+messages.filter {it.optLong("seq")>previous && !it.has("kind") &&
+                it.optString("sender")!=client.id}.map {it.getString("id")}
+        }
         if(followTail){
             following=true
             try{
@@ -696,14 +704,15 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
     } else Row(verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)){
             Text(Channel.Chat.title(t),style=MaterialTheme.typography.titleLarge)
-            val status=if(connected)(if(admin)"Admin · " else "")+t.tr("$people in room","$people peserta")+
+            val status=if(connected)(if(admin)"Admin · " else "")+(if(session.slot==2)t.tr("${state.members.size} in room · $people online","${state.members.size} peserta · $people daring")
+                else t.tr("$people in room","$people peserta"))+
                 (if(latency>=0)" · $latency ms" else "") else if(offline)"Host offline" else t.tr("Connecting…","Menyambungkan…")
             AnimatedContent(targetState=if(connected)state.typing else "",modifier=Modifier.fillMaxWidth(),transitionSpec={
                 (fadeIn(tween(160))+slideInVertically(tween(160)){it/3}) togetherWith
                     (fadeOut(tween(120))+slideOutVertically(tween(120)){-it/3})
             },label="Room status"){name->
                 if(name.isEmpty()){
-                    Text(status,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                    Text(status,maxLines=if(session.slot==2)2 else 1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                 }else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     Text(t.tr("$name is typing","$name sedang mengetik"),Modifier.weight(1f,false),
                         maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=colors.onSurface)
@@ -854,7 +863,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 jumpJob?.cancel()
                 jumpJob=scope.launch {list.animateScrollToItem(0)}
             }
-            ScrollControl(false,away && !startingFollow && !following){
+            ScrollControl(false,away && !startingFollow && !following,pending.count {it in selectable}){
                 jumpJob?.cancel()
                 jumpJob=scope.launch {latest(true)}
             }
@@ -1263,6 +1272,12 @@ private fun MessageBubble(
     })
 }
 
+internal fun quotePreview(source:JSONObject):String {
+    val file=source.optString("file")
+    if(file.isNotBlank() && source.optString("type").substringBefore('/') !in listOf("image","video"))return file
+    return source.optString("text").ifBlank {source.optString("caption").ifBlank {file}}
+}
+
 @Composable private fun ReplyQuote(source:JSONObject?,id:String,client:RoomClient,jump:(String)->Unit,inBubble:Boolean=false){
     val t=LocalStrings.current
     val ink=LocalContentColor.current
@@ -1282,7 +1297,7 @@ private fun MessageBubble(
                         mime.startsWith("video/")->R.drawable.chat_play
                         else->R.drawable.chat_clip
                     }),null,Modifier.size(16.dp))
-                    Text(source.optString("text",source.optString("caption",source.optString("file"))),
+                    Text(quotePreview(source),
                         style=MaterialTheme.typography.bodySmall,color=ink.copy(.84f),maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
             }else Text(t.tr("Message deleted","Pesan telah dihapus"),style=MaterialTheme.typography.bodySmall)
@@ -1315,16 +1330,32 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     }
 }
 
-@Composable private fun ScrollControl(up:Boolean,enabled:Boolean,click:()->Unit){
+@Composable private fun BoxScope.ChatCount(count:Int){
+    if(count<=0)return
+    val colors=MaterialTheme.colorScheme
+    Box(Modifier.align(Alignment.TopEnd).sizeIn(minWidth=19.dp,minHeight=19.dp)
+        .background(colors.tertiary,CircleShape).padding(horizontal=4.dp),contentAlignment=Alignment.Center){
+        Text(if(count>99)"99+" else count.toString(),color=colors.onTertiary,maxLines=1,
+            style=MaterialTheme.typography.labelSmall.copy(fontSize=10.sp,lineHeight=12.sp,
+                platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false)))
+    }
+}
+
+@Composable private fun ScrollControl(up:Boolean,enabled:Boolean,count:Int=0,click:()->Unit){
     val t=LocalStrings.current
     val interaction=remember {MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val opacity by animateFloatAsState(if(pressed)1f else .68f,tween(120),label="Scroll opacity")
-    FilledTonalIconButton(click,Modifier.size(42.dp).graphicsLayer {alpha=opacity},
-        enabled=enabled,interactionSource=interaction){
+    val colors=MaterialTheme.colorScheme
+    Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
+        FilledTonalIconButton(click,Modifier.size(42.dp).graphicsLayer {alpha=opacity},
+            enabled=enabled,interactionSource=interaction,colors=IconButtonDefaults.filledTonalIconButtonColors(
+                disabledContainerColor=colors.secondaryContainer,disabledContentColor=colors.onSecondaryContainer.copy(alpha=.55f))){
         Icon(painterResource(R.drawable.chat_latest),
             if(up)t.tr("First message","Pesan pertama") else t.tr("Latest messages","Pesan terbaru"),
             Modifier.graphicsLayer {rotationZ=if(up)180f else 0f})
+        }
+        ChatCount(count)
     }
 }
 
@@ -1363,8 +1394,7 @@ private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
                                         checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
                                     Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
                                 }
-                                if(count>0)Badge(Modifier.align(Alignment.TopEnd),containerColor=colors.tertiary,
-                                    contentColor=colors.onTertiary){Text(if(count>99)"99+" else count.toString())}
+                                ChatCount(count)
                             }
                         }
                     }

@@ -175,7 +175,10 @@ article{touch-action:pan-y;transition:transform .12s}
 .voice>div{flex:1;min-width:0}
 .voice strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;letter-spacing:0}
 .voice audio{display:none}.voice .save{width:34px;height:34px}
-.voice output{font-size:11px}
+.voice output,.voice .size{display:block;font-size:11px}
+.voice .backgroundAudio[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor;background:transparent}
+.zoom footer .save{padding:0}
+.zoom footer .size{margin-right:auto;font-size:11px;white-space:nowrap}
 .wave{display:flex;align-items:center;gap:2px;position:relative;height:34px}
 .wave span{border-radius:3px;flex:1;background:currentColor;opacity:.36}
 .wave span.played{opacity:1}
@@ -523,17 +526,7 @@ function autoSave(row){
   const session=user
   downloadQueue=downloadQueue.then(async()=>{
     if(user!==session||!automatic.has(row.sender)||!nodes.has(row.id))return
-    const url=await fileURL(row,false)
-    if(session===user&&automatic.has(row.sender)&&nodes.has(row.id)){
-      const link=document.createElement('a')
-      link.download=row.file
-      link.href=url
-      document.body.append(link)
-      link.click()
-      markDownload(row)
-      link.remove()
-    }
-    if(url.startsWith("blob:"))setTimeout(()=>URL.revokeObjectURL(url),30000)
+    await saveRow(row,session)
   }).catch(()=>{if(session===user)toast(tr('Gagal membuka file','Cannot open file'))})
 }
 let members=[],rows=[],limit=100,writable=false,quote='',read='',latency=0,locked=false
@@ -1778,7 +1771,7 @@ async function post(path,data){
   if(!res.ok)throw Error(({401:tr('Kode salah atau kedaluwarsa','Invalid or expired code'),422:tr('Nama sudah dipakai','Name already taken'),403:tr('Akses ditolak','Access denied'),409:tr('Ruang penuh','Room full'),429:tr('Coba lagi dalam satu menit','Try again in a minute')})[res.status]||tr('Gagal mengirim. Periksa koneksi.','Could not send. Check your connection.'))
   return res.json()
 }
-async function fetchAttachment(path,signal){
+async function fetchAttachment(path,signal,progress,writable){
   for(let attempt=0;;attempt++){
     const controller=new AbortController()
     const abort=()=>controller.abort()
@@ -1793,13 +1786,20 @@ async function fetchAttachment(path,signal){
       }
       const reader=response.body.getReader()
       const parts=[]
+      let bytes=0
+      if(writable&&attempt)await writable.seek(0)
+      progress?.(0)
       while(true){
         const {value,done}=await reader.read()
         if(done)break
         clearTimeout(timeout)
         timeout=setTimeout(abort,45000)
-        parts.push(value)
+        if(writable)await writable.write(value)
+        else parts.push(value)
+        bytes+=value.byteLength
+        progress?.(bytes)
       }
+      if(writable)return bytes
       return new Blob(parts,{type:response.headers.get('content-type')||'application/octet-stream'})
     }catch(error){
       if(signal.aborted||attempt>=3||!(error instanceof TypeError||controller.signal.aborted))throw error
@@ -1895,7 +1895,7 @@ function documentRow(parent,name,bytes){
   const extension=name.includes('.')?name.split('.').pop().toUpperCase().slice(0,5):'FILE'
   add(row,'b',extension,'badge')
   const text=add(row,'div',name)
-  add(text,'span',sizeText(bytes)+' · '+extension)
+  add(text,'span',sizeText(bytes)+' · '+extension,'size')
   return row
 }
 function iconButton(parent,cls,title,play){
@@ -1912,7 +1912,7 @@ const visible=new IntersectionObserver(entries=>{
     thumbs=thumbs.then(()=>target.loadThumb()).catch(()=>{})
   }
 },{root:$('log'),rootMargin:'160px'})
-async function fileURL(row,preview){
+async function fileURL(row,preview,progress){
   if(row.size>32*1048576 || (preview && row.type?.startsWith("video/") && row.size>1048576)){
     const session=user
     const ticket=await post('ticket',{id:row.id,preview})
@@ -1921,7 +1921,7 @@ async function fileURL(row,preview){
   }
   const item=nodes.get(row.id)?.querySelector('.attachment')
   if(!item)throw Error()
-  const blob=await fetchAttachment((preview?'/preview/':'/file/')+row.id,item.transfer.signal)
+  const blob=await fetchAttachment((preview?'/preview/':'/file/')+row.id,item.transfer.signal,progress)
   if(!item.isConnected)throw Error()
   return URL.createObjectURL(blob)
 }
@@ -1931,19 +1931,59 @@ function markDownload(row){
   const mark=add(meta,'span','✓','sentMark')
   mark.title=mark.ariaLabel=tr('Unduhan diminta','Download requested')
 }
-async function saveRow(row,button){
-  button.disabled=true
-  button.classList.add('spin')
+const savingRows=new Map()
+function downloadStatus(row,percent){
+  const item=nodes.get(row.id)?.querySelector('.attachment')
+  const footer=item?.preview?.querySelector('footer')
+  for(const root of [item,footer]){
+    if(!root)continue
+    const label=root.querySelector('.size')
+    if(label){
+      label.dataset.base??=label.textContent
+      label.textContent=label.dataset.base+(percent==null?'':' · '+percent+'%')
+    }
+    const button=root.querySelector('.save:not(.backgroundAudio),.doc button')
+    if(button){
+      button.disabled=savingRows.has(row.id)
+      button.classList.toggle('spin',button.disabled)
+    }
+  }
+}
+async function saveRow(row,automaticSession=null){
+  if(row.download===false||savingRows.has(row.id))return
+  const item=nodes.get(row.id)?.querySelector('.attachment')
+  if(!item)return
+  const valid=()=>item.isConnected&&(!automaticSession||(user===automaticSession&&automatic.has(row.sender)))
+  const progress=bytes=>{
+    const percent=Math.min(100,Math.floor(bytes*100/Math.max(row.size,1)))
+    if(percent===savingRows.get(row.id))return
+    savingRows.set(row.id,percent)
+    downloadStatus(row,percent)
+  }
+  savingRows.set(row.id,null)
+  downloadStatus(row,null)
   try{
-    const url=await fileURL(row,false)
-    if(button.isConnected){
+    // Keep large transfers out of memory. Native browser downloads expose no progress events.
+    if(row.size>32*1048576&&!automaticSession&&window.showSaveFilePicker){
+      const handle=await window.showSaveFilePicker({suggestedName:row.file})
+      const writable=await handle.createWritable()
+      try{
+        const bytes=await fetchAttachment('/file/'+row.id,item.transfer.signal,progress,writable)
+        if(bytes!==row.size||!valid())throw Error()
+        await writable.close()
+        markDownload(row)
+      }catch(error){await writable.abort().catch(()=>{});throw error}
+      return
+    }
+    const url=await fileURL(row,false,progress)
+    if(valid()){
       const a=document.createElement('a')
       a.href=url;a.download=row.file;a.click()
       markDownload(row)
     }
     if(url.startsWith('blob:'))setTimeout(()=>URL.revokeObjectURL(url),30000)
-  }catch{toast(tr('Gagal membuka file','Cannot open file'))}
-  finally{button.disabled=false;button.classList.remove('spin')}
+  }catch(error){if(error.name!=='AbortError'&&valid())toast(tr('Gagal membuka file','Cannot open file'))}
+  finally{savingRows.delete(row.id);downloadStatus(row,null)}
 }
 function previewGesture(element,open){
   element.title=tr('Ketuk untuk melihat','Tap to preview')
@@ -2059,11 +2099,12 @@ function albumGestures(dialog,el,row){
   observer.observe(album,{attributes:true,attributeFilter:['data-ids']})
   events.addEventListener('abort',()=>{observer.disconnect();cancelAnimationFrame(frame)},{once:true})
   bounds()
-  listen('keydown',e=>{
+  document.addEventListener('keydown',e=>{
+    if(!dialog.open)return
     if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.altKey||e.metaKey||e.ctrlKey)return
     e.preventDefault();e.stopPropagation()
     if(!e.repeat)(e.key==='ArrowLeft'?prev:next).click()
-  },true)
+  },{capture:true,signal:events})
   listen('dragstart',e=>e.preventDefault())
   listen('pointerdown',e=>{
     if(moving||!e.isPrimary||e.button!==0||dialog.zoomed||e.target.closest('button,footer,input,.plyr__controls'))return
@@ -2143,6 +2184,11 @@ async function openVisual(el,row,previous=null,motion=null){
     url=null
     slide.addEventListener('abort',()=>URL.revokeObjectURL(source),{once:true})
     const footer=add(dialog,'footer','')
+    if(row.download!==false){
+      add(footer,'span',sizeText(row.size),'size')
+      iconButton(footer,'save',tr('Simpan · ','Save · ')+row.file,false).onclick=()=>saveRow(row)
+      downloadStatus(row,savingRows.get(row.id))
+    }
     if(!video){
       expandMedia(dialog,row,media,footer)
       return
@@ -2200,6 +2246,9 @@ function expandMedia(dialog,row,image,footer){
   fit()
 }
 let activeAudio=null,playRequest=0
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&$('mini').hidden)activeAudio?.pause()
+})
 const miniBars=Array.from({length:64},(_,i)=>{
   const bar=add($('miniWave'),'span','')
   bar.style.height=(18+75*Math.abs(Math.sin(i*1.43)*Math.cos(i*.32)))+'%'
@@ -2241,7 +2290,11 @@ function voice(el,row,allowed){
   const seek=add(wave,'input','')
   seek.type='range';seek.min=0;seek.max=1000;seek.value=0;seek.disabled=true
   seek.ariaLabel=row.file
-  const timer=add(col,'output',sizeText(row.size))
+  add(col,'span',sizeText(row.size),'size')
+  const timer=add(col,'output','')
+  const background=iconButton(box,'save backgroundAudio',tr('Putar di latar belakang','Play in background'),false)
+  background.querySelector('path').setAttribute('d','M7 19H4Q2 19 2 17V6Q2 4 4 4H19Q21 4 21 6V8 M10 11h12v10H10z M15 14l3 2-3 2z')
+  let mini=false
   const audio=add(box,'audio','','full')
   audio.setAttribute('controlsList','nodownload')
   if(!allowed)audio.oncontextmenu=e=>e.preventDefault()
@@ -2263,23 +2316,38 @@ function voice(el,row,allowed){
   }
   seek.oninput=()=>{audio.currentTime=audio.duration*seek.value/1000;refresh()}
   audio.ontimeupdate=audio.onloadedmetadata=refresh
-  audio.onplay=()=>{
+  const showPlayer=()=>{
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
     activeAudio=audio
-    $('mini').hidden=false
+    $('mini').hidden=!mini
+    background.setAttribute('aria-pressed',String(mini))
     $('mini').querySelector('span').textContent=row.file
     $('miniSeek').ariaLabel=row.file
     $('miniClose').ariaLabel=tr('Tutup','Close')
     miniState(true)
     refresh()
+    if(mini){
+      play.innerHTML=start
+      play.ariaLabel=play.title=tr('Putar','Play')
+      return
+    }
     play.ariaLabel=play.title=tr('Jeda','Pause')
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
+  audio.onplay=()=>{if(!audio.paused)showPlayer()}
   audio.onended=()=>{if(activeAudio===audio)closeMini()}
-  audio.onpause=()=>{if(activeAudio===audio)miniState(false);play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
-  play.onclick=async()=>{
+  audio.onpause=()=>{background.setAttribute('aria-pressed','false');if(activeAudio===audio)miniState(false);play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  play.onclick=background.onclick=async event=>{
     const request=++playRequest
-    if(!audio.paused){audio.pause();return}
+    const next=event.currentTarget===background
+    if(!audio.paused&&mini===next){audio.pause();return}
+    mini=next
+    if(!audio.paused){showPlayer();return}
+    if(activeAudio&&activeAudio!==audio){
+      activeAudio.pause()
+      activeAudio=null
+      $('mini').hidden=true
+    }
     play.disabled=true;play.classList.add('spin')
     try{
       if(!audio.src){
@@ -2287,13 +2355,13 @@ function voice(el,row,allowed){
         if(!el.isConnected||request!==playRequest){URL.revokeObjectURL(url);return}
         audio.src=el.blob=url
       }
-      if(request===playRequest)await audio.play()
+      if(request===playRequest&&(mini||!document.hidden))await audio.play()
     }catch{toast(tr('Gagal membuka file','Cannot open file'))}
     finally{play.disabled=false;play.classList.remove('spin');play.classList.remove('file')}
   }
   if(allowed){
     const save=iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false)
-    save.onclick=()=>saveRow(row,save)
+    save.onclick=()=>saveRow(row)
   }
   const meta=add(el,'div',time(row),'meta')
   if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
@@ -2315,7 +2383,7 @@ function attachment(el,row){
     add(box,'span',kind==='video'?'VIDEO':row.file.split('.').pop().slice(0,5).toUpperCase(),'kind')
     if(allowed){
       const save=iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false)
-      save.onclick=()=>saveRow(row,save)
+      save.onclick=()=>saveRow(row)
     }
     el.loadThumb=async()=>{
       if(!el.isConnected)return
@@ -2332,7 +2400,7 @@ function attachment(el,row){
   }
   const open=iconButton(box,'file',row.file,!allowed)
   open.onclick=async()=>{
-    if(allowed){await saveRow(row,open);return}
+    if(allowed){await saveRow(row);return}
     open.disabled=true
     open.classList.add('spin')
     try{

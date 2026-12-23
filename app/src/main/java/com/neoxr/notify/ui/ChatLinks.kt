@@ -1,5 +1,7 @@
 package com.neoxr.notify.ui
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -29,8 +31,11 @@ internal fun chatLinks(text:String)=chatUrl.findAll(text).mapNotNull {match->
     if(text.length>350 && !expanded.value){
         androidx.compose.foundation.layout.Column(modifier){
             Text(text.take(350).dropLastWhile {it.isHighSurrogate()}+"…")
-            androidx.compose.material3.TextButton({expanded.value=true}){
-                Text(LocalStrings.current.tr("Read more","Baca selengkapnya"),color=androidx.compose.material3.LocalContentColor.current)
+            val ink=androidx.compose.material3.LocalContentColor.current
+            androidx.compose.material3.Surface(onClick={expanded.value=true},shape=androidx.compose.foundation.shape.CircleShape,
+                color=ink.copy(alpha=.13f),contentColor=ink){
+                Text(LocalStrings.current.tr("Read more","Baca selengkapnya"),Modifier.padding(horizontal=11.dp,vertical=5.dp),
+                    style=androidx.compose.material3.MaterialTheme.typography.labelSmall)
             }
         }
         return

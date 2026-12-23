@@ -171,13 +171,22 @@ internal class ChatSession(val slot:Int) {
     private val recalls=Mutex()
 
     // Only incoming media created in Notify's configured folder is managed by the room.
+    val downloadProgress=MutableStateFlow<Map<String,Int>>(emptyMap())
+    fun launchSave(block:suspend ()->Unit){scope.launch {block()}}
     fun saveDownload(c:Context,next:RoomClient,row:JSONObject,target:android.net.Uri,managed:Boolean){
         val id=row.getString("id")
         val track=managed && row.optString("sender")!=next.id &&
             row.optString("type").substringBefore('/') in setOf("image","video","audio")
         val digest=if(track)java.security.MessageDigest.getInstance("SHA-256") else null
-        requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {out->
-            next.download(id,if(digest==null)out else java.security.DigestOutputStream(out,digest))
+        downloadProgress.update {it+(id to 0)}
+        try {
+            requireNotNull(c.contentResolver.openOutputStream(target,"wt")).use {out->
+                next.download(id,if(digest==null)out else java.security.DigestOutputStream(out,digest)){percent->
+                    downloadProgress.update {it+(id to percent)}
+                }
+            }
+        }finally{
+            downloadProgress.update {it-id}
         }
         if(digest!=null){
             val hash=java.util.Base64.getEncoder().encodeToString(digest.digest())

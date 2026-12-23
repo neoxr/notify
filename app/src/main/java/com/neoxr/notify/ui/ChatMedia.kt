@@ -26,19 +26,20 @@ import com.neoxr.notify.server.LanSession
 import com.neoxr.notify.R
 import com.neoxr.notify.server.RoomClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.json.JSONObject
 import java.io.File
 
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false,wide:Boolean=false,openVisual:()->Unit,hold:()->Unit) {
+@Composable private fun DownloadButton(row:JSONObject,client:RoomClient,modifier:Modifier=Modifier,
+    tint:androidx.compose.ui.graphics.Color=LocalContentColor.current){
+    if(!row.optBoolean("download",true))return
     val t=LocalStrings.current
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     val id=row.getString("id")
     val name=row.getString("file")
     val mime=row.getString("type")
-    val ink=LocalContentColor.current
     val session=remember(client){LanSession.rooms.firstOrNull {it.client.value===client} ?: LanSession.rooms[LanSession.selected.value]}
     val saved by session.savedFiles.collectAsStateWithLifecycle()
     val local=saved[id]
@@ -61,30 +62,56 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
         verify()
         onPauseOrDispose {runCatching {resolver.unregisterContentObserver(observer)}}
     }
-    var saving by remember {mutableStateOf(false)}
-    var opening by remember {mutableStateOf(false)}
-    var message by remember {mutableStateOf("")}
-    var snippet by remember {mutableStateOf("")}
+    if(local!=null)return
+    val saving=downloadPercent(client,id)!=null
     fun save(target:android.net.Uri?) {
         if (saving) { return }
-        saving=true
-        scope.launch {
+        val app=c.applicationContext
+        session.launchSave {
             try {
                 withContext(Dispatchers.IO){
-                    val dest=requireNotNull(target ?: folderFile(c,name,mime))
+                    val dest=requireNotNull(target ?: folderFile(app,name,mime))
                     try{
-                        session.saveDownload(c,client,row,dest,target==null)
+                        session.saveDownload(app,client,row,dest,target==null)
                     }catch(e:Exception){
-                        runCatching {android.provider.DocumentsContract.deleteDocument(c.contentResolver,dest)}
+                        runCatching {android.provider.DocumentsContract.deleteDocument(app.contentResolver,dest)}
                         throw e
                     }
                 }
-                message=""
-            }catch(_:Exception){message=t.tr("Save failed","Gagal menyimpan")}
-            finally {saving=false}
+            }catch(_:Exception){
+                withContext(Dispatchers.Main){
+                    android.widget.Toast.makeText(app,t.tr("Save failed","Gagal menyimpan"),android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)){if(it!=null)save(it)}
+    IconButton({if(tree(c)!=null)save(null) else picker.launch(name)},modifier,enabled=!saving){
+        if(saving)CircularProgressIndicator(Modifier.size(20.dp),color=tint,strokeWidth=2.dp)
+        else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
+    }
+}
+
+@Composable private fun downloadPercent(client:RoomClient,id:String):Int?{
+    val session=remember(client){LanSession.rooms.firstOrNull {it.client.value===client}} ?: return null
+    val percent by remember(session,id){session.downloadProgress.map {it[id]}.distinctUntilChanged()}
+        .collectAsStateWithLifecycle(initialValue=session.downloadProgress.value[id])
+    return percent
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolean=false,wide:Boolean=false,openVisual:()->Unit,hold:()->Unit) {
+    val t=LocalStrings.current
+    val c=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val id=row.getString("id")
+    val name=row.getString("file")
+    val mime=row.getString("type")
+    val ink=LocalContentColor.current
+    var opening by remember {mutableStateOf(false)}
+    var message by remember {mutableStateOf("")}
+    var snippet by remember {mutableStateOf("")}
     fun preview(){
         if (opening) { return }
         opening=true
@@ -104,7 +131,8 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     val video=mime.startsWith("video/")
     val audio=mime.startsWith("audio/")
     val visual=photoType || video
-    val size=android.text.format.Formatter.formatFileSize(c,row.getLong("size"))
+    val progress=downloadPercent(client,id)?.let {" · $it%"}.orEmpty()
+    val size=android.text.format.Formatter.formatFileSize(c,row.getLong("size"))+if(visual || audio)progress else ""
     val shape=androidx.compose.foundation.shape.RoundedCornerShape(7.dp)
     var thumb by remember {mutableStateOf<android.graphics.Bitmap?>(null)}
     if(visual)LaunchedEffect(id){
@@ -114,13 +142,6 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     }
     val image=thumb
     val frame=if(wide)1.6f else if(tile)1f else thumb?.let {(it.width.toFloat()/it.height).coerceIn(.9f,1.85f)} ?: 1.55f
-    @Composable
-    fun SaveIcon(modifier:Modifier=Modifier,tint:androidx.compose.ui.graphics.Color=ink){
-        IconButton({if(tree(c)!=null)save(null) else picker.launch(name)},modifier,enabled=!saving){
-            if(saving)CircularProgressIndicator(Modifier.size(20.dp),color=tint,strokeWidth=2.dp)
-            else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_notify_download),t.tr("Save","Simpan"),tint=tint)
-        }
-    }
     Column(if(tile)Modifier.fillMaxWidth() else Modifier.width(254.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         if(visual){
             Box(Modifier.fillMaxWidth().aspectRatio(frame)
@@ -136,7 +157,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
                     Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_play),
                         t.tr("Preview","Pratinjau"),modifier=Modifier.size(24.dp),tint=androidx.compose.ui.graphics.Color.White)
                 }
-                if(saveAllowed && local==null)SaveIcon(Modifier.align(Alignment.TopEnd).padding(7.dp).size(40.dp)
+                DownloadButton(row,client,Modifier.align(Alignment.TopEnd).padding(7.dp).size(40.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.5f),androidx.compose.foundation.shape.CircleShape),
                     androidx.compose.ui.graphics.Color.White)
                 Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
@@ -148,7 +169,7 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
             }
         }
         if(audio)ChatAudio(name,size,id,client){
-            if(saveAllowed && local==null)SaveIcon()
+            DownloadButton(row,client)
         }
         if(!visual && !audio)Row(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),shape)
             .padding(start=10.dp,end=4.dp,top=4.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -161,10 +182,10 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
             }
             Column(Modifier.weight(1f)){
                 Text(name,style=MaterialTheme.typography.labelLarge,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(size+" · "+name.substringAfterLast('.',"FILE").uppercase().take(8),style=MaterialTheme.typography.labelSmall)
+                Text(size+" · "+name.substringAfterLast('.',"FILE").uppercase().take(8)+progress,style=MaterialTheme.typography.labelSmall)
                 if(!saveAllowed)Text(t.tr("View only","Lihat saja"),style=MaterialTheme.typography.labelSmall)
             }
-            if(saveAllowed && local==null) SaveIcon()
+            DownloadButton(row,client)
         }
         if(!tile && row.optString("caption").isNotBlank())ChatText(row.optString("caption"),Modifier.padding(8.dp))
         if(!visual)Text(stamp,Modifier.align(Alignment.End).padding(end=10.dp,bottom=3.dp),style=MaterialTheme.typography.labelSmall,color=ink.copy(alpha=.72f))
@@ -190,6 +211,13 @@ internal fun MediaViewer(group:List<JSONObject>,startId:String,client:RoomClient
                 Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(group[current].getString("file"),Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if(group.size>1)Text("${current+1} / ${group.size}",Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.labelMedium)
+                    val item=group[current]
+                    key(item.getString("id")){
+                        val percent=downloadPercent(client,item.getString("id"))
+                        if(percent!=null)Text(android.text.format.Formatter.formatFileSize(LocalContext.current,item.getLong("size"))+" · $percent%",
+                            style=MaterialTheme.typography.labelSmall)
+                        DownloadButton(item,client)
+                    }
                     TextButton(close,colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.Color.White)){Text(t.tr("Done","Selesai"))}
                 }
                 HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth(),key={group[it].getString("id")},

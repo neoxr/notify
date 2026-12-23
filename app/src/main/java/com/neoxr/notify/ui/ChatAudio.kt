@@ -37,7 +37,7 @@ internal fun audioTime(ms:Int):String {
 
 @Composable internal fun AudioMiniPlayer(){
     val track by RoomAudio.track.collectAsStateWithLifecycle()
-    val item=track ?: return
+    val item=track?.takeIf {it.background} ?: return
     val t=LocalStrings.current
     Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh){
         Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -61,7 +61,8 @@ internal fun audioTime(ms:Int):String {
     val context=LocalContext.current
     val track by remember(id){RoomAudio.track.map {it?.takeIf {audio->audio.id==id}}.distinctUntilChanged()}
         .collectAsStateWithLifecycle(initialValue=null)
-    val playing=track?.playing==true
+    val background=track?.background==true
+    val playing=!background && track?.playing==true
     val position=track?.position ?: 0
     val duration=track?.duration ?: 0
     val ink=LocalContentColor.current
@@ -78,6 +79,10 @@ internal fun audioTime(ms:Int):String {
                 Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                 Text(listOfNotNull(ext,bytes).joinToString("  ·  "),color=ink.copy(alpha=.78f),
                     style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            IconButton({RoomAudio.play(context,client,id,name,background=true)},Modifier.size(36.dp)){
+                Icon(painterResource(R.drawable.chat_background_audio),t.tr("Play in background","Putar di latar belakang"),
+                    Modifier.size(21.dp),tint=ink.copy(alpha=if(background)1f else .7f))
             }
             save()
         }

@@ -8,7 +8,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal data class Track(val id:String,val name:String,val loading:Boolean=true,
-    val playing:Boolean=false,val position:Int=0,val duration:Int=0)
+    val playing:Boolean=false,val position:Int=0,val duration:Int=0,val background:Boolean=false)
 
 // All player calls are serialized on Main. Only the transfer runs on IO.
 internal object RoomAudio {
@@ -69,14 +69,22 @@ internal object RoomAudio {
     fun seek(id:String,ms:Int){
         if(current.value?.id==id && current.value?.loading==false)player?.seekTo(ms)
     }
-    fun play(context:Context,client:RoomClient,id:String,name:String){
+    fun stopInline(client:RoomClient){
+        if(owner===client && current.value?.background==false)close()
+    }
+    fun play(context:Context,client:RoomClient,id:String,name:String,background:Boolean=false){
         if(LanSession.rooms.none {it.client.value===client})return
-        if(current.value?.id==id){toggle();return}
+        val item=current.value
+        if(owner===client && item?.id==id){
+            current.value=item.copy(background=background)
+            if(item.background==background || !item.playing)toggle()
+            return
+        }
         close()
         val app=context.applicationContext
         owner=client
         manager=app.getSystemService(AudioManager::class.java)
-        current.value=Track(id,name)
+        current.value=Track(id,name,background=background)
         fun failed(){
             close()
             val t=com.neoxr.notify.ui.stringsFor(com.neoxr.notify.data.SettingsRepository.get(app).settings.value.language)
@@ -102,7 +110,7 @@ internal object RoomAudio {
                 audio.setAudioAttributes(attributes)
                 audio.setOnPreparedListener {
                     if(it===player){
-                        current.value=Track(id,name,loading=false,duration=it.duration.coerceAtLeast(0))
+                        current.value=current.value?.copy(loading=false,duration=it.duration.coerceAtLeast(0))
                         toggle()
                     }
                 }

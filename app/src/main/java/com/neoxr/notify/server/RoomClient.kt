@@ -318,9 +318,10 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
             ByteArray(n.toInt()).also {DataInputStream(input).readFully(it)}
         }}
     }
-    fun download(key:String,destination:OutputStream,preview:Boolean=false) {
+    fun download(key:String,destination:OutputStream,preview:Boolean=false,onProgress:((Int)->Unit)?=null) {
         require(key.matches(Regex("[0-9a-f-]{36}")))
         var written=0L
+        var percent=-1
         val buf=ByteArray(65536)
         retryRead {
             request(if(preview) "/preview/$key" else "/file/$key") {input,size->
@@ -335,6 +336,11 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
                         try { destination.write(buf,skip,n-skip) }
                         catch(e:IOException){throw RoomError(if(writeStatus(e)==507)509 else 510)}
                         written+=n-skip
+                        val progress=(written*100L/size).toInt()
+                        if(progress!=percent){
+                            percent=progress
+                            onProgress?.invoke(percent)
+                        }
                     }
                     offset+=n
                 }

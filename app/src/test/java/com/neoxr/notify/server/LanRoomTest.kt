@@ -34,7 +34,10 @@ class LanRoomTest {
             guest.upload(file,"test 1.png","image/png")
             val key=next().getJSONArray("messages").getJSONObject(2).getString("id")
             val dest=ByteArrayOutputStream()
-            host.download(key,dest)
+            val progress=mutableListOf<Int>()
+            host.download(key,dest){progress.add(it)}
+            assertEquals(100,progress.last())
+            assertTrue(progress.zipWithNext().all {(x,y)->x<y})
             assertArrayEquals(file.readBytes(),dest.toByteArray())
             guest.leave()
             assertEquals("leave",next().getJSONArray("messages").getJSONObject(3).getString("kind"))

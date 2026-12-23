@@ -11,6 +11,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 internal fun roomOrigin(raw:String):String {
+    tunnelOrigin(raw)?.let {return it}
     val uri=URI(raw.trim().trimEnd('/'))
     require(uri.scheme=="http" && uri.host!=null && localAddress(uri.host) && uri.port in 1024..65535)
     require(uri.userInfo==null && uri.query==null && uri.fragment==null && uri.path.isEmpty())
@@ -29,12 +30,12 @@ internal class UploadControl(val progress:(Int)->Unit={}) {
         committing=true
     }
     private val cancelled=java.util.concurrent.CountDownLatch(1)
-    @Volatile private var active:Socket?=null
+    @Volatile private var active:Closeable?=null
     @Volatile private var source:InputStream?=null
     fun checkActive(){
         if(cancelled.count==0L)throw java.util.concurrent.CancellationException()
     }
-    fun track(socket:Socket){active=socket;checkActive()}
+    fun track(socket:Closeable){active=socket;checkActive()}
     fun track(input:InputStream){source=input;checkActive()}
     fun retryAfter(ms:Long){if(cancelled.await(ms,TimeUnit.MILLISECONDS))checkActive()}
     @Synchronized fun cancel(){
@@ -78,7 +79,9 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         if(status==200)origin=candidate
         return status
     }
-    @Volatile private var stream:Socket?=null
+    @Volatile private var stream:Closeable?=null
+    private val generation=java.util.concurrent.atomic.AtomicInteger()
+    val tunneled get()=origin.startsWith("https://")
     init {
         require(origin=="http://127.0.0.1:${uri.port}" || roomOrigin(origin)==origin)
         require(token.isEmpty() || token.matches(Regex("[0-9a-f-]{36}")))
@@ -92,19 +95,57 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         require(length in 0..FILE_LIMIT.toLong())
         val type=if(part==null) "application/json" else mime.substringBefore(';').trim().takeIf {it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))} ?: "application/octet-stream"
         val method=if(part!=null || payload!=null) "POST" else "GET"
+        val fields=buildMap<String,String> {
+            put("Content-Type",type)
+            if(token.isNotBlank())put("Authorization","Bearer $token")
+            if(path=="/events")put("X-Presence","1")
+            if(!allowSave)put("X-Download","0")
+            if(part!=null){
+                put("X-Upload",part.key)
+                put("X-Offset",part.offset.toString())
+                put("X-Size",part.size.toString())
+                put("X-File-Name",URLEncoder.encode(shortFileName(filename),"UTF-8"))
+                if(part.offset+part.length==part.size){
+                    put("X-Defer","1")
+                    if(part.caption.isNotBlank())put("X-Caption",URLEncoder.encode(part.caption,"UTF-8"))
+                    if(part.album.matches(Regex("[a-f0-9-]{32,36}")))put("X-Album",part.album)
+                }
+            }
+        }
+        if(uri.scheme=="https"){
+            val conn=uri.resolve(path).toURL().openConnection() as javax.net.ssl.HttpsURLConnection
+            val handle=Closeable {conn.disconnect()}
+            try{
+                conn.instanceFollowRedirects=false
+                conn.useCaches=false
+                conn.connectTimeout=10000
+                conn.readTimeout=if(part!=null)60000 else 30000
+                conn.requestMethod=method
+                conn.setRequestProperty("Accept-Encoding","identity")
+                fields.forEach { (key,value)->conn.setRequestProperty(key,value) }
+                if(path=="/sync")stream=handle
+                part?.control?.track(handle)
+                if(method=="POST"){
+                    conn.doOutput=true
+                    conn.setFixedLengthStreamingMode(length.toInt())
+                    val alarm=uploadTimeouts.schedule({conn.disconnect()},60,TimeUnit.SECONDS)
+                    try{conn.outputStream.use {out->
+                        if(part!=null)out.write(part.bytes,0,part.length) else out.write(requireNotNull(payload))
+                    }}finally{alarm.cancel(false)}
+                }
+                val status=conn.responseCode
+                if(status==202 && part!=null)part.pending=true else if(status!=200)throw RoomError(status)
+                val size=conn.getHeaderField("X-Notify-Length")?.toLongOrNull() ?: conn.contentLengthLong
+                return conn.inputStream.buffered().use {read(it,size)}
+            }finally{
+                if(stream===handle)stream=null
+                conn.disconnect()
+            }
+        }
         val head=buildString {
             append("$method $path HTTP/1.1\r\nHost: ${uri.authority}\r\nConnection: close\r\n")
-            if(token.isNotBlank()) append("Authorization: Bearer $token\r\n")
-            if(path=="/events")append("X-Presence: 1\r\n")
-            if(!allowSave) append("X-Download: 0\r\n")
-            if(part!=null) append("X-Upload: ${part.key}\r\nX-Offset: ${part.offset}\r\nX-Size: ${part.size}\r\n")
-            if(part!=null && part.offset+part.length==part.size){
-                append("X-Defer: 1\r\n")
-                if(part.caption.isNotBlank())append("X-Caption: ${URLEncoder.encode(part.caption,"UTF-8")}\r\n")
-                if(part.album.matches(Regex("[a-f0-9-]{32,36}")))append("X-Album: ${part.album}\r\n")
-            }
-            if(part!=null) append("X-File-Name: ${URLEncoder.encode(shortFileName(filename),"UTF-8")}\r\n")
-            append("Content-Type: $type\r\nContent-Length: $length\r\n\r\n")
+            fields.forEach { (key,value)->append("$key: $value\r\n") }
+            append("Content-Length: $length\r\n\r\n")
         }
         return Socket().use {socket->
             part?.control?.track(socket)
@@ -133,6 +174,13 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         }
     }
 
+    fun checkTunnel(expected:String)=request("/tunnel"){input,size->
+        require(size in 1..256)
+        val bytes=ByteArray(size.toInt())
+        DataInputStream(input).readFully(bytes)
+        JSONObject(bytes.decodeToString()).getString("epoch")==expected
+    }
+
     fun join(code:String,name:String):RoomClient=request("/join",JSONObject().put("code",code).put("name",name).put("android",true)) {input,n->
         require(n in 1..4096)
         val bytes=ByteArray(n.toInt())
@@ -140,8 +188,24 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
         val data=JSONObject(bytes.decodeToString())
         RoomClient(origin,data.getString("token"),data.getString("id"),data.optString("ticket"),data.optString("exit"))
     }
-    fun stopEvents() { runCatching { stream?.close() } }
+    fun stopEvents() { generation.incrementAndGet();runCatching { stream?.close() } }
     fun events(onData:(JSONObject)->Unit) {
+        if(tunneled){
+            val current=generation.get()
+            var cursor=""
+            while(generation.get()==current){
+                val data=request("/sync",JSONObject().put("cursor",cursor)){input,size->
+                    require(size in 1L..(3L*1024*1024))
+                    val bytes=ByteArray(size.toInt())
+                    DataInputStream(input).readFully(bytes)
+                    JSONObject(bytes.decodeToString())
+                }
+                if(generation.get()!=current)return
+                cursor=data.getString("cursor")
+                if(data.has("members"))onData(data)
+            }
+            return
+        }
         request("/events") {input,_->
             val line=ByteArrayOutputStream()
             val buffer=ByteArray(16384)

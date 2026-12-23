@@ -204,6 +204,23 @@ class PermanentRoomTest {
         }
     }
 
+    @Test fun reinstallOnSamePortInvalidatesBrowserTicketAndAllowsPairing(){
+        val original=host()
+        val port=java.net.URI(original.url).port
+        val join=JSONObject().put("name","Web").put("code",original.code)
+        val old=original.use {post(it.url+"/join",join).second.getString("ticket")}
+        val fresh=RoomStorage(File(root,"fresh"),KeyGenerator.getInstance("AES").generateKey())
+        LanRoom("127.0.0.1",File(fresh.root,"files"),byteArrayOf(),port,fresh).use {room->
+            room.start("New host")
+            val body=JSONObject().put("ticket",old)
+            assertEquals(401,post(room.url+"/resume",body).first)
+            assertEquals(404,post(room.url+"/resume",body.put("nonce","probe")).first)
+            val paired=post(room.url+"/join",join.put("code",room.code))
+            assertEquals(200,paired.first)
+            assertEquals(200,post(room.url+"/resume",JSONObject().put("ticket",paired.second.getString("ticket"))).first)
+        }
+    }
+
     @Test fun browserTicketRestoresAndExpiresOnRevokeOrEnd(){
         val browser=host().use {room->
             post(room.url+"/join",JSONObject().put("code",room.code).put("name","Web")).second

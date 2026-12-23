@@ -1096,6 +1096,10 @@ async function configure(){
     field.placeholder=local('Write a message…')
     for(const [id,label] of Object.entries({message:'Message',attach:'Attach file',send:'Send',options:'Room options'}))$(id).ariaLabel=local(label)
   }
+  if(location.protocol==='https:')document.querySelector('#welcome p').textContent=tr('Kirim pesan dan file melalui Cloudflare Tunnel.','Send messages and files via Cloudflare Tunnel.')
+  if(location.protocol==='https:')document.querySelector('#welcome p:last-child').textContent=tr(
+    'Tunnel HTTPS melalui Cloudflare. Semua peserta bisa membaca riwayat dan mengunduh file yang diizinkan.',
+    'HTTPS tunnel via Cloudflare. Room members can read the history and download permitted files.')
   document.querySelector('header .logo').append(document.querySelector('.brand svg').cloneNode(true))
 }
 const roomKey='notify.lan.ticket'
@@ -1104,15 +1108,24 @@ function roomNotice(message){
   $('roomNotice').hidden=!message
   $('roomNotice').textContent=message
 }
-function forgetTicket(){
-  try{localStorage.removeItem(roomKey);localStorage.removeItem('lanName');sessionStorage.removeItem('lanSession')}catch{}
+function forgetTicket(ticket){
+  try{
+    sessionStorage.removeItem('lanSession')
+    // Another tab may already have paired to the new installation.
+    if(ticket&&localStorage.getItem(roomKey)!==ticket)return
+    localStorage.removeItem(roomKey)
+    localStorage.removeItem('lanName')
+  }catch{}
 }
 function denial(status){
+  if(status===404)return tr('Sesi lama tidak berlaku. Gunakan kode atau QR baru.','Session expired. Use a new code or QR.')
   return status===410?tr('Ruang sudah dibubarkan','Room dissolved'):tr('Akses dicabut','Access revoked')
 }
 async function resumeTicket(ticket,signal){
   const response=await fetch('/resume',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({ticket}),signal,redirect:'error',cache:'no-store'})
+  // Legacy hosts return 404 when the app was reinstalled at the same address.
+  if(response.status===404||response.headers.get('X-Notify-Session')==='expired')return {denied:404}
   if(response.status===401||response.status===410)return {denied:response.status}
   if(!response.ok)throw Error('Host offline')
   const session=await response.json()
@@ -1129,21 +1142,36 @@ async function completeDeparture(exit){
     if(res.ok&&localStorage.getItem('notify.lan.exit')===exit)localStorage.removeItem('notify.lan.exit')
   }catch{}
 }
+let restoreTimer,restoreAttempt=0
+async function restoreSession(ticket){
+  const attempt=++restoreAttempt
+  try{
+    const saved=await resumeTicket(ticket,AbortSignal.timeout?.(6000))
+    if(attempt!==restoreAttempt||user||joining)return
+    if(!saved.denied){enterSession(saved);return}
+    forgetTicket(ticket)
+    roomNotice(denial(saved.denied))
+  }catch{
+    if(attempt!==restoreAttempt||user||joining)return
+    roomNotice('Host offline')
+    // Retry the request in place. Never reload or overwrite a login in progress.
+    if(!inviteCode)restoreTimer=setTimeout(()=>{
+      if(attempt===restoreAttempt&&!user&&!joining)restoreSession(ticket)
+    },10000)
+  }
+}
+function stopRestore(){
+  clearTimeout(restoreTimer)
+  restoreAttempt++
+}
 configure().catch(()=>{}).then(async()=>{
   await completeDeparture()
   let ticket
   try{sessionStorage.removeItem('lanSession');ticket=localStorage.getItem(roomKey)}catch{}
   if(ticket){
     roomNotice(tr('Menyambungkan…','Connecting…'))
-    try{
-      const saved=await resumeTicket(ticket,AbortSignal.timeout?.(6000))
-      if(!saved.denied){enterSession(saved);return}
-      forgetTicket()
-      roomNotice(denial(saved.denied))
-    }catch{
-      roomNotice('Host offline')
-      if(!inviteCode)setTimeout(()=>{if(!user&&!joining)location.reload()},10000)
-    }
+    await restoreSession(ticket)
+    if(user)return
   }
   if(inviteCode){
     try{$('name').value=localStorage.getItem('lanName')||''}catch{}
@@ -1257,7 +1285,7 @@ window.addEventListener('hashchange',()=>{
 })
 $('code').value=inviteCode
 history.replaceState(null,'','/')
-$('join').oninput=validate
+$('join').oninput=()=>{stopRestore();validate()}
 validate()
 function headers(){return user?{Authorization:'Bearer '+user.token}:{}}
 async function post(path,data){
@@ -1357,6 +1385,7 @@ $('join').onsubmit=e=>{e.preventDefault();joinRoom()}
 let joining=false
 async function joinRoom(){
   if(user||joining)return
+  stopRestore()
   joining=true
   $('enter').disabled=true
   try{
@@ -1961,6 +1990,24 @@ async function listen(signal){
         if(restored.denied){denied=restored.denied;break}
         user.token=restored.token
       }
+      if(location.protocol==='https:'){
+        let cursor=''
+        while(!signal.aborted){
+          const res=await fetch('/sync',{method:'POST',headers:{...headers(),'Content-Type':'application/json'},
+            body:JSON.stringify({cursor}),signal:attempt.signal,redirect:'error',cache:'no-store'})
+          if(res.status===401&&!user.ticket){denied=401;break}
+          if(!res.ok)throw Error()
+          const data=await res.json()
+          if(!data.cursor||signal.aborted)throw Error()
+          clearTimeout(watchdog)
+          watchdog=setTimeout(stop,45000)
+          cursor=data.cursor
+          offline=false
+          failures=0
+          if(data.members)display(data)
+        }
+        break
+      }
       const res=await fetch('/events',{headers:{...headers(),'X-Presence':'1'},signal:attempt.signal})
       if(res.status===401&&!user.ticket){denied=401;break}
       if(!res.ok)throw Error()
@@ -2007,7 +2054,7 @@ function leave(explicit=true){
   endSelection()
   $('transfers').replaceChildren()
   $('transfers').hidden=true
-  forgetTicket()
+  forgetTicket(user.ticket)
   if(explicit){
     if(user.exit)completeDeparture(user.exit)
     else post('leave',{}).catch(()=>{})

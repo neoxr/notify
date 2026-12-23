@@ -129,6 +129,10 @@ internal fun LanChat() {
     val c=LocalContext.current.applicationContext
     val client by LanSession.client.collectAsStateWithLifecycle()
     val mode by LanSession.mode.collectAsStateWithLifecycle()
+    val configured by LanSession.tunnel.collectAsStateWithLifecycle()
+    var tunnel by remember(mode,configured){mutableStateOf(mode=="paused" && configured.isNotEmpty())}
+    var publicUrl by remember(mode,configured){mutableStateOf(if(mode=="paused")configured else "")}
+    val endpoint=remember(publicUrl){tunnelOrigin(publicUrl)}
     val notice by LanSession.notice.collectAsStateWithLifecycle()
     // An active invite can outlive the tab. Only creating a room or tapping Invite opens it.
     val inviteDialog=remember {mutableStateOf(false)}
@@ -163,9 +167,9 @@ internal fun LanChat() {
                     409 -> if(client==null)t.tr("Room is full.","Ruang penuh.") else t.tr("Upload expired. Select the file again.","Unggahan kedaluwarsa. Pilih ulang file.")
                     else -> when(e){
                         is SecurityException,is java.io.FileNotFoundException -> t.tr("File access denied. Select it again.","Akses file ditolak. Pilih ulang file.")
-                        is java.net.SocketTimeoutException -> t.tr("Connection timed out. Check Wi-Fi.","Koneksi habis waktu. Periksa Wi-Fi.")
+                        is java.net.SocketTimeoutException -> t.tr("Connection timed out. Check the network.","Koneksi habis waktu. Periksa jaringan.")
                         is RoomError -> "HTTP ${e.status}"
-                        is java.io.IOException -> t.tr("Lost connection to the host. Check Wi-Fi.","Koneksi ke pembuat ruang terputus. Periksa Wi-Fi.")
+                        is java.io.IOException -> t.tr("Lost connection to the host. Check the network.","Koneksi ke pembuat ruang terputus. Periksa jaringan.")
                         else -> t.tr("Unable to complete this action.","Tindakan gagal.")
                     }
                 }
@@ -178,20 +182,26 @@ internal fun LanChat() {
         if(busy && client==null) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
         val active=client
         if(active==null && mode in listOf("paused","host","guest")){
-            var custom by remember {mutableStateOf("")}
-            Panel(t.tr("Permanent room","Ruang permanen")){
-                if(mode=="paused"){
-                    Text(t.tr("Server stopped. Leave port blank to reuse the previous port.","Server mati. Kosongkan port untuk memakai port sebelumnya."))
-                    PortField(custom,true,false){custom=it}
-                    Button({run {LanSession.resumeHost(c,custom.toIntOrNull())}},enabled=!busy && (custom.isBlank() || parseRoomPort(custom)!=null)){
-                        Text(t.tr("Start server","Aktifkan server"))
-                    }
-                }else{
-                    Text(t.tr("Connecting… Waiting for LAN","Menyambungkan… Menunggu LAN"))
-                    if(mode=="host")TextButton({run {LanSession.pause(c)}}){
-                        Glyph(R.drawable.chat_stop_server,19)
-                        Spacer(Modifier.width(8.dp))
-                        Text(t.tr("Stop server","Matikan server"))
+            val previousPort by LanSession.hostPort.collectAsStateWithLifecycle()
+            var custom by remember(tunnel,previousPort){mutableStateOf(if(tunnel && previousPort>0)previousPort.toString() else "")}
+            Column(Modifier.verticalScroll(rememberScrollState())){
+                Panel(t.tr("Permanent room","Ruang permanen")){
+                    if(mode=="paused"){
+                        RoomMode(tunnel){tunnel=it;status=""}
+                        if(tunnel)TunnelAddress(publicUrl){publicUrl=it}
+                        if(!tunnel)Text(t.tr("Server stopped. Leave port blank to reuse the previous port.","Server mati. Kosongkan port untuk memakai port sebelumnya."))
+                        PortField(custom,true,false,tunnel){custom=it}
+                        if(tunnel)parseRoomPort(custom)?.let {TunnelCommand(it)}
+                        Button({run {LanSession.resumeHost(c,custom.toIntOrNull(),if(tunnel)requireNotNull(endpoint) else "")}},enabled=!busy && (!tunnel || endpoint!=null) && ((!tunnel && custom.isBlank()) || parseRoomPort(custom)!=null)){
+                            Text(t.tr("Start server","Aktifkan server"))
+                        }
+                    }else{
+                        Text(if(configured.isNotEmpty())t.tr("Starting tunnel origin… Check the port.","Menyiapkan server tunnel… Periksa port.") else t.tr("Connecting… Waiting for LAN","Menyambungkan… Menunggu LAN"))
+                        if(mode=="host")TextButton({run {LanSession.pause(c)}}){
+                            Glyph(R.drawable.chat_stop_server,19)
+                            Spacer(Modifier.width(8.dp))
+                            Text(t.tr("Stop server","Matikan server"))
+                        }
                     }
                 }
             }
@@ -204,14 +214,14 @@ internal fun LanChat() {
             var address by remember {mutableStateOf("")}
             var port by remember {mutableStateOf("")}
             val prefs=remember {c.getSharedPreferences("chatAppearance",Context.MODE_PRIVATE)}
-            var custom by remember {mutableStateOf(prefs.getString("port","").orEmpty())}
+            var custom by remember(tunnel){mutableStateOf(if(tunnel)prefs.getString("tunnelPort","8788").orEmpty() else prefs.getString("port","").orEmpty())}
             val settings by SettingsRepository.get(c).settings.collectAsStateWithLifecycle()
-            val chosen=parseRoomPort(custom,true)
+            val chosen=parseRoomPort(custom,!tunnel)
             val taken=chosen==settings.port
             var rooms by remember {mutableStateOf(listOf<String>())}
-            DisposableEffect(Unit){
-                val stop=discover(c){rooms=it}
-                onDispose {stop()}
+            DisposableEffect(tunnel){
+                val stop=if(!tunnel)discover(c){rooms=it} else null
+                onDispose {stop?.invoke()}
             }
             var code by remember {mutableStateOf("")}
             var scan by remember {mutableStateOf(false)}
@@ -231,45 +241,52 @@ internal fun LanChat() {
                     val key=URI(value).fragment.orEmpty()
                     require(validCode(key))
                     val target=roomOrigin(value.substringBefore('#'))
-                    address=target
-                    port=URI(target).port.toString()
+                    require(target.startsWith("https://")==tunnel)
+                    if(tunnel)publicUrl=target else {
+                        address=target
+                        port=URI(target).port.toString()
+                    }
                     code=key
                     val display=name.trim().ifBlank {"Guest-"+java.util.UUID.randomUUID().toString().take(5)}
                     name=display
                     run {LanSession.join(c,RoomClient(target).join(key,display))}
-                }.onFailure {status=t.tr("Invalid LAN QR","QR LAN tidak valid")}
+                }.onFailure {status=t.tr("Invalid QR or wrong connection mode","QR salah atau mode koneksi tidak cocok")}
             }
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                Text(t.tr("Use trusted Wi-Fi only. Local HTTP is unencrypted. Everyone in the room can see its files and messages.",
+                RoomMode(tunnel){tunnel=it;code="";address="";status=""}
+                if(tunnel)TunnelAddress(publicUrl){publicUrl=it;status=""}
+                else Text(t.tr("Use trusted Wi-Fi only. Local HTTP is unencrypted. Everyone in the room can see its files and messages.",
                     "Gunakan Wi-Fi tepercaya. HTTP lokal tidak terenkripsi. Semua peserta bisa melihat pesan dan file."),style=MaterialTheme.typography.bodySmall)
                 Field(t.tr("Display name","Nama tampilan"),name){name=it.take(32)}
                 Panel(t.tr("Create room","Buat ruang")) {
                     Text(t.tr("Keeps 100 entries and 10 GiB. Oldest entries are removed first. Restarts automatically after reboot.",
                         "Menyimpan 100 entri dan 10 GiB. Entri terlama dihapus lebih dulu. Server aktif kembali setelah HP dinyalakan."),style=MaterialTheme.typography.bodySmall)
-                    Text(if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
+                    if(!tunnel)Text(if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
                         else t.tr("Invite phones and browsers · 100 MiB per file","Undang HP dan browser · 100 MiB per file"),style=MaterialTheme.typography.bodyMedium)
-                    if(ips.size>1) Chips(ips,ip){ip=it}
-                    PortField(custom,true,taken){custom=it;status=""}
+                    if(!tunnel && ips.size>1) Chips(ips,ip){ip=it}
+                    PortField(custom,true,taken,tunnel){custom=it;status=""}
+                    if(tunnel && chosen!=null && !taken)TunnelCommand(chosen)
                     Button({val raw=custom;run {
-                        LanSession.host(c,ip,name.trim(),requireNotNull(chosen))
+                        LanSession.host(c,ip,name.trim(),requireNotNull(chosen),if(tunnel)requireNotNull(endpoint) else "")
                         inviteDialog.value=true
-                        prefs.edit().putString("port",raw).apply()
-                    }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && ip.isNotEmpty() && name.isNotBlank()){
+                        prefs.edit().putString(if(tunnel)"tunnelPort" else "port",raw).apply()
+                    }},Modifier.fillMaxWidth(),enabled=!busy && chosen!=null && !taken && (if(tunnel)endpoint!=null else ip.isNotEmpty()) && name.isNotBlank()){
                         Text(t.tr("Start room","Mulai ruang"))
                     }
                 }
                 Panel(t.tr("Join room","Gabung ruang")) {
-                    Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
+                    if(tunnel)Text(t.tr("Scan the host QR or use the HTTPS URL above and the pairing code.","Pindai QR host atau gunakan URL HTTPS di atas dan kode pairing."),style=MaterialTheme.typography.bodySmall)
+                    else Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
                         "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan port dan kode."),style=MaterialTheme.typography.bodySmall)
                     ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),t.tr("From the host phone","Dari HP pembuat ruang")) {if(!busy)scan=true}
-                    PortField(port,false,false){port=it;address="";status=""}
+                    if(!tunnel)PortField(port,false,false){port=it;address="";status=""}
                     val matches=rooms.filter {it.endsWith(":$port")}
-                    val origin=address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
-                    if(origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
-                    else Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
+                    val origin=if(tunnel)endpoint else address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
+                    if(!tunnel && origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
+                    else if(!tunnel)Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
                     Button({run {LanSession.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
-                        Modifier.fillMaxWidth(),enabled=!busy && parseRoomPort(port)!=null && origin!=null && name.isNotBlank() && validCode(code)) {
+                        Modifier.fillMaxWidth(),enabled=!busy && (tunnel || parseRoomPort(port)!=null) && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
                     }
                 }
@@ -305,6 +322,8 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     val c=LocalContext.current.applicationContext
     val t=LocalStrings.current
     val host=client.id=="host"
+    val configured by LanSession.tunnel.collectAsStateWithLifecycle()
+    val shareUrl=if(host && configured.isNotEmpty())configured else client.origin
     val invite by LanSession.invitation.collectAsStateWithLifecycle()
     val state by LanSession.state.collectAsStateWithLifecycle()
     val messages=state.rows
@@ -667,10 +686,28 @@ private fun ColumnScope.ChatRoom(client:RoomClient,busy:Boolean,inviteDialog:Mut
     if(host && show && invite.isNotEmpty()) AlertDialog(onDismissRequest={show=false},title={Text(t.tr("Invite to room","Undang ke ruang"))},
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            EndpointRow(client.origin)
+            EndpointRow(shareUrl)
+            if(configured.isNotEmpty()){
+                var attempt by remember {mutableIntStateOf(0)}
+                var reachable by remember {mutableStateOf<Boolean?>(null)}
+                LaunchedEffect(shareUrl,attempt){
+                    reachable=null
+                    reachable=withContext(Dispatchers.IO){runCatching {LanSession.checkTunnel()}.getOrDefault(false)}
+                }
+                Text("Tunnel · ${client.origin}",style=MaterialTheme.typography.labelSmall)
+                when(reachable){
+                    null->CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+                    true->Text(t.tr("Tunnel connected","Tunnel tersambung"))
+                    false->{
+                        Text(t.tr("Cannot reach this room. Check cloudflared and the URL.","Ruang tidak terjangkau. Periksa cloudflared dan URL."))
+                        TextButton({attempt++}){Text(t.tr("Retry","Coba lagi"))}
+                    }
+                }
+                if(reachable!=true)return@Column
+            }
             val labels=listOf("QR",t.tr("Pairing code","Kode pairing"))
             Chips(labels,labels[if(qr)0 else 1]){qr=it==labels[0]}
-            if(qr) InviteQr("${client.origin}/#$invite") else CodeCells(invite,false)
+            if(qr) InviteQr("$shareUrl/#$invite") else CodeCells(invite,false)
             Text(t.tr("Open the address in a browser or use Notify. One guest per invite, valid for 5 minutes.",
                 "Buka alamat di browser atau pakai Notify. Satu tamu per undangan, berlaku 5 menit."),style=MaterialTheme.typography.bodySmall)
         }},confirmButton={Button({show=false}){Text(t.tr("Done","Selesai"))}},
@@ -878,16 +915,42 @@ internal fun loadPhoto(c:Context,client:RoomClient,key:String):android.graphics.
 }
 
 @Composable
-private fun PortField(value:String,host:Boolean,taken:Boolean,change:(String)->Unit){
+private fun RoomMode(tunnel:Boolean,change:(Boolean)->Unit){
+    val names=listOf(LocalStrings.current.tr("Local","Lokal"),"Tunnel")
+    Chips(names,names[if(tunnel)1 else 0]){change(it=="Tunnel")}
+}
+
+@Composable
+private fun TunnelCommand(port:Int){
+    val t=LocalStrings.current
+    Text(t.tr("Run in Termux on this phone, then paste the HTTPS URL above. Keep cloudflared running.",
+        "Jalankan di Termux pada HP ini, lalu tempel URL HTTPS di atas. Biarkan cloudflared berjalan."),style=MaterialTheme.typography.bodySmall)
+    EndpointRow("cloudflared tunnel --url http://127.0.0.1:$port")
+}
+
+@Composable
+private fun TunnelAddress(value:String,change:(String)->Unit){
+    val t=LocalStrings.current
+    OutlinedTextField(value,{change(it.trim().take(270))},Modifier.fillMaxWidth(),singleLine=true,
+        label={Text("Cloudflare Tunnel · HTTPS")},placeholder={Text("https://chat.example.com")},
+        isError=value.isNotEmpty() && tunnelOrigin(value)==null,
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
+        shape=MaterialTheme.shapes.small,colors=notifyFieldColors())
+    Text(t.tr("Use a trusted domain. Cloudflare handles HTTPS and can read chat traffic.",
+        "Gunakan domain tepercaya. Cloudflare menangani HTTPS dan dapat membaca trafik chat."),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun PortField(value:String,host:Boolean,taken:Boolean,fixed:Boolean=false,change:(String)->Unit){
     val t=LocalStrings.current
     val invalid=value.isNotEmpty() && parseRoomPort(value)==null
     OutlinedTextField(value,{change(it.take(6))},
         Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
-        label={Text(if(host)t.tr("Room port (optional)","Port ruang (opsional)") else "Port")},
+        label={Text(if(fixed)t.tr("Tunnel port","Port tunnel") else if(host)t.tr("Room port (optional)","Port ruang (opsional)") else "Port")},
         isError=invalid || taken,colors=notifyFieldColors(),shape=MaterialTheme.shapes.medium,
         supportingText={Text(when {
             taken -> t.tr("Network already uses this port.","Port ini sudah dipakai Jaringan.")
-            host && value.isEmpty() -> t.tr("Automatic · 4–5 digits for a custom port","Otomatis · 4–5 digit untuk port khusus")
+            host && !fixed && value.isEmpty() -> t.tr("Automatic · 4–5 digits for a custom port","Otomatis · 4–5 digit untuk port khusus")
             else -> t.tr("4–5 digits · 1024–65535","4–5 digit · 1024–65535")
         })})
 }

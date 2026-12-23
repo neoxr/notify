@@ -32,7 +32,8 @@ internal fun parseRoomPort(raw:String,automatic:Boolean=false):Int? {
     return raw.toInt().takeIf {it in 1024..65535}
 }
 
-internal class LanRoom @JvmOverloads constructor(val ip:String,private val folder:File,private val page:ByteArray,port:Int=0,private val store:RoomStorage?=null):Closeable {
+internal class LanRoom @JvmOverloads constructor(val ip:String,private val folder:File,private val page:ByteArray,port:Int=0,private val store:RoomStorage?=null,val tunnel:String=""):Closeable {
+    init {require(tunnel.isEmpty() || (ip=="127.0.0.1" && tunnelOrigin(tunnel)==tunnel))}
     init {require(port==0 || port in 1024..65535)}
     private val server=WebhookServer(port,"/",""){WebhookResult(404,"")}.apply {room=this@LanRoom}
     private val random=SecureRandom()
@@ -78,6 +79,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             if(stale)runCatching {stream.socket.close()}
             stale
         })changed()
+        if(tunnelSeen.entries.removeAll {now-it.value>=20000L})changed()
         cancelled.entries.removeAll {it.value<=now}
         partials.filterValues {now-it.touched>120_000}.keys.forEach(::discard)
         if(store==null)lastSeen.filterValues {now-it>SESSION_GRACE_MS}.keys.forEach(::leave)
@@ -130,7 +132,9 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private fun canPost(id:String)=id in admins || (!locked && id !in muted)
     private class Listener(val token:String,val socket:Socket,val heartbeat:Boolean,var ack:Long)
     private val listeners=mutableMapOf<String,Listener>()
-    private fun online(token:String)=token==host || listeners.values.any {it.token==token}
+    private val tunnelSeen=mutableMapOf<String,Long>()
+    val epoch=UUID.randomUUID().toString()
+    private fun online(token:String)=token==host || token in tunnelSeen || listeners.values.any {it.token==token}
     private fun members()=JSONArray(sessions.map {(token,user)->
         val (id,name)=user
         JSONObject().put("id",id).put("name",name).put("admin",id in admins).put("muted",id in muted)
@@ -236,6 +240,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     private fun leave(token:String){
         discard(token)
         hiddenThrough.remove(token)
+        tunnelSeen.remove(token)
         lastSeen.remove(token)
         hidden.remove(token)
         addresses.remove(token)
@@ -443,6 +448,35 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         200 to credentials(token,if(data.optBoolean("android"))"android" else "web").toString()
     }
 
+    // Called under monitor. Both transports use identical history visibility and permissions.
+    private fun snapshot(token:String,includeMessages:Boolean):JSONObject {
+        val data=JSONObject().put("members",members()).put("locked",locked).put("limit",limit)
+        if(includeMessages){
+            val cutoff=hiddenThrough[token] ?: 0L
+            data.put("messages",JSONArray(history.filter {it.getLong("seq")>cutoff && it.optString("id") !in hidden[token].orEmpty()}))
+            if(recalled.isNotEmpty())data.put("recalled",JSONArray(recalled.toList()))
+        }
+        val peer=sessions.values.firstOrNull {it.first in typing && it!=sessions[token]}
+        return data.put("typing",peer?.second.orEmpty())
+            .put("people",if(store==null)sessions.size else sessions.keys.count(::online))
+            .put("invited",code.isNotBlank() && System.currentTimeMillis()<expires)
+    }
+
+    // Finite responses work even through tunnels that buffer streaming HTTP.
+    private fun sync(token:String,cursor:String):JSONObject?=synchronized(monitor){
+        if(token !in sessions || stopped)return null
+        if(tunnelSeen.put(token,clock())==null)changed()
+        fun current()="$epoch/$revision/$contentVersion"
+        if(cursor==current())monitor.wait(if(typing.isEmpty())7000L else 1800L)
+        if(stopped || token !in sessions)return null
+        val now=System.currentTimeMillis()
+        if(typing.entries.removeAll {it.value<=now})changed()
+        if(code.isNotBlank() && expires<=now){code="";changed()}
+        if(cursor==current())return JSONObject().put("cursor",cursor)
+        val full=!cursor.startsWith("$epoch/") || cursor.substringAfterLast('/')!=contentVersion.toString()
+        snapshot(token,full).put("cursor",current())
+    }
+
     private fun events(id:String,listener:Listener,out:OutputStream) {
         val token=listener.token
         var nextBeat=clock()+HEARTBEAT_MS
@@ -456,7 +490,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                     val idle=if(typing.isEmpty()) 15000L else 1800L
                     val wait=when {
                         listener.heartbeat -> minOf(idle,nextBeat-clock())
-                        store!=null && listeners.values.any {it.token!=host} -> minOf(idle,HEARTBEAT_MS)
+                        store!=null && (tunnelSeen.isNotEmpty() || listeners.values.any {it.token!=host}) -> minOf(idle,HEARTBEAT_MS)
                         else -> idle
                     }
                     if(wait>0)monitor.wait(wait)
@@ -474,19 +508,11 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(seen==revision) beat else {
                     val prefix=if(beat.isEmpty()) "" else beat+"\n"
                     seen=revision
-                    val data=JSONObject().put("members",members()).put("locked",locked).put("limit",limit)
-                    if(sentVersion!=contentVersion) {
-                        val cutoff=hiddenThrough[token] ?: 0L
-                        data.put("messages",JSONArray(history.filter {it.getLong("seq")>cutoff && it.optString("id") !in hidden[token].orEmpty()}))
-                        if(lastRecall!=recalled.lastOrNull()){
-                            data.put("recalled",JSONArray(recalled.toList()))
-                            lastRecall=recalled.lastOrNull()
-                        }
-                        sentVersion=contentVersion
-                    }
-                    val peer=sessions.values.firstOrNull {it.first in typing && it!=sessions[token]}
-                    prefix+data.put("typing",peer?.second.orEmpty())
-                        .put("people",if(store==null)sessions.size else sessions.keys.count(::online)).put("invited",code.isNotBlank() && System.currentTimeMillis()<expires).toString()
+                    val data=snapshot(token,sentVersion!=contentVersion)
+                    if(lastRecall==recalled.lastOrNull())data.remove("recalled")
+                    lastRecall=recalled.lastOrNull()
+                    sentVersion=contentVersion
+                    prefix+data.toString()
                 }
             }
             out.write((packet+"\n").toByteArray())
@@ -497,7 +523,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     fun serve(socket:Socket,method:String,path:String,h:Map<String,String>,input:InputStream,out:OutputStream) {
         fun header(status:Int,length:Long,type:String,extra:String="") {
             val text="HTTP/1.1 $status ${when(status){200->"OK";202->"Accepted";206->"Partial Content";else->"Error"}}\r\nContent-Length: $length\r\nContent-Type: $type\r\n"+
-                "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"+
+                "Cache-Control: no-store, no-transform\r\nX-Notify-Length: $length\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"+
                 "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"+
                 extra+"Connection: close\r\n\r\n"
             out.write(text.toByteArray())
@@ -507,9 +533,16 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             header(status,bytes.size.toLong(),"application/json")
             out.write(bytes)
         }
-        val remote=socket.inetAddress.hostAddress ?: return reply(403)
-        if((!localAddress(remote) && remote!="127.0.0.1") || h["host"]!=url.removePrefix("http://") ||
-            (h["origin"]!=null && h["origin"]!=url) || h.containsKey("transfer-encoding")) return reply(403)
+        val remote=roomPeer(socket.inetAddress.hostAddress ?: return reply(403),url,tunnel,h) ?: return reply(403)
+        val forwarded=h.containsKey("cf-connecting-ip")
+        val decoded=if("transfer-encoding" in h){
+            if(!forwarded || method!="POST" || "content-length" in h ||
+                !h["transfer-encoding"].equals("chunked",true))return reply(403)
+            val cap=if(path=="/file" && "x-upload" in h)CHUNK_SIZE else 24576
+            runCatching {tunnelBody(input,cap)}.getOrElse {return reply(400)}
+        }else null
+        if(forwarded && method=="GET" && path=="/tunnel")return reply(200,JSONObject().put("epoch",epoch).toString())
+        if(forwarded && path=="/events")return reply(404)
         if(method=="GET" && path=="/") {
             header(200,page.size.toLong(),"text/html; charset=utf-8")
             out.write(page)
@@ -534,12 +567,11 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             out.write(bytes)
             return
         }
-        val length=h["content-length"]?.toIntOrNull() ?: 0
+        val length=decoded?.size ?: h["content-length"]?.toIntOrNull() ?: 0
         if(length !in 0..(200*1048576)) return reply(413)
         fun json():JSONObject?=runCatching {
             require(length in 1..24576 && h["content-type"]?.startsWith("application/json")==true)
-            val bytes=ByteArray(length)
-            DataInputStream(input).readFully(bytes)
+            val bytes=decoded ?: ByteArray(length).also {DataInputStream(input).readFully(it)}
             JSONObject(bytes.decodeToString())
         }.getOrNull()
         if(path=="/depart" && method=="POST"){
@@ -555,7 +587,14 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             return reply(200)
         }
         if(path=="/resume" && method=="POST"){
-            val result=resume(json() ?: return reply(400))
+            val data=json() ?: return reply(400)
+            val result=resume(data)
+            // Older web clients retry 404 forever. Discovery probes still need an unknown-host response.
+            if(result.first==404 && !data.has("nonce")){
+                header(401,2,"application/json","X-Notify-Session: expired\r\n")
+                out.write("{}".toByteArray())
+                return
+            }
             return reply(result.first,result.second)
         }
         if(path=="/join" && method=="POST") {
@@ -567,7 +606,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val chunk=if(path=="/file" && method=="POST" && h.containsKey("x-upload")){
             if(length !in 1..CHUNK_SIZE)return reply(413)
             socket.soTimeout=60000
-            ByteArray(length).also {DataInputStream(input).readFully(it)}
+            decoded ?: ByteArray(length).also {DataInputStream(input).readFully(it)}
         } else null
         // Browsers cannot set Authorization on native downloads or on video range requests.
         val ticket=if(method=="GET" && path.startsWith("/stream/")){
@@ -584,6 +623,12 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 }
             }
         } ?: return reply(401)
+        if(path=="/sync" && method=="POST" && forwarded){
+            val cursor=json()?.optString("cursor") ?: return reply(400)
+            if(!streams.tryAcquire())return reply(503)
+            val data=try {sync(token,cursor)}finally {streams.release()}
+            return if(data==null)reply(401) else reply(200,data.toString())
+        }
         if(path=="/ticket" && method=="POST"){
             val data=json() ?: return reply(400)
             val id=data.optString("id")
@@ -702,6 +747,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(!transfers.tryAcquire(1200,java.util.concurrent.TimeUnit.MILLISECONDS))return reply(503)
         try {
             if(path=="/file" && method=="POST") {
+                if(forwarded && chunk==null)return reply(400)
                 if(length>limit*1048576L)return reply(413)
                 if(length==0) return reply(400)
                 val name=runCatching { URLDecoder.decode(h["x-file-name"] ?: "file","UTF-8") }.getOrNull()

@@ -15,6 +15,8 @@ Up to eight additional phones can receive direct webhook messages. Device histor
 
 ### LAN chat
 
+**Local** is the default. For guests on other networks, use [Tunnel](#cloudflare-tunnel).
+
 Update Notify on all phones before creating a permanent room. Connect to the same **trusted** Wi-Fi or hotspot. LAN chat uses local HTTP and **does not provide end-to-end encryption**. Anyone in the room can see the current history. Avoid sensitive content.
 
 1. LAN Chat runs independently of **Home → Network**. Open **Chat**, choose a unique display name and tap **Start room**. Leave the room port empty to assign a free port or enter 4–5 digits (1024–65535). Use a different port from Network. If several IPs appear, choose the address on the shared network.
@@ -25,6 +27,22 @@ Update Notify on all phones before creating a permanent room. Connect to the sam
 6. In **Settings → History & storage → Download folder**, grant access to a folder for notification images and chat attachments. In the chat menu, open **Participants** and enable **Auto-download new files** for each trusted sender. This is off by default and only applies to new downloadable files during the session. Android checks saved items again on returning to the chat. A web check mark means a download was requested. Confirm completion in the browser. Browsers use their own downloads folder and may ask permission for multiple downloads.
 7. The host can set a per-file limit from 1 to 5120 MiB (5 GiB, default 100 MiB) and promote or demote admins. Lock chat for admin-only posting, or mute a participant. Kicking blocks the participant’s current IP until the room closes. Shared IPs can affect other users, and changing IPs can bypass the block.
 8. **Clear chat** hides the session history. The host can also delete all messages and shared files for everyone. Room statistics cover visible history. Only the last 100 events and up to 10 GiB of files are retained. The oldest entries are removed first. Copies already saved remain on recipients’ devices.
+
+### Cloudflare Tunnel
+
+1. Update both Android phones to a build with Tunnel support. In **Chat → Tunnel**, choose an unused port, for example `8788`. A room that already exists can switch modes via **Stop server** without losing its history.
+2. On the host phone, install Termux and run the following commands. Keep Termux running while the room is online.
+
+   ```sh
+   pkg install cloudflared
+   cloudflared tunnel --url http://127.0.0.1:8788
+   ```
+
+3. Paste the printed `https://…trycloudflare.com` address into Notify. Use the same port and tap **Start room**. The invite dialog checks that the HTTPS address reaches this room before it shows the QR and code.
+4. On Android choose **Chat → Tunnel → Scan QR** or enter the URL and code. In a browser, open the HTTPS URL and enter the code. Each invite works once for five minutes.
+5. For a stable address, route a named Cloudflare Tunnel to the same HTTP origin on the phone. Preserve the public Host header, require HTTPS, and bypass caching for this hostname. Use a dedicated hostname without a path. Notify does not handle interactive Cloudflare Access sign-ins.
+
+Notify binds to loopback in Tunnel mode. The phone runs the room and Termux runs the connector. Restart the connector after reboot. If the Quick Tunnel address changes, stop the room server, update the URL, restart it and share a new QR. Browser storage belongs to the old hostname. HTTPS protects the connection to Cloudflare. Cloudflare can read the traffic. Share the invitation privately and use a domain you trust. The tunnel only serves chat, not the notification webhook.
 
 ### Permanent rooms and trusted devices
 
@@ -46,6 +64,8 @@ Maksimal delapan HP tambahan untuk pesan webhook langsung. Riwayat, kunci aplika
 
 ### Chat LAN
 
+Mode awal adalah **Lokal**. Untuk tamu di jaringan lain, pilih [Tunnel](#tunnel-cloudflare).
+
 Perbarui Notify di semua HP dan sambungkan ke Wi-Fi tepercaya atau hotspot yang sama. Chat LAN memakai HTTP lokal dan **belum terenkripsi end-to-end**. Peserta baru bisa membaca riwayat yang masih ada. Hindari mengirim data sensitif.
 
 1. Chat LAN tetap berjalan saat **Beranda → Jaringan** mati. Buka **Chat**, isi nama unik dan ketuk **Mulai ruang**. Kosongkan port agar dipilih otomatis atau isi 4–5 digit (1024–65535). Pilih port yang berbeda dari Jaringan. Jika ada beberapa IP, pilih alamat jaringan yang sama dengan tamu.
@@ -56,6 +76,22 @@ Perbarui Notify di semua HP dan sambungkan ke Wi-Fi tepercaya atau hotspot yang 
 6. Di **Pengaturan → Riwayat dan penyimpanan → Folder unduhan**, pilih dan izinkan folder untuk gambar notifikasi serta lampiran chat. Buka menu chat → **Peserta** lalu aktifkan **Unduh otomatis file baru** untuk setiap pengirim tepercaya. Opsi ini mati secara default dan hanya berlaku untuk file baru yang boleh diunduh selama sesi aktif. Android memeriksa ulang file saat kembali ke chat. Centang di web menandakan permintaan unduhan. Cek penyelesaiannya di browser. Browser memakai folder unduhan sendiri dan mungkin meminta izin untuk unduhan beruntun.
 7. Pembuat ruang bisa mengatur batas per file 1–5120 MiB (5 GiB, default 100 MiB) dan mengangkat atau menurunkan admin. Kunci chat agar hanya admin yang bisa mengirim pesan, atau bisukan peserta tertentu. Mengeluarkan peserta memblokir IP saat ini hingga ruang ditutup. IP bersama bisa berdampak pada peserta lain. Pergantian IP bisa melewati blokir.
 8. **Bersihkan chat** menyembunyikan riwayat sesi. Pembuat ruang juga bisa menghapus semua pesan dan file bersama untuk semua peserta. Statistik dihitung dari riwayat yang terlihat. Ruang menyimpan maksimal 100 aktivitas terakhir dan 10 GiB file. Entri terlama dihapus lebih dulu. Salinan yang sudah disimpan peserta tetap ada.
+
+### Tunnel Cloudflare
+
+1. Gunakan versi Notify yang mendukung Tunnel di kedua HP. Buka **Chat → Tunnel** dan pilih port kosong, misalnya `8788`. Untuk ruang yang sudah ada, pilih **Matikan server** lalu ganti mode. Riwayat tetap tersimpan.
+2. Pasang Termux di HP host. Jalankan perintah berikut dan biarkan Termux aktif selama ruang dipakai.
+
+   ```sh
+   pkg install cloudflared
+   cloudflared tunnel --url http://127.0.0.1:8788
+   ```
+
+3. Tempel alamat `https://…trycloudflare.com` yang muncul ke Notify. Gunakan port yang sama, lalu pilih **Mulai ruang**. Dialog undangan memeriksa apakah URL mengarah ke ruang ini sebelum menampilkan QR dan kode.
+4. Di Android pilih **Chat → Tunnel → Pindai QR** atau masukkan URL dan kode. Di browser buka URL HTTPS dan masukkan kode. Setiap undangan berlaku sekali selama lima menit.
+5. Untuk alamat tetap, arahkan Cloudflare Tunnel dengan domain sendiri ke alamat HTTP lokal yang sama di HP. Pertahankan header Host publik, wajibkan HTTPS dan nonaktifkan cache untuk domain tersebut. Gunakan subdomain khusus tanpa path. Login interaktif Cloudflare Access belum didukung.
+
+Pada mode Tunnel, server chat hanya mendengarkan koneksi lokal di HP host. Jalankan kembali cloudflared setelah HP menyala ulang. Jika URL Quick Tunnel berubah, matikan server, perbarui URL, aktifkan kembali dan bagikan QR baru. Data browser terikat ke domain sebelumnya. HTTPS mengenkripsi koneksi hingga Cloudflare. Cloudflare dapat membaca trafik. Bagikan undangan secara privat dan gunakan domain tepercaya. Tunnel ini hanya melayani chat. Webhook notifikasi tetap terpisah.
 
 ### Ruang permanen dan perangkat tepercaya
 

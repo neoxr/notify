@@ -13,6 +13,10 @@ const path=require('node:path')
     await page.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url())
       if(url.origin!=='https://chat.neoxr.eu')return route.abort()
+      if(['/thumb/photo','/preview/photo'].includes(url.pathname))return route.fulfill({
+        contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+      })
+      if(url.pathname==='/action')return route.fulfill({json:{}})
       if(url.pathname==='/style')return route.fulfill({json:{configured:true}})
       if(url.pathname==='/join'){
         joins.push(req.postDataJSON().link)
@@ -47,6 +51,32 @@ const path=require('node:path')
       return [log.querySelectorAll('article:not(.extra)').length,log.querySelectorAll('article')[3].innerText||log.querySelectorAll('article')[3].textContent]
     })
     assert.deepEqual(album,[4,'+3'])
+    await page.evaluate(()=>{
+      $('welcome').hidden=true
+      $('room').hidden=false
+      stream=new AbortController()
+      const photo={id:'photo',file:'photo.png',type:'image/png',sender:'host',at:Date.now(),size:100}
+      rows=[photo]
+      const item=add($('log'),'article','','mine')
+      nodes.set(photo.id,item)
+      attachment(add(item,'div',''),photo)
+      gestures(item,photo.id)
+    })
+    const stage=page.locator('#log .stage').first()
+    await stage.tap()
+    await page.locator('.zoom.photo[open] img').waitFor()
+    await page.locator('.zoom.photo[open]').evaluate(el=>el.close())
+    await page.locator('.zoom').waitFor({state:'detached'})
+    await stage.click()
+    await page.locator('.zoom.photo[open] img').waitFor()
+    await page.locator('.zoom.photo[open]').evaluate(el=>el.close())
+    await page.locator('.zoom').waitFor({state:'detached'})
+    await stage.click({delay:650})
+    await page.locator('#actions[open]').waitFor()
+    assert.equal(await page.locator('.zoom').count(),0)
+    await page.locator('#actions').evaluate(el=>el.close())
+    console.log('PASS: single tap, single click and long press on photo')
+
     console.log('PASS: Android intent, browser fallback, no duplicate joins and album overflow')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

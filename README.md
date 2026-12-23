@@ -43,4 +43,4 @@ Notify 1.11.3 supports verified Android links on `chat.neoxr.eu/r/…`. Other ho
 
 When an Android browser keeps an invite on chat.neoxr.eu, tap **Open in Notify** to launch the app or **Continue in browser** to use the web room. The browser waits for this choice before joining. Android may also open verified links directly when opening supported links is enabled.
 
-Admins can hold or right-click a message row to pin up to three messages. Tap the pinned preview to jump to a message and cycle through pins. Deleting a message for everyone removes its pin. A local hide affects only the current member.
+Admins can hold or right-click a message row to pin up to five messages. Tap the pinned preview to jump to a message and cycle through pins. Deleting a message for everyone removes its pin. A local hide affects only the current member.

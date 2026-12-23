@@ -24,7 +24,7 @@ internal fun FeedbackSheet(title: String, dismiss: () -> Unit = {}, delete: (() 
     val busy = delete == null
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
         confirmValueChange = { !busy || it != SheetValue.Hidden })
-    FrostedBottomSheet(onDismissRequest = dismiss, sheetState = sheet, containerColor = colors.background,
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, containerColor = colors.background,
         dragHandle = if (busy) null else { { BottomSheetDefaults.DragHandle() } }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {

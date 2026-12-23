@@ -94,7 +94,7 @@ private fun ColorEditor(initial: Color, close: () -> Unit, apply: (String) -> Un
     var hex by rememberSaveable { mutableStateOf(initial.hex()) }
     val valid = hexPattern.matches(hex)
     val color = if (valid) resolveAccent(hex) else initial
-    FrostedBottomSheet(onDismissRequest = close,
+    ModalBottomSheet(onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {

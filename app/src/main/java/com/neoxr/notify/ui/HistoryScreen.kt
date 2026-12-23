@@ -63,6 +63,7 @@ import com.neoxr.notify.data.HistoryStore
 import com.neoxr.notify.data.markAllRead
 import com.neoxr.notify.data.conceal
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.AlertDialog
 import com.neoxr.notify.notify.ScheduledAlert
 import java.time.LocalDate
 import com.neoxr.notify.util.Template
@@ -87,8 +88,7 @@ fun HistoryScreen(target: Long?, clearTarget: () -> Unit) {
     var until by remember { mutableStateOf<LocalDate?>(null) }
     fun calendar(initial:LocalDate?,set:(LocalDate)->Unit) {
         val d = initial ?: LocalDate.now()
-        android.app.DatePickerDialog(context,{ _,y,m,day -> set(LocalDate.of(y,m+1,day)) },d.year,d.monthValue-1,d.dayOfMonth)
-            .apply { frostWindow() }.show()
+        android.app.DatePickerDialog(context,{ _,y,m,day -> set(LocalDate.of(y,m+1,day)) },d.year,d.monthValue-1,d.dayOfMonth).show()
     }
     val labels = listOf(t.tr("All","Semua"), t.tr("Pinned","Disematkan"),t.tr("Unread","Belum dibaca"),
         t.tr("Delivered","Terkirim"),t.tr("Errors","Gagal"),"FCM",t.tr("Today","Hari ini"),t.tr("Bookmarks","Markah"),t.tr("Trash","Sampah"))
@@ -416,7 +416,7 @@ private fun HistoryCard(
             if (expanded && !masked && image != null) HistoryPicture(item,image)
             if (expanded || actions) Row(Modifier.horizontalScroll(rememberScrollState())) {
                 var snooze by remember { mutableStateOf(false) }
-                if (snooze) FrostedAlertDialog(onDismissRequest={snooze=false},
+                if (snooze) AlertDialog(onDismissRequest={snooze=false},
                     title={ Text(t.tr("Remind me in","Ingatkan lagi dalam")) },
                     text={ Column { for (n in listOf(5,10,30,60)) TextButton({
                         snooze=false

@@ -65,11 +65,7 @@ import org.json.JSONObject
         "limit"->t.tr("File size limit","Batas ukuran file")
         else->t.tr("Room statistics","Statistik ruang")
     }
-    val menuSource = if (panel == "members" && LocalFrostSource.current != null) {
-        val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-        remember(layer) { FrostSource(layer) }
-    } else null
-    FrostedAlertDialog(onDismissRequest=close,menuSource=menuSource,title={Text(title)},text={
+    AlertDialog(onDismissRequest=close,title={Text(title)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             when(panel){
                 "members" -> state.members.forEach {person->
@@ -91,8 +87,7 @@ import org.json.JSONObject
                             }
                             if(id!=client.id && id!="host" && (host || admin && !elevated))Box{
                                 IconButton({menu=true}){Icon(androidx.compose.ui.res.painterResource(R.drawable.chat_options),name)}
-                                DropdownMenu(menu,{menu=false}, modifier=Modifier.frostedSurface(MenuDefaults.shape, addShadow=false, parentPanel=menuSource),
-                                    containerColor=Color.Transparent){
+                                DropdownMenu(menu,{menu=false}){
                                     if(!elevated)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
                                         leadingIcon={Glyph(if(silenced)R.drawable.chat_unmute else R.drawable.chat_mute,19)},
                                         text={Text(if(silenced)t.tr("Unmute","Buka bisu") else t.tr("Mute","Bisukan"))},
@@ -181,7 +176,7 @@ import org.json.JSONObject
         else TextButton(close){Text(t.tr("Done","Selesai"))}
     },dismissButton={if(panel=="limit")TextButton(close){Text(t.cancelColor)}})
     kick?.let {who->
-        FrostedAlertDialog(onDismissRequest={kick=null},title={Text(t.tr("Kick","Keluarkan")+" "+who.getString("name")+"?")},
+        AlertDialog(onDismissRequest={kick=null},title={Text(t.tr("Kick","Keluarkan")+" "+who.getString("name")+"?")},
             text={Text(t.tr("This address will be blocked until the room ends.","Alamat ini akan diblokir sampai ruang ditutup."))},
             confirmButton={TextButton({run {client.action("kick",who.getString("id"))};kick=null}){Text(t.tr("Kick","Keluarkan"))}},
             dismissButton={TextButton({kick=null}){Text(t.cancelColor)}})
@@ -199,7 +194,7 @@ import org.json.JSONObject
         files=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){uris.map {attachmentInfo(c,it)}}
     }
     val tooBig=files.any {(it.bytes ?: 0)>limit*1048576L}
-    FrostedAlertDialog(onDismissRequest=close,
+    AlertDialog(onDismissRequest=close,containerColor=colors.surface,
         title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Glyph(R.drawable.chat_clip,22)
             Text(t.tr("Send files","Kirim file")+" · "+uris.size,style=MaterialTheme.typography.titleLarge)
@@ -243,9 +238,7 @@ import org.json.JSONObject
         AnimatedVisibility(visibleState=state,
             enter=fadeIn(tween(150))+scaleIn(tween(150),initialScale=.94f,transformOrigin=pivot),
             exit=fadeOut(tween(150))+scaleOut(tween(150),targetScale=.96f,transformOrigin=pivot)){
-            Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max)
-                .frostedSurface(MaterialTheme.shapes.large, addShadow=false),
-                color=Color.Transparent,contentColor=MaterialTheme.colorScheme.onSurface,
+            Surface(Modifier.padding(6.dp).widthIn(min=230.dp,max=314.dp).width(IntrinsicSize.Max),
                 shape=MaterialTheme.shapes.large,tonalElevation=4.dp,shadowElevation=4.dp){
                 Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()).padding(vertical=6.dp),content=items)
             }

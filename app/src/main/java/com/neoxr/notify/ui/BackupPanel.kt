@@ -114,7 +114,7 @@ internal fun BackupPanel(settings: AppSettings, repo: SettingsRepository) {
         }
     }
     pending?.let { backup ->
-        FrostedAlertDialog(onDismissRequest = { pending = null }, title = { Text(t.replaceConfig) },
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text(t.replaceConfig) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Firebase · ${backup.client?.project ?: t.unchanged}")
@@ -174,7 +174,7 @@ private fun PasswordDialog(export: Boolean, close: () -> Unit, submit: (CharArra
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     val label = if (export) t.exportConfig else t.importConfig
-    FrostedAlertDialog(onDismissRequest = close, title = { Text(label) },
+    AlertDialog(onDismissRequest = close, title = { Text(label) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (export) Text(t.passHint)

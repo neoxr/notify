@@ -89,7 +89,7 @@ internal fun PushPanel() {
             TextButton({ run("Topics") { Push.topics(c,d.id,topics) } }) { Text(t.tr("Save subscriptions","Simpan langganan")) }
             var confirm by remember { mutableStateOf(false) }
             TextButton({ confirm=true }) { Text(t.tr("Rotate device key","Ganti kunci perangkat")) }
-            if (confirm) FrostedAlertDialog(onDismissRequest={confirm=false},
+            if (confirm) AlertDialog(onDismissRequest={confirm=false},
                 title={ Text(t.tr("Replace device key?","Ganti kunci perangkat?")) },
                 text={ Text(t.tr("The webhook URL stays the same. Requires Worker 1.4.","URL webhook tetap sama. Perlu Worker 1.4.")) },
                 confirmButton={ TextButton({confirm=false; run(d.name) { Push.rotate(c,d.id) }}) { Text(t.tr("Rotate","Ganti")) } },

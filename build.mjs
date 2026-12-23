@@ -22,7 +22,7 @@ function between(start,end,value){
 replace('<section id="people">','<div id="cloudTools"></div><section id="people">')
 if(process.argv[2]==='--local'){
   replace('</style>',read('src/cloud.css')+'</style>')
-  replace('<h1>Gabung Chat',read('src/panels.html').split('<dialog id="invitation">')[0]+'<h1>Gabung Chat')
+  replace('<h1>Gabung LTC Chat',read('src/panels.html').split('<dialog id="invitation">')[0]+'<h1>Gabung LTC Chat')
   replace('const roomKey=',read('src/cloud.js').split('function connectionError')[0]+'\nconst roomKey=')
   replace("lang=style.lang||'id'",`Object.assign(defaults,{
       theme:style.amoled?'amoled':(style.dark?'dark':'light')+(style.glass?'Blur':''),
@@ -40,7 +40,7 @@ if(process.argv[2]==='--local'){
 }
 replace('</style>','</style><link rel="stylesheet" href="/cloud.css">')
 replace('<script src="/plyr/plyr.min.js">','<script src="/qr.js"></script><script src="/plyr/plyr.min.js">')
-replace('<h1>Gabung Chat',read('src/panels.html')+'<h1>Gabung Chat')
+replace('<h1>Gabung LTC Chat',read('src/panels.html')+'<h1>Gabung LTC Chat')
 replace('const roomKey=', read('src/cloud.js')+'\nconst roomKey=')
 replace("lang=style.lang||'id'","cloudConfigured=style.configured;lang=appearance.language")
 between("  if(location.protocol==='https:')document.querySelector", "  document.querySelector('header .logo')", "  await setupCloud()\n")

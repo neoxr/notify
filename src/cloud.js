@@ -104,8 +104,8 @@ function connectionError(reason){
 async function setupCloud(){
   for(const id of ['look','invitation','permanent'])document.body.append($(id))
   settingsUI()
-  $('heading').textContent='Chat'
-  document.title=title='Notify · Chat'
+  $('heading').textContent='LTC Chat'
+  document.title=title='Notify · LTC Chat'
   const intro=document.querySelector('#welcome p')
   intro.textContent=tr('Masukkan kode undangan untuk bergabung.','Enter your invitation code to join.')
   const note=document.querySelector('#welcome p:last-child')
@@ -157,7 +157,7 @@ async function chooseAndroidClient(){
   document.body.hidden=false
   const box=add(document.body,'dialog','')
   box.id='handoff'
-  add(box,'strong',tr('Undangan Chat','Chat invitation'))
+  add(box,'strong',tr('Undangan LTC Chat','LTC Chat invitation'))
   const launch=add(box,'a',tr('Buka di Notify','Open in Notify'))
   launch.href=intent
   const choice=new Promise(resolve=>{

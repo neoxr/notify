@@ -24,7 +24,7 @@ input,.pin,button,select{transition:box-shadow .24s,background .24s,transform .1
 button{font-size:14px;font-weight:650;cursor:pointer;background:var(--action);color:var(--on)}
 button:disabled{opacity:.45;cursor:default}
 button:active:enabled{transform:scale(.95)}
-button:focus-visible,select:focus-visible{outline:2px solid var(--muted)}
+button:focus-visible{outline:2px solid var(--muted)}
 input,textarea{outline:0}
 input:not(#code):not(#name):not([type=checkbox]):focus{background:color-mix(in srgb,var(--action) 11%,var(--bg))}
 .pin{position:relative;display:flex;gap:7px;border-radius:12px}
@@ -75,7 +75,6 @@ dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
 dialog button{margin-top:20px}
 #clear{color:var(--ink);background:var(--bg)}
-#done{float:right}
 [hidden]{display:none!important}
 @media(max-width:600px){#room{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}main{padding:20px}header{padding:12px;gap:8px}footer{padding-inline:12px}#log{padding:12px}article{max-width:88%}}
 .person label{margin:5px 0;font-weight:400}
@@ -279,8 +278,8 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 </style>
 <body hidden>
 <main id="welcome">
-<div id="roomNotice" role="status" hidden></div>
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
+<div id="roomNotice" role="status" hidden></div>
 <h1>Gabung Chat</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
 <form id="join">
 <label for="name">Nama tampilan</label><input id="name" maxlength="32" placeholder="Nama kamu" required autocomplete="nickname">
@@ -317,13 +316,13 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <button class="soft" id="myProfile"></button>
 <div class="tabs"><button id="participants"></button><button id="stats"></button></div>
 <section id="people"></section>
-<button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button>
+<div class="panelButtons"><button id="selectMessages">Pilih</button> <button id="clear">Bersihkan chat</button> <button id="done">Selesai</button></div>
 </dialog>
-<dialog id="batchConfirm"><strong></strong><label><input type="checkbox" id="allUsers"><span></span></label><button id="keep" class="soft"></button><button id="removePicked"></button></dialog>
+<dialog id="batchConfirm"><strong></strong><label><input type="checkbox" id="allUsers"><span></span></label><div class="panelButtons"><button id="keep" class="soft"></button><button id="removePicked"></button></div></dialog>
 <dialog id="actions"></dialog>
 <dialog id="uploadPanel"><strong id="summary"></strong><div id="files"></div><textarea hidden id="caption" maxlength="512" rows="2"></textarea>
 <label><span id="allowLabel">Izinkan unduhan</span><input type="checkbox" id="allow" checked></label>
-<p id="restrict"></p><button id="skip" class="soft">Batal</button> <button id="uploadNow">Kirim</button></dialog>
+<p id="restrict"></p><div class="panelButtons"><button id="skip" class="soft">Batal</button> <button id="uploadNow">Kirim</button></div></dialog>
 <template id="pencil"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 16L16 4Q18 2 20 4Q22 6 20 8L8 20L3 21Z M14 6L18 10"/></svg></template>
 <div id="toast" role="status" hidden></div>
 <script src="/plyr/plyr.min.js"></script>
@@ -375,6 +374,11 @@ function prependIcon(item,path,size=20){
   item.prepend(svg)
   svg.setAttribute('aria-hidden','true')
 }
+function closeButton(parent,handler){
+  const control=button(parent,'',handler)
+  control.ariaLabel=tr('Tutup','Close')
+  prependIcon(control,'M6 6L18 18M18 6L6 18',20)
+}
 const memberIcons={
   promote:'M5 17l7 -7l7 7 M5 10l7 -7l7 7',
   demote:'M5 7l7 7l7 -7 M5 14l7 7l7 -7',
@@ -408,11 +412,13 @@ function ask(text,initial){
 }
 function portrait(parent,p){
   const avatar=add(parent,'span','','portrait')
+  const initial=Array.from(p?.name?.trim()||'?')[0].toUpperCase()
   if(p?.avatar?.startsWith('data:image/jpeg;base64,')){
     const img=add(avatar,'img','')
     img.alt=''
+    img.onerror=()=>avatar.replaceChildren(initial)
     img.src=p.avatar
-  }else avatar.textContent=Array.from(p?.name||'?')[0].toUpperCase()
+  }else avatar.textContent=initial
 }
 let photo=''
 $('myProfile').onclick=()=>{
@@ -518,7 +524,7 @@ function panel(){
         const heading=add(actions,'div','','memberTitle')
         portrait(heading,p)
         add(heading,'strong',p.name)
-        button(heading,'×',()=>actions.close()).ariaLabel=tr('Tutup','Close')
+        closeButton(heading,()=>actions.close())
         const control=(icon,label,fn)=>prependIcon(button(actions,label,()=>{actions.close();fn()}),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
         control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
@@ -1226,6 +1232,7 @@ async function configure(){
 const roomKey='notify.lan.ticket'
 let offline=false
 function roomNotice(message){
+  if(message)$('welcome').scrollTop=0
   $('roomNotice').hidden=!message
   $('roomNotice').textContent=message
 }
@@ -1411,7 +1418,7 @@ function toast(text,kind='error'){
     box.classList.add('out')
     timer=setTimeout(()=>box.hidden=true,220)
   }
-  button(box,'×',hide).ariaLabel=tr('Tutup','Close')
+  closeButton(box,hide)
   box.hidden=false
   timer=setTimeout(hide,3400)
 }
@@ -1537,7 +1544,7 @@ async function joinRoom(){
     const name=$('name').value.trim()
     enterSession(await post('join',{code:$('code').value,name}))
     try{localStorage.setItem('lanName',name)}catch{}
-  }catch(err){toast(failure(err))}
+  }catch(err){roomNotice(failure(err))}
   finally{joining=false;validate()}
 }
 function add(parent,tag,text,cls){

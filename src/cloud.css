@@ -22,7 +22,7 @@ body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 #log article .bubble{line-height:1.5}
 @media(max-width:600px){#room{border-radius:0}#room .tools{gap:2px}#room .tools button{padding:9px}}
 
-#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:12px;overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
+#roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:var(--corner);overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
 
 /* Shared chat controls */
 :is(#welcome,#settings,#actions,#profileEdit,#look,#batchConfirm,#uploadPanel,#cloudTools,#invitation) button:not(#swatches button),
@@ -85,12 +85,32 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 .ask button{border-radius:var(--corner);margin-top:12px}
 #room #message{outline:none;border:none;box-shadow:none}
 #settings .manage{margin:0;flex:none;letter-spacing:2px;background:var(--bg);padding:10px}
-#settings .memberActions[open]{display:flex;flex-direction:column;gap:3px;width:min(320px,90vw);padding:12px;border-radius:var(--corner)}
+#settings .memberActions[open]{display:flex;flex-direction:column;gap:7px;width:min(320px,90vw);padding:12px;border-radius:var(--corner)}
 #settings .memberActions>button{display:flex;justify-content:flex-start;width:100%;margin:0;padding:13px 16px;gap:14px;background:transparent;color:var(--ink)}
 #settings .memberActions>button:hover{background:var(--hover)}
 .memberTitle{display:flex;gap:10px;align-items:center;background:var(--bg);padding:10px;border-radius:var(--corner)}
 .memberTitle strong{flex:1;min-width:0;overflow-wrap:anywhere}
-#settings .memberTitle button{margin:0;font-size:21px;padding:3px 10px}
+#settings .memberTitle button,#toast button{display:grid;place-items:center;flex:none;width:36px;height:36px;margin:0;padding:0;line-height:1}
+#settings .memberTitle svg,#toast button svg{display:block}
+#settings .person>.portrait,#settings .memberTitle .portrait{width:40px;height:40px;background:color-mix(in srgb,var(--ink) 9%,var(--paper));font-size:16px;line-height:1}
+#look select{
+  appearance:none;outline:none;padding-inline-end:44px;
+  background-image:linear-gradient(45deg,transparent 44%,currentColor 45% 60%,transparent 61%),
+    linear-gradient(-45deg,transparent 44%,currentColor 45% 60%,transparent 61%);
+  background-position:right 21px center,right 16px center;
+  background-size:6px 6px;background-repeat:no-repeat
+}
+@media(forced-colors:active){#look select{appearance:auto;outline:revert;background-image:none}}
+#settings :is(.tabs,.tabs button,.tile,.ext,.badge),#files :is(.doc,.badge),#invitation #qr svg,
+#actions button,.ask :is(input,button),#uploadPanel textarea{border-radius:var(--corner)}
+.panelButtons{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.panelButtons button{flex:1 1 auto;margin:0}
+#cloudTools,.cloudRow{gap:10px}
+#settings .tabs{gap:6px}
+#people>button{margin:0 10px 10px 0}
+#actions>button+button{margin-top:5px}
+#actions>button:last-child{margin-top:12px}
+#settings .memberTitle{margin-bottom:4px}
 #room #transfers{padding:12px 16px;max-height:min(230px,26dvh);overscroll-behavior:contain;scrollbar-width:thin;mask-image:linear-gradient(transparent,#0002 3px,#000c 8px,#000 12px,#000 calc(100% - 12px),#000c calc(100% - 8px),#0002 calc(100% - 3px),transparent)}
 #transfers .leaving{overflow:hidden;pointer-events:none}
 #room #mini{margin:6px 16px;padding:12px 16px;gap:12px;min-width:0;border-radius:var(--corner);box-shadow:0 2px 9px #0000000a}

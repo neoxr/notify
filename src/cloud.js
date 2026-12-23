@@ -147,6 +147,26 @@ function installationId(){
   }catch{return undefined}
 }
 let permanentKey=location.pathname.match(/^[/]r[/]([a-f0-9]{32})$/)?.[1]||''
+// A browser may refuse external intents without a user gesture. Never create a
+// second browser membership while the Android handler is opening.
+async function chooseAndroidClient(){
+  if(!permanentKey||location.origin!=='https://chat.neoxr.eu'||startup.has('browser')||!/Android/i.test(navigator.userAgent))return
+  const path='/r/'+permanentKey
+  const fallback=encodeURIComponent(location.origin+path+'?browser=1')
+  const intent='intent://'+location.host+path+'#Intent;scheme=https;package=com.neoxr.notify;S.browser_fallback_url='+fallback+';end'
+  document.body.hidden=false
+  const box=add(document.body,'dialog','')
+  box.id='handoff'
+  add(box,'strong',tr('Undangan Chat','Chat invitation'))
+  const launch=add(box,'a',tr('Buka di Notify','Open in Notify'))
+  launch.href=intent
+  const choice=new Promise(resolve=>{
+    button(box,tr('Lanjut di browser','Continue in browser'),()=>box.close())
+    box.onclose=()=>{box.remove();resolve()}
+  })
+  box.showModal()
+  await choice
+}
 async function manageLink(){
   const dialog=$('permanent'),field=$('permanentUrl')
   try{

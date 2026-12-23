@@ -98,3 +98,7 @@ Open **Trusted devices → Permanent invite link** as an admin. Copy the URL pri
 Notify 1.11.3 supports verified Android links on `chat.neoxr.eu/r/…`. Other hosts open in the browser and their HTTPS links can be pasted into the Cloud tab. Avoid logging invitation paths.
 
 **Revoke access** permits a fresh invitation. **Kick** blocks the installation and its join IP until the room ends. Shared networks may be affected. Clearing client storage and changing networks can defeat anonymous device identification. Signing out preserves the room. **End room** is available to admins and removes the room, history and invitations immediately. Drive file deletion retries in the background while Drive remains authorized.
+
+When an Android browser keeps an invite on chat.neoxr.eu, tap **Open in Notify** to launch the app or **Continue in browser** to use the web room. The browser waits for this choice before joining. Android may also open verified links directly when opening supported links is enabled.
+
+Admins can hold or right-click a message row to pin up to three messages. Tap the pinned preview to jump to a message and cycle through pins. Deleting a message for everyone removes its pin. A local hide affects only the current member.

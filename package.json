@@ -1,0 +1,29 @@
+{
+  "name": "notify-chat-node",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && node --env-file-if-exists=.env .",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:browser": "npm run build && node test/browser.cjs"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Wildan Izzudin",
+    "email": "contact@neoxr.my.id",
+    "url": "https://api.neoxr.eu/"
+  },
+  "dependencies": {
+    "ws": "^8.18.3",
+    "qrcode-generator": "2.0.4"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

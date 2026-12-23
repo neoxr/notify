@@ -19,6 +19,7 @@ function between(start,end,value){
   if(i<0||j<i)throw Error('Missing web chat integration point '+start)
   html=html.slice(0,i)+value+html.slice(j)
 }
+replace('<section id="people">','<div id="cloudTools"></div><section id="people">')
 if(process.argv[2]==='--local'){
   replace('</style>',read('src/cloud.css')+'</style>')
   replace('<h1>Gabung Chat',read('src/panels.html').split('<dialog id="invitation">')[0]+'<h1>Gabung Chat')
@@ -31,7 +32,7 @@ if(process.argv[2]==='--local'){
     lang=appearance.language`)
   replace("  document.querySelector('header .logo')",`  document.body.append($('look'))
   settingsUI()
-  button($('settings'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
+  button($('cloudTools'),tr('Tampilan','Appearance'),()=>{$('settings').close();$('look').showModal()})
   document.querySelector('header .logo')`)
   new Function(html.split('<script>')[1].split('</script>')[0])
   writeFileSync(process.argv[3],html)
@@ -40,7 +41,6 @@ if(process.argv[2]==='--local'){
 replace('</style>','</style><link rel="stylesheet" href="/cloud.css">')
 replace('<script src="/plyr/plyr.min.js">','<script src="/qr.js"></script><script src="/plyr/plyr.min.js">')
 replace('<h1>Gabung Chat',read('src/panels.html')+'<h1>Gabung Chat')
-replace('<section id="people">','<div id="cloudTools"></div><section id="people">')
 replace('const roomKey=', read('src/cloud.js')+'\nconst roomKey=')
 replace("lang=style.lang||'id'","cloudConfigured=style.configured;lang=appearance.language")
 between("  if(location.protocol==='https:')document.querySelector", "  document.querySelector('header .logo')", "  await setupCloud()\n")

@@ -104,7 +104,6 @@ function connectionError(reason){
 async function setupCloud(){
   for(const id of ['look','invitation'])document.body.append($(id))
   settingsUI()
-  document.querySelector(".brand").after($('roomNotice'))
   $('heading').textContent='Chat'
   document.title=title='Notify · Chat'
   const intro=document.querySelector('#welcome p')

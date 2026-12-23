@@ -297,7 +297,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <div id="log" role="log" aria-live="polite"></div>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
-<div id="mini" hidden><button id="miniPlay"></button><div><span></span><progress max="1" value="0"></progress></div><button id="miniClose" class="soft">✕</button></div>
+<div id="mini" hidden><button id="miniPlay"></button><div><span></span><output id="miniTime"></output><div class="wave" id="miniWave"><input id="miniSeek" type="range" min="0" max="1000" value="0"></div></div><button id="miniClose" class="soft">✕</button></div>
 <div id="transfers" hidden></div>
 <div id="editbar" hidden><span>Edit pesan</span><button id="cancel" class="soft">Batal</button></div>
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
@@ -376,6 +376,8 @@ function prependIcon(item,path,size=20){
   svg.setAttribute('aria-hidden','true')
 }
 const memberIcons={
+  promote:'M5 17l7 -7l7 7 M5 10l7 -7l7 7',
+  demote:'M5 7l7 7l7 -7 M5 14l7 7l7 -7',
   mute:'M3 9h4l5 -4v14l-5 -4H3z M16 9.5l5 5 M21 9.5l-5 5',
   unmute:'M3 9h4l5 -4v14l-5 -4H3z M16 9a4.5 4.5 0 0 1 0 6 M19 6a8.5 8.5 0 0 1 0 12',
   revoke:'M12 2L4 5v6c0 5 3 8.5 8 11c5 -2.5 8 -6 8 -11V5z M8.5 11.5h7',
@@ -509,8 +511,15 @@ function panel(){
         label.append(' '+tr('Unduh otomatis file baru','Auto-download new files'))
       }
       if(me()?.admin&&!p.admin){
-        const actions=add(line,'div','','memberActions')
-        const control=(icon,label,fn)=>prependIcon(button(actions,label,fn),memberIcons[icon],18)
+        const more=button(item,'•••',()=>actions.showModal())
+        more.className='soft manage'
+        more.ariaLabel=tr('Kelola','Manage')+' '+p.name
+        const actions=add(item,'dialog','','memberActions')
+        const heading=add(actions,'div','','memberTitle')
+        portrait(heading,p)
+        add(heading,'strong',p.name)
+        button(heading,'×',()=>actions.close()).ariaLabel=tr('Tutup','Close')
+        const control=(icon,label,fn)=>prependIcon(button(actions,label,()=>{actions.close();fn()}),memberIcons[icon],18)
         control(p.muted?'unmute':'mute',p.muted?tr('Buka bisu','Unmute'):tr('Bisukan','Mute'),()=>action('mute',p.id,!p.muted))
         control('revoke',tr('Cabut akses','Revoke access'),async()=>{if(await ask(tr('Cabut akses perangkat ini?','Revoke this device?')))action('revoke',p.id)})
         control('kick',tr('Keluarkan','Kick'),async()=>{if(await ask(tr('Blokir alamat peserta ini sampai ruang ditutup?','Block this address until the room ends?')))action('kick',p.id)})
@@ -799,7 +808,8 @@ timeline.addEventListener('scroll',refreshLatest,{passive:true})
 for(const e of ['wheel','touchstart','pointerdown','keydown'])timeline.addEventListener(e,()=>{following=false},{passive:true})
 new ResizeObserver(refreshLatest).observe(timeline)
 function jumpTo(id){
-  const node=nodes.get(id)
+  let node=nodes.get(id)
+  if(!selecting&&node?.classList.contains('extra'))node=node.parentElement.querySelector('.overflowCount')?.closest('article')
   if(!node?.isConnected){toast(tr('Pesan telah dihapus','Message deleted'),'neutral');return}
   following=false
   const pos=node.getBoundingClientRect().top-timeline.getBoundingClientRect().top
@@ -838,7 +848,7 @@ function quoteCard(id,composer=false){
   return ref
 }
 function decorate(el,row){
-  let name=el.querySelector('small')
+  let name=el.querySelector(':scope > small')
   const person=members.find(p=>p.id===row.sender)
   const mine=user.id===row.sender
   const admin=person?.admin??row.admin
@@ -847,7 +857,10 @@ function decorate(el,row){
     const label=(person?.name||row.name)+(admin?' · Admin':'')
     if(name.dataset.label!==label || name.dataset.avatar!==(person?.avatar||'')){
       name.replaceChildren()
-      if(!mine)portrait(name,person||row)
+      if(!mine){
+        el.querySelector(':scope > .portrait')?.remove()
+        portrait(el,person||row)
+      }
       name.append(label)
       name.dataset.label=label
       name.dataset.avatar=person?.avatar||''
@@ -1846,6 +1859,19 @@ function expandMedia(dialog,row,image,footer){
   fit()
 }
 let activeAudio=null,playRequest=0
+const miniBars=Array.from({length:64},(_,i)=>{
+  const bar=add($('miniWave'),'span','')
+  bar.style.height=(18+75*Math.abs(Math.sin(i*1.43)*Math.cos(i*.32)))+'%'
+  return bar
+})
+$('miniSeek').oninput=()=>{
+  if(activeAudio&&Number.isFinite(activeAudio.duration))activeAudio.currentTime=activeAudio.duration*$('miniSeek').value/1000
+}
+function miniState(playing){
+  const button=$('miniPlay')
+  button.textContent=playing?'Ⅱ':'▶'
+  button.ariaLabel=button.title=playing?tr('Jeda','Pause'):tr('Putar','Play')
+}
 function closeMini(){
   playRequest++
   const audio=activeAudio
@@ -1882,33 +1908,34 @@ function voice(el,row,allowed){
   const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
   const refresh=()=>{
     if(!Number.isFinite(audio.duration)||!audio.duration)return
-    if(activeAudio===audio)$('mini').querySelector('progress').value=audio.currentTime/audio.duration
+    if(activeAudio===audio){
+      const ratio=audio.currentTime/audio.duration
+      $('miniSeek').value=1000*ratio
+      $('miniWave').style.setProperty('--position',ratio*100+'%')
+      $('miniTime').textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
+      miniBars.forEach((b,i)=>b.classList.toggle('played',i/miniBars.length<ratio))
+    }
     seek.disabled=false
     seek.value=1000*audio.currentTime/audio.duration
-    wave.style.setProperty('--position',seek.value/10+'%')
     timer.textContent=clock(audio.currentTime)+' / '+clock(audio.duration)
     bars.forEach((b,i)=>b.classList.toggle('played',i/bars.length<seek.value/1000))
   }
   seek.oninput=()=>{audio.currentTime=audio.duration*seek.value/1000;refresh()}
   audio.ontimeupdate=audio.onloadedmetadata=refresh
-  const stop=button(box,'■',()=>{audio.pause();audio.currentTime=0;if(activeAudio===audio)closeMini()})
-  stop.className='stopAudio'
-  stop.ariaLabel=tr('Berhenti','Stop')
   audio.onplay=()=>{
-    box.classList.add('playing')
     for(const other of document.querySelectorAll('audio'))if(other!==audio)other.pause()
     activeAudio=audio
     $('mini').hidden=false
     $('mini').querySelector('span').textContent=row.file
-    $('mini').querySelector('progress').value=0
+    $('miniSeek').ariaLabel=row.file
     $('miniClose').ariaLabel=tr('Tutup','Close')
-    $('miniPlay').textContent=tr('Jeda','Pause')
+    miniState(true)
     refresh()
     play.ariaLabel=play.title=tr('Jeda','Pause')
     play.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>'
   }
   audio.onended=()=>{if(activeAudio===audio)closeMini()}
-  audio.onpause=()=>{box.classList.remove('playing');if(activeAudio===audio)$('miniPlay').textContent=tr('Putar','Play');play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
+  audio.onpause=()=>{if(activeAudio===audio)miniState(false);play.innerHTML=start;play.ariaLabel=play.title=tr('Putar','Play')}
   play.onclick=async()=>{
     const request=++playRequest
     if(!audio.paused){audio.pause();return}
@@ -1997,7 +2024,7 @@ function groupMedia(log,messages){
   const groups=[]
   for(const row of messages){
     const group=groups.at(-1),prev=group?.at(-1)
-    if(visual(prev)&&visual(row)&&group.length<6&&row.sender===prev.sender&&
+    if(visual(prev)&&visual(row)&&row.sender===prev.sender&&
        ((row.album&&row.album===prev.album)||(row.at>=prev.at&&row.at-prev.at<=60000)))group.push(row)
     else groups.push([row])
   }
@@ -2005,6 +2032,8 @@ function groupMedia(log,messages){
     const first=nodes.get(group[0].id)
     const parent=first.parentElement
     if(group.length===1){
+      first.classList.remove('extra')
+      first.querySelector('.overflowCount')?.remove()
       if(parent!==log)parent.before(first)
       continue
     }
@@ -2014,15 +2043,22 @@ function groupMedia(log,messages){
       first.before(album)
     }
     const key=group.map(r=>r.id).join(',')
-    if(album.dataset.ids===key)continue
+    const version=first.querySelector('small')?.dataset
+    if(album.dataset.ids===key && album.senderName===version?.label && album.photo===version?.avatar)continue
+    album.senderName=version?.label
+    album.photo=version?.avatar
     album.dataset.ids=key
-    album.querySelectorAll(':scope > small,:scope > .caption').forEach(n=>n.remove())
+    album.querySelectorAll(':scope > small,:scope > .caption,:scope > .portrait').forEach(n=>n.remove())
     if(group[0].sender!==user.id){
+      portrait(album,members.find(p=>p.id===group[0].sender)||group[0])
       const label=add(album,'small',first.querySelector('small')?.textContent||group[0].name)
       label.style.color=nameColor(group[0]);album.prepend(label)
     }
-    for(const row of group){
+    for(const [index,row] of group.entries()){
       const node=nodes.get(row.id)
+      node.classList.toggle('extra',index>=6)
+      node.querySelector('.overflowCount')?.remove()
+      if(index===5&&group.length>6)add(node.querySelector('.stage'),'div','+'+(group.length-6),'overflowCount')
       if(node.parentElement!==album)album.append(node)
     }
     for(const row of group)if(row.caption)chatText(album,row.caption,'caption')
@@ -2040,7 +2076,7 @@ function display(data){
   field.placeholder=writable?tr('Tulis pesan…','Write a message…'):tr('Hanya baca','Read only')
   count()
   controls()
-  if(data.messages)rows=data.messages
+  if(data.messages){rows=data.messages;if(editing)controls()}
   if($('settings').open)panel()
   if(!data.messages)for(const row of rows)if(row.sender===user.id&&!row.kind&&nodes.has(row.id))decorate(nodes.get(row.id),row)
   const typing=$('typing')
@@ -2220,9 +2256,12 @@ function leave(explicit=true){
 $('leave').onclick=leave
 window.addEventListener('pagehide',()=>stream?.abort())
 window.addEventListener('pageshow',e=>{if(e.persisted&&user)enterSession(user)})
+function canSubmit(text){
+  return !!text.trim()&&(!editing||text.trim()!==find(editing)?.text?.trim())
+}
 function controls(){
   for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
-  $('send').disabled=!writable||busy||!field.value.trim()
+  $('send').disabled=!writable||busy||!canSubmit(field.value)
   $('attach').disabled=!writable||busy||!!editing
   $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(!field.clientWidth){field.measured=null;return}
@@ -2244,7 +2283,7 @@ field.oninput=()=>{
 }
 async function send(){
   const text=field.value
-  if(!user||!writable||busy||!text.trim())return
+  if(!user||!writable||busy||!canSubmit(text))return
   busy=true
   controls()
   const current=stream
@@ -2259,6 +2298,16 @@ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDe
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')
+  function dismiss(){
+    if(!row.isConnected||row.classList.contains('leaving'))return
+    row.classList.add('leaving')
+    const animation=row.animate([{height:row.offsetHeight+'px',opacity:1},{height:'0px',paddingBlock:'0px',marginBottom:'0px',opacity:0}],{
+      duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:210,easing:'ease-out',fill:'forwards'})
+    animation.finished.finally(()=>{
+      row.remove()
+      $('transfers').hidden=!$('transfers').childElementCount
+    })
+  }
   const badge=add(row,'b',file.name.split('.').pop().slice(0,4).toUpperCase())
   const detail=add(row,'div','','detail')
   add(detail,'span',file.name)
@@ -2270,7 +2319,7 @@ function transferRow(file){
   retry.hidden=true
   const cancel=add(row,'button','×','soft')
   cancel.setAttribute('aria-label',tr('Batal','Cancel')+' '+file.name)
-  const task={controller:new AbortController(),row,cancel,file,retry,percent,
+  const task={controller:new AbortController(),row,cancel,file,retry,percent,dismiss,
     update(sent){
       progress.value=sent
       percent.textContent=Math.floor(100*sent/file.size)+'%'
@@ -2279,8 +2328,7 @@ function transferRow(file){
   task.update(0)
   cancel.onclick=()=>{
     task.controller.abort()
-    row.remove()
-    $('transfers').hidden=!$('transfers').childElementCount
+    dismiss()
   }
   return task
 }
@@ -2330,7 +2378,7 @@ async function runBatch(batch,allow,album){
         task.percent.textContent='✓ '+tr('Selesai','Completed')
         task.row.classList.add('complete')
         task.cancel.disabled=false
-        setTimeout(()=>{task.row.remove();$('transfers').hidden=!$('transfers').childElementCount},3500)
+        setTimeout(task.dismiss,3500)
       }catch(err){
         if(task.controller.signal.aborted)continue
         task.cancel.disabled=false

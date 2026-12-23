@@ -50,7 +50,7 @@ replace('  members=data.members','  members=data.members\n  if(!data.invited)clo
 replace('  forgetTicket(user.ticket)','  closeInvite()\n  forgetTicket(user.ticket)')
 replace("if(me()?.admin)button(box,tr('Bubarkan ruang'", "if(user.id==='host')button(box,tr('Bubarkan ruang'")
 replace("if(me()?.admin&&!p.admin){","if(me()?.admin && p.id!=='host' && (!p.admin||user.id==='host')){")
-replace("        control(p.muted?",`        if(user.id==='host')button(actions,p.admin?tr('Turunkan','Demote'):tr('Jadikan admin','Promote'),()=>action('promote',p.id,!p.admin))
+replace("        control(p.muted?",`        if(user.id==='host')control(p.admin?'demote':'promote',p.admin?tr('Turunkan','Demote'):tr('Jadikan admin','Promote'),()=>action('promote',p.id,!p.admin))
         if(!p.admin)control(p.muted?`)
 replace("      if(location.protocol==='https:'){",`      if('WebSocket' in window && failures<2){
         clearTimeout(watchdog)

@@ -115,6 +115,9 @@ export function change(room,u,path,data,store){
       check(!room.users.some(other=>other!==u&&other.name.toLowerCase()===name.toLowerCase()),422)
       check(typeof avatar==='string' && avatar.length<=12000 && (!avatar||/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(avatar)))
       u.name=name
+      for(const message of room.messages){
+        if(message.pinned&&message.sender===u.id)message.name=name
+      }
       u.avatar=avatar
       return
     }
@@ -122,7 +125,8 @@ export function change(room,u,path,data,store){
       check(u.admin,403)
       check(row&&!row.kind,404)
       if(value){
-        check(row.pinned||room.messages.filter(m=>m.pinned).length<3,409)
+        check(row.pinned||room.messages.filter(m=>m.pinned).length<5,409)
+        row.name=room.users.find(member=>member.id===row.sender)?.name??row.name
         row.pinned=true
       }else delete row.pinned
       return

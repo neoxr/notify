@@ -25,7 +25,7 @@ body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 #roomNotice:not([hidden]){background:var(--bg);color:var(--ink);padding:14px;border-radius:var(--corner);overflow-wrap:anywhere;font-size:14px;margin:16px 0 0}
 
 /* Shared chat controls */
-:is(#welcome,#settings,#actions,#profileEdit,#look,#batchConfirm,#uploadPanel,#cloudTools,#invitation) button:not(#swatches button),
+:is(#welcome,#settings,#actions,#profileEdit,#look,#batch,#permanent,#batchConfirm,#uploadPanel,#cloudTools,#invitation) button:not(#swatches button),
 #transfers>div,.pin span,#roomNotice,dialog .person,dialog input:not([type=range],[type=checkbox]),dialog select,dialog textarea,#name,#mini,#message{border-radius:var(--corner)}
 :is(input:not([type=range],[type=checkbox],#code),select,textarea,.pin span){
   transition:box-shadow .22s ease,background .22s ease,border-color .22s ease
@@ -122,3 +122,22 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #miniWave:after{content:"";position:absolute;pointer-events:none;left:var(--position,0%);height:100%;width:2px;background:color-mix(in srgb,var(--action) 60%,var(--ink));border-radius:2px}
 #miniWave input{width:100%;height:100%}
 #miniWave span{min-width:0}
+
+#batch{gap:8px}
+#batchConfirm label:not([hidden]){
+  background:var(--bg);border-radius:var(--corner);padding:13px 15px;
+  gap:12px;line-height:1.4;cursor:pointer;font-weight:500
+}
+#batchConfirm #allUsers{
+  appearance:none;display:grid;place-items:center;flex:none;margin:0;
+  width:21px;height:21px;min-height:0;padding:0;border-radius:min(6px,var(--corner));
+  background:var(--paper);border:1.5px solid var(--muted);cursor:pointer
+}
+#batchConfirm #allUsers:checked{background:var(--action);border-color:var(--action)}
+#batchConfirm #allUsers:checked::before{
+  content:"";width:5px;height:10px;border:solid var(--on);border-width:0 2px 2px 0;
+  transform:translateY(-1px) rotate(45deg)
+}
+#batchConfirm #allUsers:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+#permanent input{display:block;width:100%;margin:16px 0}
+#permanent .panelButtons{flex-wrap:wrap;gap:10px}

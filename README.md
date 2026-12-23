@@ -32,3 +32,11 @@ Jalankan perintah instalasi di atas. Isi .env dengan domain HTTPS tanpa garis mi
 Teruskan HTTPS dan WebSocket ke 127.0.0.1:3000 lewat reverse proxy. Pertahankan Origin dan Authorization, izinkan 1 MiB per permintaan dan timeout 60 detik. Hindari pencatatan URL OAuth dan tiket. Aktifkan TRUST_PROXY=1 hanya jika proxy menimpa X-Real-IP dengan IP asli yang sudah diverifikasi agar pemblokiran dan batas permintaan berlaku per IP.
 
 Buka situs, isi nama, hubungkan Google Drive, lalu buat undangan lewat menu. Tamu bisa buka tautan atau pilih Chat → Cloud di Notify dan masukkan domain serta kode enam karakter. Buat satu undangan untuk setiap perangkat.
+
+### Permanent Cloud invites
+
+Open **Trusted devices → Permanent invite link** as an admin. Copy the URL privately. Anyone with it can join and read retained history. Reopening the panel returns the same URL until an admin revokes the link or revokes a device. Revoking the link leaves current participants connected. The six-character code and QR remain single-use.
+
+Notify 1.11.3 supports verified Android links on `chat.neoxr.eu/r/…`. Other hosts open in the browser and their HTTPS links can be pasted into the Cloud tab. Avoid logging invitation paths.
+
+**Revoke access** permits a fresh invitation. **Kick** blocks the installation and its join IP until the room ends. Shared networks may be affected. Clearing client storage and changing networks can defeat anonymous device identification. Signing out preserves the room. **End room** is available to admins and removes the room, history and invitations immediately. Drive file deletion retries in the background while Drive remains authorized.

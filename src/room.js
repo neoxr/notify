@@ -52,8 +52,10 @@ export function append(room,u,fields,store){
 }
 export function join(room,data,ip,store){
   check(room,410)
-  check(!room.blocked.includes(ip),403)
-  check(room.invite?.until>Date.now() && room.invite.code===data.code,401)
+  const installation=typeof data.installation==='string' && /^[a-f0-9-]{32,36}$/.test(data.installation)?data.installation:null
+  check(!room.blocked.includes(ip) && !(installation && room.blocked.includes(installation)),403)
+  const permanent=typeof room.link==='string' && !!room.link && room.link===data.link
+  check(permanent || (room.invite?.until>Date.now() && room.invite.code===data.code),401)
   const name=cleanName(data.name)
   check(name)
   check(!room.users.some(u=>u.name.toLowerCase()===name.toLowerCase()),422)
@@ -61,8 +63,9 @@ export function join(room,data,ip,store){
   const color=[1,2,3,4,5,6].find(c=>!room.users.some(u=>u.color===c))
   const u=member(name,color,data.android?'Android':'Web')
   u.ip=ip
+  if(installation)u.installation=installation
   room.users.push(u)
-  delete room.invite
+  if(!permanent)delete room.invite
   append(room,u,{kind:'join'},store)
   return u
 }
@@ -129,7 +132,11 @@ export function change(room,u,path,data,store){
       if(op==='mute'){check(!target.admin,403);target.muted=value}
       else if(op==='promote'){target.admin=value;target.muted=false}
       else{
-        if(op==='kick')room.blocked.push(target.ip)
+        if(op==='kick'){
+          room.blocked.push(target.ip)
+          if(target.installation)room.blocked.push(target.installation)
+        }
+        else delete room.link
         delete room.invite
         retire(room,target,store)
       }

@@ -102,7 +102,7 @@ function connectionError(reason){
   return tr(...messages[key])+callback+' ['+key+']'
 }
 async function setupCloud(){
-  for(const id of ['look','invitation'])document.body.append($(id))
+  for(const id of ['look','invitation','permanent'])document.body.append($(id))
   settingsUI()
   $('heading').textContent='Chat'
   document.title=title='Notify · Chat'
@@ -137,6 +137,42 @@ async function signInOwner(){
     enterSession(owner)
     return true
   }catch(e){roomNotice(tr('Sesi Google kedaluwarsa. Hubungkan ulang.','Google session expired. Connect again.'));return false}
+}
+function installationId(){
+  try{
+    const key='notify.cloud.installation'
+    const id=localStorage.getItem(key)||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
+    localStorage.setItem(key,id)
+    return id
+  }catch{return undefined}
+}
+let permanentKey=location.pathname.match(/^[/]r[/]([a-f0-9]{32})$/)?.[1]||''
+async function manageLink(){
+  const dialog=$('permanent'),field=$('permanentUrl')
+  try{
+    const {link}=await post('permanent',{op:'create'})
+    if(!me()?.admin)return
+    field.value=location.origin+'/r/'+link
+    dialog.querySelector('strong').textContent=tr('Tautan undangan permanen','Permanent invite link')
+    dialog.onclose=()=>{field.value=''}
+    const controls=dialog.querySelector('.panelButtons')
+    controls.replaceChildren()
+    button(controls,tr('Tutup','Close'),()=>dialog.close())
+    button(controls,tr('Cabut tautan','Revoke link'),async()=>{
+      try{
+        await post('permanent',{op:'revoke'})
+        dialog.close()
+        toast(tr('Tautan dicabut','Link revoked'))
+      }catch(e){dialog.close();toast(failure(e))}
+    })
+    const copy=button(controls,tr('Salin','Copy'),async()=>{
+      try{await navigator.clipboard.writeText(field.value)}
+      catch{field.select();if(!document.execCommand('copy'))return}
+      copy.textContent=tr('Disalin','Copied')
+    })
+    $('settings').close()
+    dialog.showModal()
+  }catch(e){$('settings').close();toast(failure(e))}
 }
 let inviteTimer
 function closeInvite(){clearTimeout(inviteTimer);$('invitation').close()}

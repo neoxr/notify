@@ -87,18 +87,37 @@ test('Google owner, private room, Android resume, upload, moderation and dissolu
   const guest=await ok(post('join',{code:code2,name:'Reader'}))
   const entry=await ok(post('resume',{ticket:guest.ticket}))
   assert.equal(entry.token,guest.token)
-  await ok(action('promote',guest.id,true))
+  assert.equal((await post('permanent',{op:'create'},guest)).status,403)
   assert.equal((await action('end','',false,guest)).status,403)
-  await ok(action('promote',guest.id,false))
+  const create=async user=>(await ok(post('permanent',{op:'create'},user))).link
+  const link=await create(owner)
+  assert.match(link,/^[0-9a-f]{32}$/)
+  assert.equal(await create(owner),link)
+  assert(!JSON.stringify(await ok(post('sync',{},guest))).includes(link))
+  const joinLink=(link,name)=>post('join',{link,name})
+  const peer=await ok(joinLink(link,'Peer'))
+  await ok(post('permanent',{op:'revoke'},owner))
+  assert.equal((await joinLink(link,'Expired')).status,401)
+  const fresh=await create(owner)
+  assert.notEqual(fresh,link)
+  await ok(action('kick',peer.id))
   await ok(post('leave',{},owner))
   assert.equal((await post('sync',{},owner)).status,401)
   await ok(post('message',{text:'Still here'},guest))
   const reconnected=await login('owner')
   const newOwner=await ok(post('host',{},null,{Cookie:cookie(reconnected)}))
   assert.equal((await ok(post('sync',{},newOwner))).messages.at(-1).text,'Still here')
-  await ok(action('end','',false,newOwner))
+  assert.equal((await joinLink(fresh,'Blocked')).status,403)
+  await ok(post('action',{op:'promote',id:guest.id,value:true},newOwner))
+  assert.equal(await create(guest),fresh)
+  await ok(action('end','',false,guest))
   assert.equal((await post('resume',{ticket:guest.ticket})).status,410)
   assert.equal((await post('resume',{ticket:newOwner.ticket})).status,410)
+  const next=await ok(post('host',{},null,{Cookie:cookie(await login('owner'))}))
+  assert.deepEqual((await ok(post('sync',{},next))).messages,[])
+  const nextKey=await create(next)
+  assert.notEqual(nextKey,fresh)
+  await ok(joinLink(nextKey,'Peer'))
 })
 
 test('request isolation, session reuse, private downloads and room cleanup', async t=>{
@@ -166,4 +185,18 @@ test('OAuth failures return only safe actionable codes and independent browser s
     fault.folder=error
     await callback(await start(),expected)
   }
+})
+
+test('kick follows an installation across IP changes until dissolution',async()=>{
+  const {createRoom,join,change}=await import('../src/room.js')
+  const store={temp(){},list(){return []}}
+  const room=createRoom('Host')
+  const data={name:'Peer',link:'a'.repeat(32),installation:'b'.repeat(32)}
+  room.link=data.link
+  const peer=join(room,data,'192.0.2.1',store)
+  change(room,room.users[0],'/action',{op:'kick',id:peer.id},store)
+  assert.throws(()=>join(room,data,'192.0.2.2',store),e=>e.status===403)
+  const next=createRoom('Host')
+  next.link='c'.repeat(32)
+  assert.equal(join(next,{...data,link:next.link},'192.0.2.2',store).name,'Peer')
 })

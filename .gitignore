@@ -4,3 +4,4 @@ public/
 .dev.vars*
 .env*
 node_modules
+password.txt

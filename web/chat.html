@@ -2,7 +2,7 @@
 <html lang="id">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Notify · Chat</title>
+<title>Notify · LTC Chat</title>
 <link rel="stylesheet" href="/plyr/plyr.css">
 <style>
 @font-face{font-family:Jakarta;src:url(/regular.ttf);font-weight:400;font-display:swap}
@@ -15,6 +15,7 @@ main,dialog{background:var(--paper);color:inherit;border:none;border-radius:26px
 header,footer,.brand,.tools,.composer,.meta,#editbar{display:flex;gap:10px;align-items:center}
 .logo{display:grid;place-items:center;background:var(--action);color:var(--on);border-radius:16px;width:44px;height:44px}
 strong{font-size:18px;letter-spacing:-.6px}
+#ltcIntro{display:block;margin-bottom:8px}
 h1{letter-spacing:-1px;font-size:26px;margin:28px 0 5px}
 p,small,#count,.system,#typing,#editbar{color:var(--muted);font-size:13px;margin:0}
 label{display:block;font-size:13px;font-weight:650;margin:20px 0 7px}
@@ -281,7 +282,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <main id="welcome">
 <div class="brand"><div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17V7Q4 4 7 4H17Q20 4 20 7V14Q20 17 17 17H10L4 21ZM9 10H15"/></svg></div><strong>Notify</strong></div>
 <div id="roomNotice" role="status" hidden></div>
-<h1>Gabung Chat</h1><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
+<h1>Gabung LTC Chat</h1><small id="ltcIntro">LTC adalah singkatan dari Local, Tunnel, dan Cloud, tiga mode chat yang tersedia.</small><p>Kirim pesan dan file lewat Wi-Fi yang sama.</p>
 <form id="join">
 <label for="name">Nama tampilan</label><input id="name" maxlength="32" placeholder="Nama kamu" required autocomplete="nickname">
 <label for="code">Kode dari pembuat ruang</label>
@@ -290,7 +291,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <p>Gunakan Wi-Fi tepercaya. Koneksi HTTP lokal tidak terenkripsi. Semua peserta bisa membaca riwayat dan mengunduh file.</p>
 </main>
 <main id="room" hidden>
-<header><div class="logo"></div><div><strong id="heading">Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
+<header><div class="logo"></div><div><strong id="heading">LTC Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="pins" hidden><button id="pinnedJump" class="soft"><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
@@ -1177,9 +1178,10 @@ const languages={
   "送信",
   "보내기"
  ],
- "Join Chat": [
-  "チャットに参加",
-  "채팅 참여"
+ "LTC stands for Local, Tunnel, and Cloud, the three chat modes.": ["LTC は、3つのチャットモード Local、Tunnel、Cloud の頭文字です。","LTC는 세 가지 채팅 모드인 Local, Tunnel, Cloud의 앞 글자를 딴 이름입니다."],
+ "Join LTC Chat": [
+  "LTC Chat に参加",
+  "LTC Chat 참여"
  ],
  "Send messages and files over the same Wi-Fi.": [
   "同じ Wi-Fi でメッセージとファイルを送信。",
@@ -1261,11 +1263,11 @@ async function configure(){
   }catch{}
   if(en){
     root.lang=lang
-    document.title=title='Notify · '+local('Chat')
-    const labels={'h1':'Join Chat','#welcome p':'Send messages and files over the same Wi-Fi.',
+    document.title=title='Notify · LTC Chat'
+    const labels={'h1':'Join LTC Chat','#ltcIntro':'LTC stands for Local, Tunnel, and Cloud, the three chat modes.','#welcome p':'Send messages and files over the same Wi-Fi.',
       '[for=name]':'Display name','[for=code]':'Invitation code','#enter':'Join room',
       '#welcome p:last-child':'Use trusted Wi-Fi. Local HTTP is unencrypted. Everyone in the room can read its history and download files.',
-      '#heading':'Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
+      '#heading':'LTC Chat','#count':'Connecting…','#leave':'Leave','#editbar span':'Edit message','#cancel':'Cancel',
       '#selectMessages':'Select','#clear':'Clear chat','#done':'Done'}
     for(const [selector,label] of Object.entries(labels))document.querySelector(selector).textContent=local(label)
     $('name').placeholder=local('Your name')
@@ -1466,7 +1468,7 @@ function toast(text,kind='error'){
   const box=$('toast')
   box.className=kind
   box.replaceChildren()
-  const [icon,label]=({error:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',tr('Gagal','Error')],success:['M3 12l5 5L20 5M13 17l8-8',tr('Berhasil','Success')],info:['M3 5h18v14H3z M3 6l9 7 9-7',tr('Pesan baru','New message')],warning:['M12 3L2 20h20L12 3Z M12 9v5m0 3v.1',tr('Perhatian','Warning')],neutral:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8v.1M12 11v5','Chat']})[kind]
+  const [icon,label]=({error:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',tr('Gagal','Error')],success:['M3 12l5 5L20 5M13 17l8-8',tr('Berhasil','Success')],info:['M3 5h18v14H3z M3 6l9 7 9-7',tr('Pesan baru','New message')],warning:['M12 3L2 20h20L12 3Z M12 9v5m0 3v.1',tr('Perhatian','Warning')],neutral:['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8v.1M12 11v5','LTC Chat']})[kind]
   prependIcon(add(box,'b',''),icon,22)
   const detail=add(box,'div','')
   add(detail,'strong',label)

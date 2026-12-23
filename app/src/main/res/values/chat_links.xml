@@ -1,0 +1,5 @@
+<resources>
+    <!-- Android 8.0 AOSP can crash its statement service during install. Keep
+         the regular HTTPS intent chooser on that version. -->
+    <bool name="verify_chat_links">false</bool>
+</resources>

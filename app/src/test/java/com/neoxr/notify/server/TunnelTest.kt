@@ -9,6 +9,13 @@ import org.junit.Test
 
 class TunnelTest {
     private val origin="https://chat.example.com"
+    @Test fun cloudInviteRequiresTrustedFormat(){
+        assertEquals(origin to "A2BC99",cloudInvitation(" https://CHAT.example.com/#a2bc99 "))
+        for(link in listOf(origin,"$origin/#123456","$origin/path#A2BC99","$origin/#A2BC99#X",
+            "http://192.168.1.2:7777/#A2BC99","https://user@chat.example.com/#A2BC99")){
+            assertNull(link,cloudInvitation(link))
+        }
+    }
     @Test fun validateModes(){
         assertEquals(origin,roomOrigin("https://CHAT.example.com:443/"))
         assertEquals("https://one.trycloudflare.com",roomOrigin("https://one.trycloudflare.com"))

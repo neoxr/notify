@@ -17,6 +17,8 @@ Turn webhooks into Android notifications. Start with a phone and a computer on t
 
 [Share one webhook across phones](docs/SHARING.md#english) · [LAN chat and file transfers](docs/SHARING.md#lan-chat) · [Cloudflare Tunnel](docs/SHARING.md#cloudflare-tunnel)
 
+**Cloud Chat** · [Set up the Google Drive Worker](https://github.com/neoxr/notify/tree/worker/cloud-chat#english). In **Chat → Cloud**, scan the QR, paste an invitation link or enter the HTTPS origin and six-character code. Only the owner connects Google Drive in the browser.
+
 ### Install and update
 
 [Download the latest stable APK](https://github.com/neoxr/notify/releases/latest). Each user can use a separate Firebase project and Cloudflare Worker with this one APK. Register `com.neoxr.notify` in Firebase, download the **Android client** file, then open **Home → FCM → Import google-services.json**. Enter your Worker URL and registration token. Keep the Admin SDK private key on Cloudflare only.
@@ -77,6 +79,8 @@ Notify mengubah webhook menjadi notifikasi Android. Coba lewat Wi-Fi yang sama a
 | **FCM** | Notifikasi lewat internet saat server ponsel mati | Google Play services, proyek Firebase sendiri dan Cloudflare Worker dengan D1 |
 
 [Bagikan satu webhook ke beberapa HP](docs/SHARING.md#bahasa-indonesia) · [Chat LAN dan kirim file](docs/SHARING.md#chat-lan) · [Tunnel Cloudflare](docs/SHARING.md#tunnel-cloudflare)
+
+**Cloud Chat** · [Siapkan Worker Google Drive](https://github.com/neoxr/notify/tree/worker/cloud-chat#bahasa-indonesia). Di **Chat → Cloud**, pindai QR, tempel tautan undangan atau isi URL HTTPS dan kode enam karakter. Hanya pemilik yang perlu menghubungkan Google Drive di browser.
 
 ### Instalasi dan pembaruan
 

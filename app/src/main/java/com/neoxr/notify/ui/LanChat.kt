@@ -210,6 +210,8 @@ internal fun LanChat() {
             if(mode=="ended")TextButton({run {LanSession.stopResponder(c)}}){
                 Text(t.tr("Stop notifying offline devices","Berhenti memberi tahu perangkat offline"))
             }
+            var cloud by remember {mutableStateOf(false)}
+            val remote=cloud || tunnel
             var name by remember {mutableStateOf(android.os.Build.MODEL.take(32))}
             var address by remember {mutableStateOf("")}
             var port by remember {mutableStateOf("")}
@@ -219,8 +221,8 @@ internal fun LanChat() {
             val chosen=parseRoomPort(custom,!tunnel)
             val taken=chosen==settings.port
             var rooms by remember {mutableStateOf(listOf<String>())}
-            DisposableEffect(tunnel){
-                val stop=if(!tunnel)discover(c){rooms=it} else null
+            DisposableEffect(remote){
+                val stop=if(!remote)discover(c){rooms=it} else null
                 onDispose {stop?.invoke()}
             }
             var code by remember {mutableStateOf("")}
@@ -241,8 +243,8 @@ internal fun LanChat() {
                     val key=URI(value).fragment.orEmpty()
                     require(validCode(key))
                     val target=roomOrigin(value.substringBefore('#'))
-                    require(target.startsWith("https://")==tunnel)
-                    if(tunnel)publicUrl=target else {
+                    require(target.startsWith("https://")==remote)
+                    if(remote)publicUrl=target else {
                         address=target
                         port=URI(target).port.toString()
                     }
@@ -253,12 +255,27 @@ internal fun LanChat() {
                 }.onFailure {status=t.tr("Invalid QR or wrong connection mode","QR salah atau mode koneksi tidak cocok")}
             }
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                RoomMode(tunnel){tunnel=it;code="";address="";status=""}
-                if(tunnel)TunnelAddress(publicUrl){publicUrl=it;status=""}
+                val local=t.tr("Local","Lokal")
+                val selected=when {cloud->"Cloud"; tunnel->"Tunnel"; else->local}
+                Chips(listOf(local,"Tunnel","Cloud"),selected){ option->
+                    if(option!=selected){
+                        cloud=option=="Cloud"
+                        tunnel=option=="Tunnel"
+                        publicUrl="";code="";address="";status=""
+                    }
+                }
+                if(cloud){
+                    CloudAddress(publicUrl){value->
+                        val invite=cloudInvitation(value)
+                        publicUrl=invite?.first ?: value
+                        if(invite!=null)code=invite.second
+                        status=""
+                    }
+                }else if(tunnel)TunnelAddress(publicUrl){publicUrl=it;status=""}
                 else Text(t.tr("Use trusted Wi-Fi only. Local HTTP is unencrypted. Everyone in the room can see its files and messages.",
                     "Gunakan Wi-Fi tepercaya. HTTP lokal tidak terenkripsi. Semua peserta bisa melihat pesan dan file."),style=MaterialTheme.typography.bodySmall)
                 Field(t.tr("Display name","Nama tampilan"),name){name=it.take(32)}
-                Panel(t.tr("Create room","Buat ruang")) {
+                if(!cloud)Panel(t.tr("Create room","Buat ruang")) {
                     Text(t.tr("Keeps 100 entries and 10 GiB. Oldest entries are removed first. Restarts automatically after reboot.",
                         "Menyimpan 100 entri dan 10 GiB. Entri terlama dihapus lebih dulu. Server aktif kembali setelah HP dinyalakan."),style=MaterialTheme.typography.bodySmall)
                     if(!tunnel)Text(if(ips.isEmpty()) t.tr("Connect to Wi-Fi or enable your hotspot.","Hubungkan Wi-Fi atau aktifkan hotspot.")
@@ -275,18 +292,20 @@ internal fun LanChat() {
                     }
                 }
                 Panel(t.tr("Join room","Gabung ruang")) {
-                    if(tunnel)Text(t.tr("Scan the host QR or use the HTTPS URL above and the pairing code.","Pindai QR host atau gunakan URL HTTPS di atas dan kode pairing."),style=MaterialTheme.typography.bodySmall)
+                    if(cloud)Text(t.tr("Scan the web invite or paste the invite link. You can also enter the Worker URL and six-character code.",
+                        "Pindai QR dari web atau tempel tautan undangan. Bisa juga pakai URL Worker dan kode enam karakter."),style=MaterialTheme.typography.bodySmall)
+                    else if(tunnel)Text(t.tr("Scan the host QR or use the HTTPS URL above and the pairing code.","Pindai QR host atau gunakan URL HTTPS di atas dan kode pairing."),style=MaterialTheme.typography.bodySmall)
                     else Text(t.tr("Guests only need the same Wi-Fi. Scan a QR or enter the port and code.",
                         "Tamu cukup memakai Wi-Fi yang sama. Pindai QR atau masukkan port dan kode."),style=MaterialTheme.typography.bodySmall)
-                    ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),t.tr("From the host phone","Dari HP pembuat ruang")) {if(!busy)scan=true}
-                    if(!tunnel)PortField(port,false,false){port=it;address="";status=""}
+                    ShareAction(R.drawable.line_scan,t.tr("Scan QR","Pindai QR"),if(cloud)t.tr("From Cloud Chat","Dari Cloud Chat") else t.tr("From the host phone","Dari HP pembuat ruang")) {if(!busy)scan=true}
+                    if(!remote)PortField(port,false,false){port=it;address="";status=""}
                     val matches=rooms.filter {it.endsWith(":$port")}
-                    val origin=if(tunnel)endpoint else address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
-                    if(!tunnel && origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
-                    else if(!tunnel)Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
+                    val origin=if(remote)endpoint else address.ifEmpty {matches.singleOrNull().orEmpty()}.ifBlank {null}
+                    if(!remote && origin!=null) Text(origin,style=MaterialTheme.typography.labelMedium)
+                    else if(!remote)Text(t.tr("Looking for a room… Use QR if discovery is blocked.","Mencari ruang… Gunakan QR jika pencarian diblokir."),style=MaterialTheme.typography.bodySmall)
                     PairingInput(code){code=it}
                     Button({run {LanSession.join(c,RoomClient(requireNotNull(origin)).join(code,name.trim()))}},
-                        Modifier.fillMaxWidth(),enabled=!busy && (tunnel || parseRoomPort(port)!=null) && origin!=null && name.isNotBlank() && validCode(code)) {
+                        Modifier.fillMaxWidth(),enabled=!busy && (remote || parseRoomPort(port)!=null) && origin!=null && name.isNotBlank() && validCode(code)) {
                         Text(t.tr("Join","Gabung"))
                     }
                 }
@@ -926,6 +945,25 @@ private fun TunnelCommand(port:Int){
     Text(t.tr("Run in Termux on this phone, then paste the HTTPS URL above. Keep cloudflared running.",
         "Jalankan di Termux pada HP ini, lalu tempel URL HTTPS di atas. Biarkan cloudflared berjalan."),style=MaterialTheme.typography.bodySmall)
     EndpointRow("cloudflared tunnel --url http://127.0.0.1:$port")
+}
+
+@Composable
+private fun CloudAddress(value:String,change:(String)->Unit){
+    val t=LocalStrings.current
+    val browser=androidx.compose.ui.platform.LocalUriHandler.current
+    val origin=tunnelOrigin(value)
+    OutlinedTextField(value,{change(it.trim().take(280))},Modifier.fillMaxWidth(),singleLine=true,
+        label={Text(t.tr("Worker URL or invite link","URL Worker atau tautan undangan"))},
+        placeholder={Text("https://chat.example.com")},isError=value.isNotEmpty() && origin==null,
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
+        shape=MaterialTheme.shapes.small,colors=notifyFieldColors())
+    Text(t.tr("Only join a trusted Worker. The owner connects Google Drive on the web. Guests do not need a Google account.",
+        "Gunakan Worker tepercaya. Pemilik menghubungkan Google Drive di web. Tamu tidak perlu akun Google."),style=MaterialTheme.typography.bodySmall)
+    var failed by remember(value){mutableStateOf(false)}
+    if(failed)Text(t.tr("Could not open browser","Gagal membuka browser"),color=MaterialTheme.colorScheme.error)
+    TextButton({origin?.let {failed=runCatching {browser.openUri(it)}.isFailure}},enabled=origin!=null){
+        Text(t.tr("Open Cloud Chat in browser","Buka Cloud Chat di browser"))
+    }
 }
 
 @Composable

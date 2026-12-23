@@ -13,6 +13,15 @@ internal fun tunnelOrigin(raw:String):String?=runCatching {
     "https://$name"
 }.getOrNull()
 
+// The invite code stays in the fragment. Only send it in the join request.
+internal fun cloudInvitation(raw:String):Pair<String,String>? {
+    val link=raw.trim()
+    val code=link.substringAfter('#',"").uppercase()
+    if(!com.neoxr.notify.push.validCode(code))return null
+    val origin=tunnelOrigin(link.substringBefore('#')) ?: return null
+    return origin to code
+}
+
 // Trust Cloudflare's client address only on the loopback-only, explicitly configured origin.
 internal fun roomPeer(peer:String,local:String,tunnel:String,headers:Map<String,String>):String? {
     val forwarded=headers["cf-connecting-ip"]

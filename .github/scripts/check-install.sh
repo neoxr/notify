@@ -109,6 +109,11 @@ if [[ -n "${2:-}" ]]; then
 fi
 tap home Chat
 screen chat "Create room"
+tap chat Cloud
+screen cloud-chat "Worker URL or invite link"
+if grep -Fq 'Create room' preview/cloud-chat.xml; then exit 1; fi
+tap cloud-chat Local
+screen chat-local "Create room"
 screen chat-network "Start room" scroll
 if grep -Fq "Open Network" preview/chat-network.xml; then exit 1; fi
 tap chat-network Home

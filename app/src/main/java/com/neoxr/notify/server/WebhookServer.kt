@@ -72,7 +72,7 @@ class WebhookServer(
         serverSocket = socket
         running = true
         acceptThread = Thread({
-            while (running) {
+            while (running && !socket.isClosed) {
                 try {
                     val client = socket.accept()
                     clients.add(client)
@@ -98,12 +98,19 @@ class WebhookServer(
         running = false
         runCatching { serverSocket?.close() }
         serverSocket = null
+        // A blocked accept can retain the listening socket briefly after close.
+        // Wait for it to return before a replacement server binds the same port.
+        val listener = acceptThread
+        acceptThread = null
+        if (listener != null && listener !== Thread.currentThread()) {
+            try { listener.join(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
         workers?.shutdownNow()
         workers = null
         clients.forEach { runCatching { it.close() } }
         clients.clear()
-        acceptThread?.interrupt()
-        acceptThread = null
     }
 
     private fun handle(client: Socket) {

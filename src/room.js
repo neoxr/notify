@@ -42,10 +42,13 @@ export function append(room,u,fields,store){
   room.messages.push(row)
   // Keep snapshots below Android's 3 MiB limit and SQLite's single-row limit.
   const drop=new Set()
-  let chars=0
+  const pins=room.messages.filter(m=>m.pinned)
+  let count=pins.length,chars=pins.reduce((sum,m)=>sum+JSON.stringify(m).length,0)
   for(let i=room.messages.length-1;i>=0;i--){
+    if(room.messages[i].pinned)continue
+    count++
     chars+=JSON.stringify(room.messages[i]).length
-    if(chars>260000 || room.messages.length-i>500)drop.add(room.messages[i].id)
+    if(chars>260000 || count>500)drop.add(room.messages[i].id)
   }
   if(drop.size)remove(room,drop,store)
   return row
@@ -69,11 +72,11 @@ export function join(room,data,ip,store){
   append(room,u,{kind:'join'},store)
   return u
 }
-export function retire(room,u,store,status=401){
+export function retire(room,u,store,status=401,kind="leave",actor){
   store.temp('retired',u.ticket,{token:u.token,status,device:u.device},30*86400)
   room.users=room.users.filter(p=>p!==u)
   for(const part of store.list('part'))if(part.owner===u.token)store.discard(part)
-  if(status!==410)append(room,u,{kind:'leave'},store)
+  if(status!==410)append(room,u,{kind,actor},store)
 }
 export function change(room,u,path,data,store){
   const op=data.op,id=data.id,value=data.value===true
@@ -115,6 +118,14 @@ export function change(room,u,path,data,store){
       u.avatar=avatar
       return
     }
+    case 'pin':
+      check(u.admin,403)
+      check(row&&!row.kind,404)
+      if(value){
+        check(row.pinned||room.messages.filter(m=>m.pinned).length<3,409)
+        row.pinned=true
+      }else delete row.pinned
+      return
     case 'read':
       if(row)u.read=Math.max(u.read,row.seq)
       return
@@ -138,7 +149,7 @@ export function change(room,u,path,data,store){
         }
         else delete room.link
         delete room.invite
-        retire(room,target,store)
+        retire(room,target,store,401,op,u.name)
       }
       return
     case 'deleteMany':case 'hideMany':case 'delete':case 'hide':{

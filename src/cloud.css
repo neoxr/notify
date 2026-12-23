@@ -141,3 +141,24 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #batchConfirm #allUsers:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #permanent input{display:block;width:100%;margin:16px 0}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
+
+#room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}
+#pins{display:flex;gap:6px;align-items:center;padding-block:6px;background:var(--paper)}
+#pins button{border-radius:var(--corner);margin:0;padding:10px;display:flex;align-items:center;gap:12px}
+#pinnedJump{flex:1;min-width:0;text-align:left}
+#pinnedJump svg{flex:none}
+#pinnedJump>span{min-width:0}
+#pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#pinnedJump strong{font-size:12px;color:var(--muted);margin-bottom:2px}
+#pinnedJump span span{font-weight:500;font-size:14px}
+.adminLabel::after{content:' ✦';display:inline-block;margin-left:.3em;opacity:.6}
+#handoff a{display:block;text-align:center;font-weight:600;line-height:1.5;padding:12px;margin-top:18px;background:var(--action);color:var(--on);border-radius:var(--corner);text-decoration:none}
+#handoff button{border-radius:var(--corner);width:100%;margin-top:10px}
+@media(prefers-reduced-motion:no-preference){
+  .adminLabel::after{animation:shimmer 3.6s ease-in-out infinite}
+  @keyframes shimmer{0%,28%,100%{opacity:.3;transform:scale(.8)}13%{opacity:1;transform:scale(1.1)}}
+  #room :is(#earliest,#latest){transition:top .18s ease,opacity .15s ease,scale .18s ease,display .18s allow-discrete}
+  #room :is(#earliest,#latest)[hidden]{opacity:0;scale:.85;pointer-events:none}
+  @starting-style{#room :is(#earliest,#latest):not([hidden]){opacity:0;scale:.85}}
+}
+@media(max-width:600px){.roomStatus #count{font-size:11px}}

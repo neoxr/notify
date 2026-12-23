@@ -147,9 +147,6 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #pins button{border-radius:var(--corner);margin:0;padding:10px;display:flex;align-items:center;gap:12px}
 #pinnedJump{flex:1;min-width:0;text-align:left}
 #pinnedJump svg{flex:none}
-#pinRail{display:flex;flex:none;flex-direction:column;gap:2px;width:3px;height:36px}
-#pinRail i{flex:1;border-radius:3px;background:color-mix(in srgb,var(--ink) 20%,transparent);transition:background .16s ease}
-#pinRail .current{background:var(--action)}
 #pinnedJump>span{min-width:0}
 #pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #pinnedJump strong{font-size:12px;color:var(--muted);margin-bottom:2px}

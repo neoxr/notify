@@ -146,6 +146,43 @@ const path=require('node:path')
     assert.equal(await page.evaluate(()=>[...document.querySelectorAll('audio')].filter(a=>!a.paused).length),1)
     await page.click('#miniClose')
     assert.equal(await page.evaluate(()=>document.querySelector('.voice audio').paused),true)
+    const uploads=[]
+    await page.route('**/file',route=>{
+      uploads.push(route.request().headers()['x-quote'])
+      return route.fulfill({status:200,body:''})
+    })
+    const replyId='11111111-1111-4111-8111-111111111111'
+    const layout=await page.evaluate(id=>{
+      writable=true
+      const original={id,file:'music.opus',type:'audio/opus',sender:'host',name:'User',pinned:true,at:Date.now()}
+      const group=rows.slice(0,2).map(row=>({...row,quote:id}))
+      rows=[original,...group]
+      members=[{id:'host',admin:true,name:'User'}]
+      refreshPins()
+      controls()
+      const log=$('log')
+      for(const row of group)decorate(nodes.get(row.id),row)
+      groupMedia(log,group)
+      const album=nodes.get(group[0].id).closest('.album')
+      beginReply(original)
+      const example=add(log,'article','','mine')
+      renderText(example,{text:'example',at:Date.now()},true)
+      const bubble=example.querySelector('.bubble')
+      return [album.querySelectorAll('blockquote').length,album.querySelector('blockquote span').textContent,
+        !!album.querySelector('blockquote svg'),getComputedStyle(bubble).padding,
+        getComputedStyle(bubble,'::after').clipPath.startsWith('polygon'),$('pins').clientHeight<=48]
+    },replyId)
+    assert.deepEqual(layout,[1,'music.opus',true,'10px',true,true])
+    for(const [button,name,mime] of [['camera','test.jpg','image/jpeg'],['attach','example.pdf','application/pdf']]){
+      await page.evaluate(()=>beginReply(rows[0]))
+      const [picker]=await Promise.all([page.waitForEvent('filechooser'),page.click('#'+button)])
+      assert.equal(await picker.element().getAttribute('accept'),button==='camera'?'image/*,video/*':null)
+      await picker.setFiles({name,mimeType:mime,buffer:Buffer.from('sample')})
+      await page.click('#uploadNow')
+      await page.waitForFunction(()=>!busy&&!quote)
+    }
+    assert.deepEqual(uploads,[replyId,replyId])
+    console.log('PASS: compact pin, speech tail, SVG, album quote, media and document replies')
     console.log('PASS: overflow download, view-only slide, audio transfer and progress')
 
     console.log('PASS: Android intent, browser fallback, no duplicate joins and album overflow')

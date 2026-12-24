@@ -10,9 +10,16 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,14 +31,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.neoxr.notify.R
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +109,16 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
         androidx.compose.ui.window.Dialog(onDismissRequest={preview=null},
             properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
             var full by remember(item){mutableStateOf<Bitmap?>(null)}
+            var edited by remember(item){mutableStateOf(false)}
+            val undoStack=remember(item){mutableStateListOf<Bitmap>()}
+            var tool by remember(item){mutableStateOf(EditTool.None)}
+            var drawColor by remember(item){mutableStateOf(Color.Red)}
+            var liveStroke by remember(item){mutableStateOf<List<Offset>>(emptyList())}
+            var cropLeft by remember(item){mutableFloatStateOf(0.1f)}
+            var cropTop by remember(item){mutableFloatStateOf(0.1f)}
+            var cropRight by remember(item){mutableFloatStateOf(0.9f)}
+            var cropBottom by remember(item){mutableFloatStateOf(0.9f)}
+            var canvasSize by remember(item){mutableStateOf(IntSize.Zero)}
             var videoFailed by remember(item){mutableStateOf(false)}
             val playback=if(item.video)rememberVideo(context,item.uri){videoFailed=true} else null
             if(!item.video)LaunchedEffect(item){
@@ -101,15 +128,167 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                     }.getOrNull()
                 }
             }
+            fun pushEdit(next:Bitmap) {
+                full?.let {undoStack.add(it)}
+                full=next
+                edited=true
+            }
+            val editColors=listOf(Color.White,Color(0xFFFF3B30),Color(0xFFFFCC00),Color(0xFF34C759),Color(0xFF007AFF),Color.Black)
             Surface(color=Color.Black,contentColor=Color.White){
                 Column(Modifier.fillMaxSize().systemBarsPadding()){
-                    Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         IconButton({preview=null}){Icon(painterResource(R.drawable.chat_cancel),t.tr("Close","Tutup"),tint=Color.White)}
+                        if(selected.isNotEmpty()){
+                            Text(t.tr("${selected.size} selected","${selected.size} dipilih"),
+                                color=Color.White.copy(alpha=.9f),style=MaterialTheme.typography.labelLarge)
+                        }
                         Spacer(Modifier.weight(1f))
+                        if(!item.video && full!=null){
+                            val activeBg=colors.tertiary
+                            val idleTint=Color.White
+                            IconButton({
+                                tool=if(tool==EditTool.Crop) EditTool.None else {
+                                    cropLeft=0.1f;cropTop=0.1f;cropRight=0.9f;cropBottom=0.9f
+                                    EditTool.Crop
+                                }
+                            },Modifier.background(if(tool==EditTool.Crop) activeBg else Color.Transparent,CircleShape)){
+                                Icon(painterResource(R.drawable.chat_crop),t.tr("Crop","Potong"),Modifier.size(20.dp),
+                                    tint=if(tool==EditTool.Crop) colors.onTertiary else idleTint)
+                            }
+                            IconButton({
+                                tool=if(tool==EditTool.Draw) EditTool.None else EditTool.Draw
+                            },Modifier.background(if(tool==EditTool.Draw) activeBg else Color.Transparent,CircleShape)){
+                                Icon(painterResource(R.drawable.chat_draw),t.tr("Draw","Coretan"),Modifier.size(20.dp),
+                                    tint=if(tool==EditTool.Draw) colors.onTertiary else idleTint)
+                            }
+                            IconButton({
+                                tool=if(tool==EditTool.Censor) EditTool.None else EditTool.Censor
+                            },Modifier.background(if(tool==EditTool.Censor) activeBg else Color.Transparent,CircleShape)){
+                                Icon(painterResource(R.drawable.chat_censor),t.tr("Censor","Sensor"),Modifier.size(20.dp),
+                                    tint=if(tool==EditTool.Censor) colors.onTertiary else idleTint)
+                            }
+                            IconButton({
+                                full?.let {pushEdit(rotateBitmap(it,90f))}
+                                tool=EditTool.None
+                            }){
+                                Icon(painterResource(R.drawable.chat_rotate),t.tr("Rotate","Putar"),Modifier.size(20.dp),tint=idleTint)
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible=!item.video && full!=null && (tool!=EditTool.None || undoStack.isNotEmpty()),
+                        enter=expandVertically(tween(200,easing=FastOutSlowInEasing))+fadeIn(tween(180)),
+                        exit=shrinkVertically(tween(160))+fadeOut(tween(140))){
+                        Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha=.72f)).padding(horizontal=14.dp,vertical=8.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            if(tool==EditTool.Draw){
+                                editColors.forEach {swatch->
+                                    val chosen=drawColor==swatch
+                                    Box(Modifier.size(if(chosen)26.dp else 22.dp).clip(CircleShape).background(swatch)
+                                        .border(if(chosen)2.dp else 1.dp,Color.White,CircleShape)
+                                        .clickable {drawColor=swatch})
+                                }
+                            } else if(tool==EditTool.Crop){
+                                Text(t.tr("Drag to crop","Seret untuk memotong"),style=MaterialTheme.typography.labelMedium,color=Color.White.copy(alpha=.85f))
+                                Spacer(Modifier.weight(1f))
+                                TextButton({tool=EditTool.None}){Text(t.tr("Cancel","Batal"),color=Color.White)}
+                                TextButton({
+                                    full?.let {pushEdit(cropBitmap(it,cropLeft,cropTop,cropRight,cropBottom))}
+                                    tool=EditTool.None
+                                }){Text(t.tr("Apply","Terapkan"),color=colors.tertiary)}
+                            } else if(tool==EditTool.Censor){
+                                Text(t.tr("Brush to censor","Usap untuk sensor"),style=MaterialTheme.typography.labelMedium,color=Color.White.copy(alpha=.85f))
+                            }
+                            if(tool!=EditTool.Crop && undoStack.isNotEmpty()){
+                                Spacer(Modifier.weight(1f))
+                                TextButton({
+                                    full=undoStack.removeAt(undoStack.lastIndex)
+                                    if(undoStack.isEmpty()) edited=false
+                                }){Text(t.tr("Undo","Urungkan"),color=Color.White)}
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged {canvasSize=it},contentAlignment=Alignment.Center){
+                        when {
+                            item.video && playback!=null && !videoFailed -> ChatVideo(playback)
+                            item.video && videoFailed -> Text(t.tr("Preview unavailable","Pratinjau tidak tersedia"),color=Color.White)
+                            full!=null -> {
+                                val bmp=full!!
+                                val aspect=bmp.width.toFloat()/bmp.height.coerceAtLeast(1)
+                                Box(Modifier.aspectRatio(aspect).fillMaxSize().pointerInput(tool,drawColor,bmp){
+                                    if(tool==EditTool.None) return@pointerInput
+                                    var cropStart=Offset.Zero
+                                    detectDragGestures(
+                                        onDragStart={pos->
+                                            if(size.width<=0 || size.height<=0) return@detectDragGestures
+                                            val norm=Offset((pos.x/size.width).coerceIn(0f,1f),(pos.y/size.height).coerceIn(0f,1f))
+                                            if(tool==EditTool.Crop){
+                                                cropStart=norm
+                                                cropLeft=norm.x;cropTop=norm.y;cropRight=norm.x;cropBottom=norm.y
+                                            } else {
+                                                liveStroke=listOf(norm)
+                                            }
+                                        },
+                                        onDrag={change,_->
+                                            change.consume()
+                                            if(size.width<=0 || size.height<=0) return@detectDragGestures
+                                            val norm=Offset((change.position.x/size.width).coerceIn(0f,1f),(change.position.y/size.height).coerceIn(0f,1f))
+                                            if(tool==EditTool.Crop){
+                                                cropLeft=minOf(cropStart.x,norm.x)
+                                                cropTop=minOf(cropStart.y,norm.y)
+                                                cropRight=maxOf(cropStart.x,norm.x)
+                                                cropBottom=maxOf(cropStart.y,norm.y)
+                                            } else {
+                                                liveStroke=liveStroke+norm
+                                            }
+                                        },
+                                        onDragEnd={
+                                            if(tool==EditTool.Draw && liveStroke.isNotEmpty()){
+                                                pushEdit(applyDrawStroke(bmp,liveStroke,drawColor.toArgb()))
+                                                liveStroke=emptyList()
+                                            } else if(tool==EditTool.Censor && liveStroke.isNotEmpty()){
+                                                pushEdit(applyCensorStrokes(bmp,liveStroke))
+                                                liveStroke=emptyList()
+                                            }
+                                        },
+                                        onDragCancel={liveStroke=emptyList()}
+                                    )
+                                }){
+                                    Image(bmp.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                                    if(tool==EditTool.Crop){
+                                        Canvas(Modifier.fillMaxSize()){
+                                            val l=cropLeft*size.width
+                                            val top=cropTop*size.height
+                                            val r=cropRight*size.width
+                                            val b=cropBottom*size.height
+                                            val shade=Color.Black.copy(alpha=.55f)
+                                            drawRect(shade,Offset.Zero,Size(size.width,top))
+                                            drawRect(shade,Offset(0f,b),Size(size.width,size.height-b))
+                                            drawRect(shade,Offset(0f,top),Size(l,b-top))
+                                            drawRect(shade,Offset(r,top),Size(size.width-r,b-top))
+                                            drawRect(Color.White,Offset(l,top),Size((r-l).coerceAtLeast(1f),(b-top).coerceAtLeast(1f)),style=Stroke(width=2.dp.toPx()))
+                                        }
+                                    } else if(liveStroke.isNotEmpty()){
+                                        Canvas(Modifier.fillMaxSize()){
+                                            val path=Path().apply {
+                                                moveTo(liveStroke.first().x*size.width,liveStroke.first().y*size.height)
+                                                for(i in 1 until liveStroke.size) lineTo(liveStroke[i].x*size.width,liveStroke[i].y*size.height)
+                                            }
+                                            drawPath(path,
+                                                color=if(tool==EditTool.Censor) Color.White.copy(alpha=.65f) else drawColor,
+                                                style=Stroke(width=if(tool==EditTool.Censor) 22.dp.toPx() else 5.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                                        }
+                                    }
+                                }
+                            }
+                            else -> CircularProgressIndicator(color=Color.White)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         val idx=selected.indexOf(item.uri)
                         TextButton({if(idx<0)selected.add(item.uri) else selected.remove(item.uri)}){
                             Text(if(idx>=0)t.tr("Selected (${idx+1})","Dipilih (${idx+1})") else t.tr("Select","Pilih"),color=colors.tertiary)
                         }
+                        Spacer(Modifier.weight(1f))
                         FilledIconButton({viewOnly=!viewOnly},shape=CircleShape,
                             colors=IconButtonDefaults.filledIconButtonColors(
                                 containerColor=if(viewOnly)colors.tertiary else colors.secondaryContainer,
@@ -117,20 +296,17 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
                         }
                         FilledIconButton({
-                            val targets=if(selected.isEmpty()) listOf(item.uri) else selected.toList()
+                            val editedUri=if(edited && full!=null) runCatching {saveEditedBitmap(context,full!!)}.getOrNull() else null
+                            val targets=when {
+                                selected.isEmpty() -> listOf(editedUri ?: item.uri)
+                                editedUri!=null -> selected.map {if(it==item.uri) editedUri else it}.let {if(item.uri in selected) it else it+editedUri}
+                                else -> selected.toList()
+                            }
                             preview=null
                             send(caption.trim(),targets,!viewOnly)
                         },shape=CircleShape,
                             colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
                             Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim"),Modifier.size(20.dp))
-                        }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
-                        when {
-                            item.video && playback!=null && !videoFailed -> ChatVideo(playback)
-                            item.video && videoFailed -> Text(t.tr("Preview unavailable","Pratinjau tidak tersedia"),color=Color.White)
-                            full!=null -> Image(full!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                            else -> CircularProgressIndicator(color=Color.White)
                         }
                     }
                 }
@@ -140,7 +316,15 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
     ModalBottomSheet(onDismissRequest=dismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
-                Text(t.tr("Recent media","Media terbaru"),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                Column(Modifier.weight(1f)){
+                    Text(t.tr("Recent media","Media terbaru"),style=MaterialTheme.typography.titleMedium)
+                    AnimatedVisibility(visible=selected.isNotEmpty(),
+                        enter=expandVertically(tween(200,easing=FastOutSlowInEasing))+fadeIn(tween(180)),
+                        exit=shrinkVertically(tween(160))+fadeOut(tween(140))){
+                        Text(t.tr("${selected.size} selected","${selected.size} dipilih"),
+                            color=colors.tertiary,style=MaterialTheme.typography.labelMedium)
+                    }
+                }
                 TextButton(onClick=browse){Text(t.tr("Gallery","Galeri"))}
             }
             when{
@@ -180,7 +364,9 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                     }
                 }
             }
-            if(selected.isNotEmpty()){
+            AnimatedVisibility(visible=selected.isNotEmpty(),
+                enter=expandVertically(tween(240,easing=FastOutSlowInEasing))+fadeIn(tween(220)),
+                exit=shrinkVertically(tween(180,easing=FastOutSlowInEasing))+fadeOut(tween(160))){
                 var focused by remember {mutableStateOf(false)}
                 val fill by animateColorAsState(
                     if(focused)lerp(colors.surface,colors.onSurface,.055f) else colors.surface,

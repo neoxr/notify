@@ -447,7 +447,10 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 }
 #batchConfirm #allUsers:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #permanent input{display:block;width:100%;margin:16px 0}
-:is(#permanent input,#profileName):is(:hover,:focus,:focus-visible){background:var(--bg);box-shadow:none}
+dialog :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea),
+dialog :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea):is(:hover,:focus,:focus-visible,:active),
+#permanent :is(input,#permanentUrl),
+#permanent :is(input,#permanentUrl):is(:hover,:focus,:focus-visible,:active){background:var(--bg);box-shadow:none}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
 
 #room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}

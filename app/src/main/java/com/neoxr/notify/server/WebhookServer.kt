@@ -64,8 +64,9 @@ class WebhookServer(
             runCatching { socket.close() }
             throw e
         }
-        val capacity = if (room==null) 4 else 14
-        val pool = ThreadPoolExecutor(capacity, capacity, 15, TimeUnit.SECONDS, ArrayBlockingQueue(12),
+        val capacity = if (room==null) 4 else ROOM_MEMBER_LIMIT + 16
+        val queueSize = if (room==null) 12 else 64
+        val pool = ThreadPoolExecutor(capacity, capacity, 15, TimeUnit.SECONDS, ArrayBlockingQueue(queueSize),
             java.util.concurrent.ThreadFactory { task -> Thread(task, "webhook-client").apply { isDaemon = true } }
         ).apply { allowCoreThreadTimeOut(true) }
         workers = pool

@@ -415,4 +415,48 @@ class LanRoomTest {
             assertEquals(listOf("keep.bin"),(0 until messages.length()).mapNotNull {messages.getJSONObject(it).optString("file").takeIf(String::isNotEmpty)})
         }
     }
+
+    @Test fun roomSupports250Participants(){
+        val dir=Files.createTempDirectory("room-250").toFile()
+        val origin="https://chat.example.com"
+        LanRoom("127.0.0.1",dir,byteArrayOf(),0,null,origin).use {room->
+            room.start("Host")
+            val port=java.net.URI(room.url).port
+            fun joinAs(index:Int,code:String,name:String):Pair<Int,String> {
+                val body=JSONObject().put("code",code).put("name",name).toString().toByteArray()
+                val ip="${if(index<200) "198.51.100" else "203.0.113"}.${if(index<200) index+1 else index-199}"
+                java.net.Socket("127.0.0.1",port).use {socket->
+                    socket.soTimeout=5000
+                    socket.getOutputStream().write(
+                        ("POST /join HTTP/1.1\r\nHost: chat.example.com\r\nOrigin: $origin\r\nCF-Connecting-IP: $ip\r\n"+
+                            "X-Forwarded-Proto: https\r\nContent-Type: application/json\r\n"+
+                            "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray()+body
+                    )
+                    val response=socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                    val status=response.lineSequence().first().split(' ')[1].toInt()
+                    val json=response.substringAfter("\r\n\r\n")
+                    return status to json
+                }
+            }
+            for(i in 1 until ROOM_MEMBER_LIMIT){
+                val code=room.invite()
+                val (status,_)=joinAs(i,code,"Guest$i")
+                assertEquals("guest $i join status",200,status)
+            }
+            val (overflowStatus,_)=joinAs(ROOM_MEMBER_LIMIT,room.invite(),"Guest250")
+            assertEquals(409,overflowStatus)
+
+            val host=RoomClient(room.url,room.host,"host")
+            val events=LinkedBlockingQueue<JSONObject>()
+            thread(isDaemon=true){runCatching {host.events {events.add(it)}}}
+            val snapshot=requireNotNull(events.poll(5,TimeUnit.SECONDS))
+            host.stopEvents()
+            assertEquals(ROOM_MEMBER_LIMIT,snapshot.getInt("people"))
+            val members=snapshot.getJSONArray("members")
+            assertEquals(ROOM_MEMBER_LIMIT,members.length())
+            for(i in 0 until members.length()){
+                assertTrue(members.getJSONObject(i).getInt("color") in 0..6)
+            }
+        }
+    }
 }

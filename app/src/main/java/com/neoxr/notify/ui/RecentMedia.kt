@@ -390,7 +390,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
                         }
                         FilledIconButton({
-                            if(item.video && playback?.duration ?: 0 > 5000 && (trimStart>0f || trimEnd<playback.duration.toFloat())){
+                            if(item.video && (playback?.duration ?: 0) > 5000 && playback != null && (trimStart>0f || trimEnd<playback.duration.toFloat())){
                                 trimBusy=true
                                 trimFailed=false
                                 trimScope.launch {

@@ -1,6 +1,7 @@
 import {check,uuid} from './google.js'
 
 export const MB=1048576
+export const ROOM_MEMBER_LIMIT=250
 export const cleanName=s=>String(s||'').trim().slice(0,32)
 export const byToken=(room,token)=>room?.users.find(u=>u.token===token)
 export function member(name,color,device='Web'){
@@ -62,8 +63,10 @@ export function join(room,data,ip,store){
   const name=cleanName(data.name)
   check(name)
   check(!room.users.some(u=>u.name.toLowerCase()===name.toLowerCase()),422)
-  check(room.users.length<7,409)
-  const color=[1,2,3,4,5,6].find(c=>!room.users.some(u=>u.color===c))
+  check(room.users.length<ROOM_MEMBER_LIMIT,409)
+  const counts=new Map([1,2,3,4,5,6].map(c=>[c,0]))
+  for(const u of room.users)if(counts.has(u.color))counts.set(u.color,counts.get(u.color)+1)
+  const color=[1,2,3,4,5,6].reduce((best,c)=>counts.get(c)<counts.get(best)?c:best,1)
   const u=member(name,color,data.android?'Android':'Web')
   u.ip=ip
   if(installation)u.installation=installation

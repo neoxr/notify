@@ -1,5 +1,5 @@
 import {GoogleFailure,check,uuid,configured,readCookie,loginCookie,startGoogle,finishGoogle,redirect,Drive} from './google.js'
-import {createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable} from './room.js'
+import {ROOM_MEMBER_LIMIT,createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable} from './room.js'
 import {Store} from './storage.js'
 import {upload,finish} from './media.js'
 
@@ -96,7 +96,7 @@ export class ChatRoom {
     },38000).unref()
     if(!connected)this.broadcast()
     if(cursor===this.version+'/'+this.content){
-      check(this.waiters.size<32,429)
+      check(this.waiters.size<ROOM_MEMBER_LIMIT+16,429)
       await new Promise(resolve=>{
         const wake=()=>{clearTimeout(timer);this.waiters.delete(wake);resolve()}
         const timer=setTimeout(wake,15000)
@@ -195,7 +195,7 @@ export class ChatRoom {
     }
     if(path==='/join'){
       this.rate('join:'+ip,8)
-      this.rate('join',80)
+      this.rate('join',ROOM_MEMBER_LIMIT*2)
       const u=join(room,data,ip,store)
       this.save()
       return json(session(u))

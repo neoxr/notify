@@ -169,7 +169,7 @@ export class ChatRoom {
       const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
       check(match,404)
       let [,mode,id]=match
-      let token=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')
+      let token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
       if(mode==='stream'){
         const ticket=store.get('stream',id)
         check(ticket,401)

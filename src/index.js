@@ -150,7 +150,7 @@ export class ChatRoom {
       if(path==='/live'){
         check(req.headers.get('Upgrade')==='websocket'&&req.headers.get('Origin')===url.origin,403)
         const key=url.searchParams.get('key'),token=store.get('websocket',key)
-        const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
+        const u=byToken(this.room,token)
         check(u,401)
         store.del('websocket',key)
         check(this.sockets().filter(s=>s.deserializeAttachment()===token).length<6,429)
@@ -186,7 +186,7 @@ export class ChatRoom {
         check(ticket,401)
         ;({mode,id,token}=ticket)
       }
-      const u=byToken(this.room,token)
+      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token?.replace(/^Bearer\\s+/i,'')||'')))
       check(u,401)
       const row=this.attachment(u,id,mode)
       return this.drive.media(store.get('file',id),row,mode,req.headers.get('Range'))

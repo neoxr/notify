@@ -247,7 +247,7 @@ article{touch-action:pan-y;transition:transform .12s}
 #room #earliest svg{transform:rotate(180deg)}
 #room :is(#latest,#earliest):is(:active,:focus-visible){opacity:1}
 @media(hover:hover){#room :is(#latest,#earliest):hover{opacity:1}}
-#latest span{position:absolute;top:-7px;right:-7px;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ink);color:var(--paper);font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none}
+#latest span{position:absolute;top:-7px;right:-7px;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--action);color:var(--on);font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none}
 #latest span.wide{font-size:10px}
 blockquote{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;white-space:normal;text-align:left}
 blockquote>div{min-width:0}
@@ -273,6 +273,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 #room blockquote span{opacity:.84;white-space:normal}
 #room blockquote img{border-radius:5px;flex:none}
 #room blockquote span svg{vertical-align:-3px;margin-right:4px}
+#room #editbar blockquote{margin:0}
 #log>article>:is(.bubble,.attachment),#log>.album{position:relative;overflow:visible}
 #log>article>:is(.bubble,.attachment)::after,#log>.album::after{
   content:"";position:absolute;bottom:2px;left:-6px;width:14px;height:12px;

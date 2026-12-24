@@ -217,13 +217,27 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                 Box(Modifier.aspectRatio(aspect).fillMaxSize().pointerInput(tool,drawColor,bmp){
                                     if(tool==EditTool.None) return@pointerInput
                                     var cropStart=Offset.Zero
+                                    var cropStartPosition=Offset.Zero
+                                    var movingCrop=false
+                                    var initialCropLeft=0f
+                                    var initialCropTop=0f
+                                    var initialCropRight=0f
+                                    var initialCropBottom=0f
                                     detectDragGestures(
                                         onDragStart={pos->
                                             if(size.width<=0 || size.height<=0) return@detectDragGestures
                                             val norm=Offset((pos.x/size.width).coerceIn(0f,1f),(pos.y/size.height).coerceIn(0f,1f))
                                             if(tool==EditTool.Crop){
                                                 cropStart=norm
-                                                cropLeft=norm.x;cropTop=norm.y;cropRight=norm.x;cropBottom=norm.y
+                                                cropStartPosition=pos
+                                                movingCrop=norm.x in cropLeft..cropRight && norm.y in cropTop..cropBottom
+                                                initialCropLeft=cropLeft
+                                                initialCropTop=cropTop
+                                                initialCropRight=cropRight
+                                                initialCropBottom=cropBottom
+                                                if(!movingCrop){
+                                                    cropLeft=norm.x;cropTop=norm.y;cropRight=norm.x;cropBottom=norm.y
+                                                }
                                             } else {
                                                 liveStroke=listOf(norm)
                                             }
@@ -233,10 +247,21 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             if(size.width<=0 || size.height<=0) return@detectDragGestures
                                             val norm=Offset((change.position.x/size.width).coerceIn(0f,1f),(change.position.y/size.height).coerceIn(0f,1f))
                                             if(tool==EditTool.Crop){
-                                                cropLeft=minOf(cropStart.x,norm.x)
-                                                cropTop=minOf(cropStart.y,norm.y)
-                                                cropRight=maxOf(cropStart.x,norm.x)
-                                                cropBottom=maxOf(cropStart.y,norm.y)
+                                                if(movingCrop){
+                                                    val width=initialCropRight-initialCropLeft
+                                                    val height=initialCropBottom-initialCropTop
+                                                    val dx=(change.position.x-cropStartPosition.x)/size.width
+                                                    val dy=(change.position.y-cropStartPosition.y)/size.height
+                                                    val left=(initialCropLeft+dx).coerceIn(0f,1f-width)
+                                                    val top=(initialCropTop+dy).coerceIn(0f,1f-height)
+                                                    cropLeft=left;cropTop=top
+                                                    cropRight=left+width;cropBottom=top+height
+                                                } else {
+                                                    cropLeft=minOf(cropStart.x,norm.x)
+                                                    cropTop=minOf(cropStart.y,norm.y)
+                                                    cropRight=maxOf(cropStart.x,norm.x)
+                                                    cropBottom=maxOf(cropStart.y,norm.y)
+                                                }
                                             } else {
                                                 liveStroke=liveStroke+norm
                                             }

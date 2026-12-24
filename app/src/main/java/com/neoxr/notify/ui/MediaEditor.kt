@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.compose.ui.geometry.Offset
 import java.io.File
 import kotlin.math.max
@@ -107,9 +108,10 @@ internal fun applyCensorStrokes(
 }
 
 internal fun saveEditedBitmap(context: Context, bitmap: Bitmap): Uri {
-    val file = File(context.cacheDir, "edited_${System.currentTimeMillis()}.jpg")
+    val directory = File(context.cacheDir, "media-edits").apply { mkdirs() }
+    val file = File(directory, "edited_${System.currentTimeMillis()}.jpg")
     file.outputStream().use { out ->
         bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
     }
-    return Uri.fromFile(file)
+    return FileProvider.getUriForFile(context, context.packageName + ".updates", file)
 }

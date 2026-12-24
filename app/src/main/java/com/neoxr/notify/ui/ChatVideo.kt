@@ -39,6 +39,24 @@ import java.io.File
     return playback
 }
 
+@Composable internal fun rememberVideo(context:android.content.Context,uri:android.net.Uri?,failed:()->Unit):VideoPlayback? {
+    val playback=remember(uri){uri?.let {VideoPlayback()}}
+    if(playback!=null && uri!=null){
+        DisposableEffect(playback){
+            playback.prepare(context,uri,failed)
+            onDispose {playback.release()}
+        }
+        LifecycleResumeEffect(playback){
+            playback.resume(true)
+            onPauseOrDispose {playback.resume(false)}
+        }
+        LaunchedEffect(playback,playback.playing){
+            while(playback.playing){playback.tick();delay(240)}
+        }
+    }
+    return playback
+}
+
 internal class VideoPlayback {
     private val player=MediaPlayer()
     private var target:Surface?=null
@@ -57,6 +75,20 @@ internal class VideoPlayback {
         private set
 
     fun prepare(file:File,failed:()->Unit){
+        setupListeners(failed)
+        runCatching {
+            file.inputStream().use {player.setDataSource(it.fd)}
+            player.prepareAsync()
+        }.onFailure {failed()}
+    }
+    fun prepare(context:android.content.Context,uri:android.net.Uri,failed:()->Unit){
+        setupListeners(failed)
+        runCatching {
+            player.setDataSource(context,uri)
+            player.prepareAsync()
+        }.onFailure {failed()}
+    }
+    private fun setupListeners(failed:()->Unit){
         player.setOnVideoSizeChangedListener {_,w,h->if(w>0 && h>0)ratio=w.toFloat()/h}
         player.setOnErrorListener {_,_,_->ready=false;playing=false;failed();true}
         player.setOnPreparedListener {
@@ -66,10 +98,6 @@ internal class VideoPlayback {
             sync()
         }
         player.setOnCompletionListener {requested=false;playing=false;position=0;it.seekTo(0)}
-        runCatching {
-            file.inputStream().use {player.setDataSource(it.fd)}
-            player.prepareAsync()
-        }.onFailure {failed()}
     }
     fun attach(surface:Surface){
         if(released)return

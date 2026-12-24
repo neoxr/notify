@@ -920,21 +920,21 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             showMedia=false
             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
-        send={caption,uris->
+        send={caption,uris,allowDownload->
             showMedia=false
             val replyId=quote
             quote=""
             scope.launch {
                 val info=withContext(Dispatchers.IO){uris.map {attachmentInfo(c,it)}}
                 if(info.any {(it.bytes ?: 0)>state.limit*1048576L}){
-                    allow=true
+                    allow=allowDownload
                     quote=replyId
                     upload=uris
                     return@launch
                 }
                 val album=java.util.UUID.randomUUID().toString()
                 val first=info.indexOfFirst {it.mime.substringBefore('/') in listOf("image","video")}.coerceAtLeast(0)
-                val files=uris.mapIndexed {index,uri->OutgoingFile(uri,info[index],true,album,if(index==first)caption else "",replyId)}
+                val files=uris.mapIndexed {index,uri->OutgoingFile(uri,info[index],allowDownload,album,if(index==first)caption else "",replyId)}
                 sending=sending+files
                 sendBatch(files)
             }
@@ -1213,7 +1213,7 @@ private fun MessageBubble(
                                 pair.forEach {part->
                                     val keyId=part.getString("id")
                                     key(keyId){
-                                        Box(Modifier.weight(1f).then(if(highlight==keyId)Modifier.border(3.dp,colors.primary,MaterialTheme.shapes.medium) else Modifier).combinedClickable(
+                                        Box(Modifier.weight(1f).combinedClickable(
                                             interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                                             indication=null,onClick={},onLongClick={hold()})){
                                             ChatMedia(part,client,"",tile=true,wide=pair.size==1,openVisual={viewing=keyId}){hold()}

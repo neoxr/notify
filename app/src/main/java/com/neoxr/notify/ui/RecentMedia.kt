@@ -10,18 +10,25 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -61,7 +68,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
 }
 
 @OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
-@Composable internal fun RecentMediaSheet(dismiss:()->Unit,browse:()->Unit,send:(String,List<Uri>)->Unit){
+@Composable internal fun RecentMediaSheet(dismiss:()->Unit,browse:()->Unit,send:(String,List<Uri>,Boolean)->Unit){
     val t=LocalStrings.current
     val context=LocalContext.current
     val colors=MaterialTheme.colorScheme
@@ -75,6 +82,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
     val access=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){allowed=granted()}
     val selected=remember {mutableStateListOf<Uri>()}
     var caption by remember {mutableStateOf("")}
+    var viewOnly by remember {mutableStateOf(false)}
     var preview by remember {mutableStateOf<Recent?>(null)}
     var recent by remember(allowed){mutableStateOf<List<Recent>?>(null)}
     LaunchedEffect(allowed){
@@ -84,34 +92,46 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
         androidx.compose.ui.window.Dialog(onDismissRequest={preview=null},
             properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
             var full by remember(item){mutableStateOf<Bitmap?>(null)}
-            LaunchedEffect(item){
+            var videoFailed by remember(item){mutableStateOf(false)}
+            val playback=if(item.video)rememberVideo(context,item.uri){videoFailed=true} else null
+            if(!item.video)LaunchedEffect(item){
                 full=withContext(Dispatchers.IO){
                     runCatching {
-                        if(item.video)thumbnail(context,item)
-                        else context.contentResolver.openInputStream(item.uri)?.use {android.graphics.BitmapFactory.decodeStream(it)}
+                        context.contentResolver.openInputStream(item.uri)?.use {android.graphics.BitmapFactory.decodeStream(it)}
                     }.getOrNull()
                 }
             }
             Surface(color=Color.Black,contentColor=Color.White){
                 Column(Modifier.fillMaxSize().systemBarsPadding()){
-                    Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         IconButton({preview=null}){Icon(painterResource(R.drawable.chat_cancel),t.tr("Close","Tutup"),tint=Color.White)}
                         Spacer(Modifier.weight(1f))
                         val idx=selected.indexOf(item.uri)
                         TextButton({if(idx<0)selected.add(item.uri) else selected.remove(item.uri)}){
                             Text(if(idx>=0)t.tr("Selected (${idx+1})","Dipilih (${idx+1})") else t.tr("Select","Pilih"),color=colors.tertiary)
                         }
+                        FilledIconButton({viewOnly=!viewOnly},shape=CircleShape,
+                            colors=IconButtonDefaults.filledIconButtonColors(
+                                containerColor=if(viewOnly)colors.tertiary else colors.secondaryContainer,
+                                contentColor=if(viewOnly)colors.onTertiary else colors.onSecondaryContainer)){
+                            Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
+                        }
                         FilledIconButton({
                             val targets=if(selected.isEmpty()) listOf(item.uri) else selected.toList()
                             preview=null
-                            send(caption.trim(),targets)
-                        },colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
+                            send(caption.trim(),targets,!viewOnly)
+                        },shape=CircleShape,
+                            colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
                             Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim"),Modifier.size(20.dp))
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
-                        full?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}
-                            ?: CircularProgressIndicator(color=Color.White)
+                        when {
+                            item.video && playback!=null && !videoFailed -> ChatVideo(playback)
+                            item.video && videoFailed -> Text(t.tr("Preview unavailable","Pratinjau tidak tersedia"),color=Color.White)
+                            full!=null -> Image(full!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                            else -> CircularProgressIndicator(color=Color.White)
+                        }
                     }
                 }
             }
@@ -147,9 +167,10 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             bitmap?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
                             if(item.video || bitmap==null)Icon(painterResource(if(item.video)R.drawable.chat_play else R.drawable.chat_image),
                                 if(item.video)"Video" else t.tr("Photo","Foto"),Modifier.align(Alignment.Center).background(Color.Black.copy(.4f),CircleShape).padding(5.dp),tint=Color.White)
-                            IconButton({preview=item},Modifier.align(Alignment.BottomEnd).padding(2.dp).size(28.dp)
-                                .background(Color.Black.copy(.42f),CircleShape)){
-                                Icon(painterResource(R.drawable.chat_expand),t.tr("Preview","Pratinjau"),Modifier.size(15.dp),tint=Color.White)
+                            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.48f)))))
+                            Box(Modifier.align(Alignment.BottomEnd).clickable {preview=item}.padding(6.dp)){
+                                Icon(painterResource(R.drawable.chat_expand),t.tr("Preview","Pratinjau"),Modifier.size(16.dp),tint=Color.White)
                             }
                             if(index>=0)Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(26.dp)
                                 .background(colors.tertiary,CircleShape),contentAlignment=Alignment.Center){
@@ -159,13 +180,31 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                     }
                 }
             }
-            if(selected.isNotEmpty())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Box(Modifier.weight(1f)){
-                    Field(t.tr("Caption (optional)","Keterangan (opsional)"),caption){caption=it.take(512)}
-                }
-                FilledIconButton({send(caption.trim(),selected.toList())},Modifier.size(48.dp),shape=CircleShape,
-                    colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
-                    Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim")+" · "+selected.size,Modifier.size(21.dp))
+            if(selected.isNotEmpty()){
+                var focused by remember {mutableStateOf(false)}
+                val fill by animateColorAsState(
+                    if(focused)lerp(colors.surface,colors.onSurface,.055f) else colors.surface,
+                    animationSpec=tween(200),label="caption")
+                Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    BasicTextField(caption,{caption=it.take(512)},
+                        Modifier.weight(1f).onFocusChanged {focused=it.isFocused}.padding(start=12.dp,top=9.dp,bottom=9.dp),
+                        textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
+                        cursorBrush=SolidColor(colors.onSurface),maxLines=4,
+                        decorationBox={inner->Box {
+                            if(caption.isEmpty())Text(t.tr("Caption (optional)","Keterangan (opsional)"),color=colors.onSurfaceVariant)
+                            inner()
+                        }})
+                    FilledIconButton({viewOnly=!viewOnly},shape=CircleShape,
+                        colors=IconButtonDefaults.filledIconButtonColors(
+                            containerColor=if(viewOnly)colors.tertiary else colors.secondaryContainer,
+                            contentColor=if(viewOnly)colors.onTertiary else colors.onSecondaryContainer)){
+                        Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
+                    }
+                    FilledIconButton({send(caption.trim(),selected.toList(),!viewOnly)},shape=CircleShape,
+                        colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
+                        Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim")+" · "+selected.size,Modifier.size(20.dp))
+                    }
                 }
             }
         }

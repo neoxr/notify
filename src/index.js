@@ -182,13 +182,13 @@ export class ChatRoom {
       const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
       check(match,404)
       let [,mode,id]=match
-      let token=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')
+      let token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
       if(mode==='stream'){
         const ticket=store.get('stream',id)
         check(ticket,401)
         ;({mode,id,token}=ticket)
       }
-      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token?.replace(/^Bearer\\s+/i,'')||'')))
+      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token?.replace(/^Bearer\s+/i,'')||'')))
       check(u,401)
       const row=this.attachment(u,id,mode)
       return this.drive.media(store.get('file',id),row,mode,req.headers.get('Range'))

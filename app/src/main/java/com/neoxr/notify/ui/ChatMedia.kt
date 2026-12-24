@@ -95,7 +95,7 @@ import java.io.File
 @Composable private fun downloadPercent(client:RoomClient,id:String):Int?{
     val session=remember(client){LanSession.rooms.firstOrNull {it.client.value===client}} ?: return null
     val percent by remember(session,id){session.downloadProgress.map {it[id]}.distinctUntilChanged()}
-        .collectAsStateWithLifecycle(initialValue=session.downloadProgress.value[id])
+        .collectAsStateWithLifecycle(initialValue=null)
     return percent
 }
 

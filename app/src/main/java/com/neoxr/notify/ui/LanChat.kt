@@ -920,7 +920,25 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             showMedia=false
             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
-        choose={uris->showMedia=false;allow=true;upload=uris}
+        send={caption,uris->
+            showMedia=false
+            val replyId=quote
+            quote=""
+            scope.launch {
+                val info=withContext(Dispatchers.IO){uris.map {attachmentInfo(c,it)}}
+                if(info.any {(it.bytes ?: 0)>state.limit*1048576L}){
+                    allow=true
+                    quote=replyId
+                    upload=uris
+                    return@launch
+                }
+                val album=java.util.UUID.randomUUID().toString()
+                val first=info.indexOfFirst {it.mime.substringBefore('/') in listOf("image","video")}.coerceAtLeast(0)
+                val files=uris.mapIndexed {index,uri->OutgoingFile(uri,info[index],true,album,if(index==first)caption else "",replyId)}
+                sending=sending+files
+                sendBatch(files)
+            }
+        }
     )
     ChatComposer(
         textState=textState,
@@ -1168,7 +1186,7 @@ private fun MessageBubble(
                 }
             }
             val bubbleColor=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface
-            Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
+            Surface(Modifier.widthIn(max=290.dp)
                 .pointerInput(mid,canReply){
                     detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
                         if(canReply && kotlin.math.abs(slide)>42.dp.toPx())reply(mid)
@@ -1186,7 +1204,7 @@ private fun MessageBubble(
                     attachment -> padding.width(254.dp)
                     quoted -> padding.width(IntrinsicSize.Max)
                     else -> padding
-                }
+                }.then(if(attachment)Modifier else Modifier.animateContentSize())
                 Column(contentModifier,verticalArrangement=Arrangement.spacedBy(6.dp)){
                     if(quoted)ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo,inBubble=true)
                     if(group.size>1){

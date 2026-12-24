@@ -445,9 +445,11 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #pins{display:flex;gap:6px;align-items:center;padding-block:6px;min-width:0;background:var(--paper)}
 #pins button{border-radius:var(--corner);margin:0;padding:6px 10px;display:flex;align-items:center;gap:10px;line-height:1.35}
 #pinnedJump{flex:1;min-width:0;text-align:left}
-#pins svg{flex:none;width:18px;height:18px}
+#pins svg{flex:none;width:18px;height:18px;display:block}
+#pins .pinIcon{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:min(10px,var(--corner,10px));background:var(--action);color:var(--on)}
+#pins .pinIcon svg{width:16px;height:16px}
 #pins #unpin{width:38px;height:38px;justify-content:center;padding:0}
-#pinnedJump>span{min-width:0}
+#pinnedJump>span:last-child{flex:1;min-width:0}
 #pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #pinnedJump strong{font-size:11.5px;color:var(--muted);margin-bottom:2px;letter-spacing:0}
 #pinnedJump span span{font-weight:500;font-size:13.5px}
@@ -492,7 +494,7 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <header><div class="logo"></div><div><strong id="heading">LTC Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
-<div id="pins" hidden><button id="pinnedJump" class="soft"><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
+<div id="pins" hidden><button id="pinnedJump" class="soft"><span class="pinIcon" aria-hidden="true"></span><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
@@ -2527,7 +2529,7 @@ function groupMedia(log,messages){
   for(const box of log.querySelectorAll('.album'))if(!box.querySelector('article'))box.remove()
 }
 const pinPath='M15 3l6 6-3 1-4 4-1 5-8-8 5-1 4-4z M9 15l-6 6'
-prependIcon($('pinnedJump'),pinPath)
+prependIcon($('pinnedJump').querySelector('.pinIcon'),pinPath,16)
 prependIcon($('unpin'),'M6 6l12 12M6 18L18 6')
 let pinIndex=0,pinKeys=''
 function refreshPins(){

@@ -42,7 +42,7 @@ Host one persistent room on a separate Cloudflare Worker. The browser can close 
 
 ### Storage and privacy
 
-- Up to seven members including the owner. Files default to 100 MiB each, adjustable to 5 GiB, with a 10 GiB room cap subject to the owner's Drive quota and API limits. Uploads use 512 KiB resumable chunks. A large transfer can consume many Worker requests.
+- Up to 250 members including the owner. Files default to 100 MiB each, adjustable to 5 GiB, with a 10 GiB room cap subject to the owner's Drive quota and API limits. Uploads use 512 KiB resumable chunks. A large transfer can consume many Worker requests.
 - The most recent 500 entries or about 260,000 serialized UTF-16 units are retained, whichever comes first. Eviction, deleting for everyone, clearing for everyone and ending the room **permanently delete associated Drive files** through a retry queue. Keep separate backups. An existing download outside Notify cannot be recalled reliably.
 - New members see retained history. The Worker processes plaintext over HTTPS. This is not end-to-end encryption. The Google refresh token stays in Durable Object storage, and a browser session ticket stays in local storage. Protect the Cloudflare account. Never make the Drive folder public. View-only previews cannot prevent screen capture.
 - Ending a room retains the owner binding and Drive authorization for deletion retries and room recreation. Wait for pending deletes before revoking access in Google Account settings. A fresh owner needs a separate Worker. Kicking also blocks the current IP for that room, which may affect shared networks.
@@ -86,7 +86,7 @@ Satu Worker terpisah menampung satu ruang permanen. Browser pemilik boleh ditutu
 
 ### Penyimpanan dan privasi
 
-- Maksimal tujuh anggota termasuk pemilik. Batas awal 100 MiB per file bisa diubah hingga 5 GiB. Batas ruang 10 GiB, mengikuti sisa kuota Drive dan batas API. Setiap bagian unggahan berukuran maksimal 512 KiB. Transfer besar dapat menghabiskan banyak request Worker.
+- Maksimal 250 anggota termasuk pemilik. Batas awal 100 MiB per file bisa diubah hingga 5 GiB. Batas ruang 10 GiB, mengikuti sisa kuota Drive dan batas API. Setiap bagian unggahan berukuran maksimal 512 KiB. Transfer besar dapat menghabiskan banyak request Worker.
 - Riwayat menyimpan hingga 500 entri atau sekitar 260.000 unit UTF-16 setelah serialisasi, mana yang tercapai dulu. Saat riwayat lama tersingkir, pesan dihapus untuk semua, ruang dibersihkan untuk semua atau dibubarkan, **file Drive terkait ikut dihapus permanen** lewat antrean. Simpan cadangan terpisah. Salinan di luar Notify tidak selalu bisa ditarik kembali.
 - Anggota baru dapat membaca riwayat yang tersimpan. HTTPS melindungi koneksi, tetapi Worker dapat membaca isi pesan. Belum ada enkripsi end-to-end. Refresh token Google tersimpan di Durable Object. Tiket sesi web tersimpan di browser. Amankan akun Cloudflare dan jangan bagikan folder Drive secara publik. Mode lihat saja tidak bisa mencegah tangkapan layar.
 - Saat ruang dibubarkan, identitas pemilik dan izin Drive tetap disimpan untuk menyelesaikan penghapusan dan membuka ruang baru. Tunggu penghapusan selesai sebelum mencabut akses lewat akun Google. Gunakan Worker terpisah untuk pemilik lain. Kick juga memblokir IP di ruang tersebut dan dapat berdampak pada peserta lain yang berbagi jaringan.

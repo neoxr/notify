@@ -73,8 +73,9 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
     var allowed by remember {mutableStateOf(granted())}
     val access=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){allowed=granted()}
     val selected=remember {mutableStateListOf<Uri>()}
-    val recent by produceState<List<Recent>?>(null,allowed){
-        if(allowed)value=withContext(Dispatchers.IO){runCatching {recentMedia(context)}.getOrDefault(emptyList())}
+    var recent by remember(allowed){mutableStateOf<List<Recent>?>(null)}
+    LaunchedEffect(allowed){
+        if(allowed)recent=withContext(Dispatchers.IO){runCatching {recentMedia(context)}.getOrDefault(emptyList())}
     }
     ModalBottomSheet(onDismissRequest=dismiss){
         Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -93,8 +94,9 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                 else->LazyVerticalGrid(GridCells.Fixed(3),Modifier.heightIn(max=350.dp),
                     verticalArrangement=Arrangement.spacedBy(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     items(recent.orEmpty(),key={it.uri.toString()}){item->
-                        val bitmap by produceState<Bitmap?>(null,item){
-                            value=withContext(Dispatchers.IO){runCatching {thumbnail(context,item)}.getOrNull()}
+                        var bitmap by remember(item){mutableStateOf<Bitmap?>(null)}
+                        LaunchedEffect(item){
+                            bitmap=withContext(Dispatchers.IO){runCatching {thumbnail(context,item)}.getOrNull()}
                         }
                         val index=selected.indexOf(item.uri)
                         Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)

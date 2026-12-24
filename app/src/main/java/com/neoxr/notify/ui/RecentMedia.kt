@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.util.UnstableApi
 import com.neoxr.notify.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,7 +86,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class,UnstableApi::class)
 @Composable internal fun RecentMediaSheet(dismiss:()->Unit,browse:()->Unit,send:(String,List<Uri>,Boolean)->Unit){
     val t=LocalStrings.current
     val context=LocalContext.current

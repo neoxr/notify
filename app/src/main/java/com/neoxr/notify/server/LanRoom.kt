@@ -21,6 +21,7 @@ internal fun writeStatus(error:IOException):Int =
     }) 507 else 500
 
 internal const val ROOM_LIMIT=2*FILE_LIMIT
+internal const val ROOM_MEMBER_LIMIT=250
 internal const val ROOM_ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 internal fun localAddress(ip:String):Boolean {
     val n=ip.split('.').map { it.toIntOrNull()?.takeIf { v -> v in 0..255 && v.toString()==it } ?: return false }
@@ -97,7 +98,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
     }
     private val history=ArrayDeque<JSONObject>()
     private val monitor=java.lang.Object()
-    private val streams=Semaphore(8)
+    private val streams=Semaphore(ROOM_MEMBER_LIMIT+1)
     private data class Ticket(val session:String,val file:String,val ip:String,val preview:Boolean,val until:Long)
     private val tickets=linkedMapOf<String,Ticket>()
     private val downloads=Semaphore(3,true)
@@ -454,10 +455,10 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(ip in blocked)return 403 to "{}"
         attempts.entries.removeAll {now-it.value.first>=60000}
         val previous=attempts[ip] ?: (now to 0)
-        if(previous.second>=8 || attempts.size>=128) return 429 to "{}"
+        if(previous.second>=8 || attempts.size>=ROOM_MEMBER_LIMIT*2) return 429 to "{}"
         attempts[ip]=previous.first to previous.second+1
         if(code.isEmpty() || now>=expires || data.optString("code")!=code) return 401 to "{}"
-        if(sessions.size>=7) return 409 to "{}"
+        if(sessions.size>=ROOM_MEMBER_LIMIT) return 409 to "{}"
         val name=data.optString("name").trim().take(32)
         if(sessions.values.any {it.second.equals(name,true)}) return 422 to "{}"
         if(name.isEmpty()) return 400 to "{}"
@@ -465,7 +466,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val id=UUID.randomUUID().toString()
         deviceTypes[id]=if(data.optBoolean("android"))"Android" else "Web"
         addresses[token]=ip
-        palette[id]=(1..6).first {it !in palette.values}
+        palette[id]=(1..6).minBy {color -> palette.values.count {it==color}}
         sessions[token]=id to name
         code=""
         lastSeen[token]=clock()

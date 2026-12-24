@@ -90,13 +90,14 @@ private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean
     }
 }
 
-private fun deleteEditedMedia(c:Context,uri:Uri) {
-    if(uri.scheme!="content" || uri.authority!=c.packageName+".updates")return
-    val name=runCatching {attachmentInfo(c,uri).name}.getOrNull() ?: return
-    if(!name.startsWith("edited_") && !name.startsWith("trimmed_"))return
+private fun deleteEditedMedia(c:Context,uri:Uri):Boolean {
+    if(uri.scheme!="content" || uri.authority!=c.packageName+".updates")return false
+    val name=runCatching {attachmentInfo(c,uri).name}.getOrNull() ?: return false
+    if(!name.startsWith("edited_") && !name.startsWith("trimmed_"))return false
     val directory=File(c.cacheDir,"media-edits")
     val file=File(directory,name)
-    if(runCatching {file.canonicalFile.parentFile==directory.canonicalFile}.getOrDefault(false))file.delete()
+    if(!runCatching {file.canonicalFile.parentFile==directory.canonicalFile}.getOrDefault(false))return false
+    return file.delete() || !file.exists()
 }
 
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl,quote:String) {
@@ -501,15 +502,16 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         execute {
             var failure:Exception?=null
             for(item in files){
-                if(item.control.isCancelled){deleteEditedMedia(c,item.uri);continue}
+                if(item.control.isCancelled){if(deleteEditedMedia(c,item.uri))item.visible=false;continue}
                 try {
                     transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control,item.quote)
                     item.completed=true
                     deleteEditedMedia(c,item.uri)
                 }catch(e:Exception){
-                    if(item.control.isCancelled){deleteEditedMedia(c,item.uri);continue}
+                    if(item.control.isCancelled){if(deleteEditedMedia(c,item.uri))item.visible=false;continue}
                     if(e is CancellationException)throw e
                     item.failed=true
+                    if(deleteEditedMedia(c,item.uri))item.visible=false
                     if(failure==null)failure=e
                 }
             }

@@ -161,13 +161,15 @@ export class ChatRoom {
             this.waiters.add(wake)
           })
         }
-        const messages=this.room?.messages.filter(message=>message.seq>after).slice(0,100)||[]
-        return json({events:messages.map(message=>({type:'message.new',message})),cursor:this.room?.seq||after})
+        const pending=this.room?.messages.filter(message=>message.seq>after)||[]
+        const messages=pending.slice(0,100)
+        const cursor=messages.length?messages[messages.length-1].seq:(this.room?.seq||after)
+        return json({events:messages.map(message=>({type:'message.new',message})),cursor})
       }
       const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
       check(match,404)
       let [,mode,id]=match
-      let token=req.headers.get('Authorization')?.slice(7)
+      let token=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')
       if(mode==='stream'){
         const ticket=store.get('stream',id)
         check(ticket,401)

@@ -94,6 +94,19 @@ const path=require('node:path')
       groupMedia($('log'),rows)
       return openVisual(nodes.get('photo4').querySelector('.attachment'),rows[4])
     })
+    const spinner=await page.evaluate(()=>{
+      const row=rows[4],button=document.querySelector('.zoom footer .save')
+      savingRows.set(row.id,35)
+      downloadStatus(row,35)
+      const before=getComputedStyle(button,'::before')
+      const result=[getComputedStyle(button.querySelector('svg')).display,before.marginRight,
+        before.animationName,button.clientWidth,button.clientHeight,button.disabled,
+        document.querySelector('.zoom footer .size').textContent.endsWith(' · 35%')]
+      savingRows.delete(row.id)
+      downloadStatus(row,null)
+      return result
+    })
+    assert.deepEqual(spinner,['none','0px','rotate',40,40,true,true])
     const [download]=await Promise.all([page.waitForEvent('download'),page.click('.zoom footer .save')])
     assert.equal(download.suggestedFilename(),'photo4.png')
     await page.keyboard.press('ArrowRight')

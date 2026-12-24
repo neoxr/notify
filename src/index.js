@@ -1,5 +1,5 @@
 import {GoogleFailure,check,uuid,configured,readCookie,loginCookie,startGoogle,finishGoogle,redirect,Drive} from './google.js'
-import {ROOM_MEMBER_LIMIT,createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable} from './room.js'
+import {ROOM_MEMBER_LIMIT,createRoom,join,byToken,change,snapshot,retire,remove,proof,visible,writable,append} from './room.js'
 import {Store} from './storage.js'
 import {upload,finish} from './media.js'
 
@@ -9,6 +9,10 @@ function json(body={},status=200,headers={}){
     'X-Notify-Length':String(bytes.length),...headers}})
 }
 const session=({id,token,ticket,exit})=>({id,token,ticket,...(id==='host'?{}:{exit})})
+async function botKey(token){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+}
 export default {
   async fetch(req,env){
     const url=new URL(req.url)
@@ -143,6 +147,23 @@ export class ChatRoom {
           return redirect('/?failed='+reason)
         }
       }
+      if(path==='/api/bot/events'){
+        const token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
+        const actor=this.room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
+        check(actor?.device==='Bot',401)
+        this.rate('bot:'+actor.id,120)
+        const after=Math.max(0,Number(url.searchParams.get('after'))||0)
+        if(!this.room.messages.some(message=>message.seq>after)){
+          check(this.waiters.size<ROOM_MEMBER_LIMIT+32,429)
+          await new Promise(resolve=>{
+            const wake=()=>{clearTimeout(timer);this.waiters.delete(wake);resolve()}
+            const timer=setTimeout(wake,20000)
+            this.waiters.add(wake)
+          })
+        }
+        const messages=this.room?.messages.filter(message=>message.seq>after).slice(0,100)||[]
+        return json({events:messages.map(message=>({type:'message.new',message})),cursor:this.room?.seq||after})
+      }
       const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
       check(match,404)
       let [,mode,id]=match
@@ -152,7 +173,7 @@ export class ChatRoom {
         check(ticket,401)
         ;({mode,id,token}=ticket)
       }
-      const u=byToken(this.room,token)
+      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
       check(u,401)
       const row=this.attachment(u,id,mode)
       return this.drive.media(store.get('file',id),row,mode,req.headers.get('Range'))
@@ -161,8 +182,9 @@ export class ChatRoom {
     const len=Number(req.headers.get('Content-Length'))
     check(len>0&&len<=(path==='/file'?524288:24576),413)
     if(path==='/file'){
-      const owner=req.headers.get('Authorization')?.slice(7)
-      check(byToken(this.room,owner),401)
+      const bearer=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
+      const owner=byToken(this.room,bearer)?.token||this.room?.users.find(member=>member.id===store.get('bot',await botKey(bearer||'')))?.token
+      check(owner,401)
       const bytes=await req.arrayBuffer()
       return json({},await upload(this,req,owner,bytes))
     }
@@ -214,8 +236,60 @@ export class ChatRoom {
       if(u){retire(room,u,store);this.save()}
       return json()
     }
-    const token=req.headers.get('Authorization')?.slice(7),u=byToken(room,token)
+    const token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')||req.headers.get('Authorization')?.slice(7)
+    const u=byToken(room,token)||room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
     check(u,401)
+    if(u.device==='Bot')check(['/api/bot/messages','/api/bot/edit','/api/bot/typing','/api/bot/media/finish','/action'].includes(path),403)
+    if(path==='/bots'){
+      check(u.id==='host',403)
+      check(typeof data.name==='string'&&data.name.trim().length>0&&data.name.trim().length<=32,400)
+      const secret=uuid()+uuid().replaceAll('-','')
+      const id='bot-'+uuid()
+      const actor={id,name:data.name.trim(),device:'Bot',color:7,admin:false,muted:false,read:0,hidden:[],cutoff:0,token:uuid(),ticket:uuid(),exit:uuid()}
+      room.users.push(actor)
+      store.set('bot',await botKey(secret),id)
+      this.save()
+      return json({id,token:secret,name:actor.name},201)
+    }
+    if(path==='/bots/revoke'){
+      check(u.id==='host',403)
+      check(typeof data.token==='string',400)
+      const key=await botKey(data.token),id=store.get('bot',key)
+      check(id,404)
+      store.del('bot',key)
+      room.users=room.users.filter(member=>member.id!==id)
+      this.save()
+      return json({revoked:true})
+    }
+    if(path==='/api/bot/messages'){
+      check(u.device==='Bot'&&writable(room,u),403)
+      const text=typeof data.text==='string'?data.text.trim():''
+      check(text.length>0&&text.length<=4000,400)
+      const row=append(room,u,{text},store)
+      this.typing.delete(u.id)
+      this.save()
+      return json({message:row},201)
+    }
+    if(path==='/api/bot/edit'){
+      check(u.device==='Bot'&&writable(room,u),403)
+      change(room,u,'/edit',data,store)
+      this.save()
+      return json({edited:true})
+    }
+    if(path==='/api/bot/typing'){
+      check(u.device==='Bot'&&writable(room,u),403)
+      const until=data.active===false?0:Date.now()+3500
+      this.typing.set(u.id,until)
+      this.broadcast()
+      if(until)setTimeout(()=>{if(this.typing.get(u.id)===until){this.typing.delete(u.id);this.broadcast()}},3500)
+      return json({active:!!until})
+    }
+    if(path==='/api/bot/media/finish'){
+      check(u.device==='Bot',403)
+      finish(room,u,data.upload,store,false)
+      this.save()
+      return json({sent:true})
+    }
     if(path==='/leave' && u.id==='host'){
       // Signing out closes the browser session but never dissolves the room.
       for(const p of store.list('part'))if(p.owner===token)store.discard(p)

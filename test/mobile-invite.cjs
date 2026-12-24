@@ -71,7 +71,23 @@ const path=require('node:path')
     const stage=page.locator('#log .stage').first()
     await stage.tap()
     await page.locator('.zoom.photo[open] img').waitFor()
-    await page.locator('.zoom.photo[open]').evaluate(el=>el.close())
+    const close=page.locator('.zoom.photo[open] .closeMedia')
+    assert.deepEqual(await close.evaluate(button=>{
+      const b=button.getBoundingClientRect(),svg=button.querySelector('svg').getBoundingClientRect()
+      return [b.width,b.height,getComputedStyle(button).borderRadius,
+        Math.round(svg.x+svg.width/2-b.x),Math.round(svg.y+svg.height/2-b.y)]
+    }),[40,40,'50%',20,20])
+    const controls=page.locator('.zoom.photo footer button')
+    assert.deepEqual(await controls.evaluateAll(buttons=>buttons.map(b=>
+      [b.clientWidth,b.clientHeight,getComputedStyle(b).borderRadius,b.querySelectorAll('svg').length]
+    )),Array(4).fill([40,40,'50%',1]))
+    const image=page.locator('.zoom.photo .imageView img')
+    const width=await image.evaluate(el=>el.clientWidth)
+    await page.locator('.zoomControl').last().click()
+    assert.ok(await image.evaluate(el=>el.clientWidth)>width)
+    await page.locator('.zoomControl').first().click()
+    assert.equal(await image.evaluate(el=>el.clientWidth),width)
+    await close.click()
     await page.locator('.zoom').waitFor({state:'detached'})
     await stage.click()
     await page.locator('.zoom.photo[open] img').waitFor()

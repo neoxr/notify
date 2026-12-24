@@ -177,7 +177,7 @@ article{touch-action:pan-y;transition:transform .12s}
 .voice audio{display:none}.voice .save{width:34px;height:34px}
 .voice output,.voice .size{display:block;font-size:11px}
 .voice .backgroundAudio[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor;background:transparent}
-.zoom footer .save{padding:0;display:grid;place-items:center;flex:none;width:40px;height:40px}
+.zoom footer :is(.save,.closeMedia,.zoomControl){background:#80808022;color:inherit;border-radius:50%;padding:0;display:grid;place-items:center;flex:none;width:40px;height:40px}
 .zoom footer .size{margin-right:auto;font-size:11px;white-space:nowrap}
 .wave{display:flex;align-items:center;gap:2px;position:relative;height:34px}
 .wave span{border-radius:3px;flex:1;background:currentColor;opacity:.36}
@@ -1932,7 +1932,7 @@ async function openVisual(el,row,previous=null,motion=null){
     dialog.insertBefore(media,footer)
     const error=add(footer,'span','')
     media.onerror=()=>{error.textContent=tr('Gagal membuka file','Cannot open file')}
-    add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
+    mediaCloseButton(footer,dialog)
     if(!dialog.open)dialog.showModal()
     if(window.Plyr){
       try{el.player=new Plyr(media,{iconUrl:'/plyr/plyr.svg',blankVideo:'',storage:{enabled:false},
@@ -1949,6 +1949,13 @@ async function openVisual(el,row,previous=null,motion=null){
     media.play().catch(()=>{})
   }catch{if(el.isConnected)toast(tr('Gagal membuka file','Cannot open file'))}
   finally{if(url)URL.revokeObjectURL(url);el.loading=false;stage.classList.remove('spin')}
+}
+function mediaCloseButton(footer,dialog){
+  const close=add(footer,'button','','closeMedia')
+  close.type='button'
+  close.ariaLabel=close.title=tr('Tutup','Close')
+  prependIcon(close,'M6 6L18 18M18 6L6 18',23)
+  close.onclick=()=>dialog.close()
 }
 function expandMedia(dialog,row,image,footer){
   const view=add(dialog,'div','','imageView')
@@ -1967,13 +1974,19 @@ function expandMedia(dialog,row,image,footer){
   const resize=new ResizeObserver(fit)
   resize.observe(view)
   dialog.slide.signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
-  for(const [sign,step] of [['−',-.5],['+',.5]])button(footer,sign,()=>{
-    scale=Math.min(4,Math.max(1,scale+step))
-    dialog.zoomed=scale>1
-    dialog.classList.toggle('zoomed',dialog.zoomed)
-    fit()
-  })
-  add(footer,'button',tr('Selesai','Done')).onclick=()=>dialog.close()
+  for(const step of [-.5,.5]){
+    const control=add(footer,'button','','zoomControl')
+    control.type='button'
+    control.ariaLabel=control.title=step>0?tr('Perbesar','Zoom in'):tr('Perkecil','Zoom out')
+    prependIcon(control,step>0?'M5 12H19M12 5V19':'M5 12H19',23)
+    control.onclick=()=>{
+      scale=Math.min(4,Math.max(1,scale+step))
+      dialog.zoomed=scale>1
+      dialog.classList.toggle('zoomed',dialog.zoomed)
+      fit()
+    }
+  }
+  mediaCloseButton(footer,dialog)
   if(!dialog.open)dialog.showModal()
   fit()
 }

@@ -162,7 +162,8 @@ export class ChatRoom {
       }
       if(path==='/api/bot/events'){
         const token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
-        const actor=this.room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
+        const key=await botKey(token||'')
+        const actor=this.room?.users.find(member=>member.id===store.get('bot',key))
         check(actor?.device==='Bot',401)
         this.rate('bot:'+actor.id,120)
         const after=Math.max(0,Number(url.searchParams.get('after'))||0)
@@ -198,7 +199,8 @@ export class ChatRoom {
     check(len>0&&len<=(path==='/file'?524288:24576),413)
     if(path==='/file'){
       const bearer=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
-      const owner=byToken(this.room,bearer)?.token||this.room?.users.find(member=>member.id===store.get('bot',await botKey(bearer||'')))?.token
+      const key=await botKey(bearer||'')
+      const owner=byToken(this.room,bearer)?.token||this.room?.users.find(member=>member.id===store.get('bot',key))?.token
       check(owner,401)
       const bytes=await req.arrayBuffer()
       return json({},await upload(this,req,owner,bytes))
@@ -252,7 +254,8 @@ export class ChatRoom {
       return json()
     }
     const token=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')||req.headers.get('Authorization')?.slice(7)
-    const u=byToken(room,token)||room?.users.find(member=>member.id===store.get('bot',await botKey(token||'')))
+    const key=await botKey(token||'')
+    const u=byToken(room,token)||room?.users.find(member=>member.id===store.get('bot',key))
     check(u,401)
     if(u.device==='Bot')check(['/api/bot/messages','/api/bot/edit','/api/bot/typing','/api/bot/media/finish','/action'].includes(path),403)
     if(path==='/bots'){

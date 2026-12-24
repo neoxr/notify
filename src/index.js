@@ -245,7 +245,9 @@ export class ChatRoom {
       check(typeof data.name==='string'&&data.name.trim().length>0&&data.name.trim().length<=32,400)
       const secret=uuid()+uuid().replaceAll('-','')
       const id='bot-'+uuid()
-      const actor={id,name:data.name.trim(),device:'Bot',color:7,admin:false,muted:false,read:0,hidden:[],cutoff:0,token:uuid(),ticket:uuid(),exit:uuid()}
+      check(room.users.length<ROOM_MEMBER_LIMIT,409)
+      check(room.users.filter(member=>member.device==='Bot').length<10,429)
+      const actor={id,name:data.name.trim(),device:'Bot',color:6,admin:false,muted:false,read:0,hidden:[],cutoff:0,token:uuid(),ticket:uuid(),exit:uuid()}
       room.users.push(actor)
       store.set('bot',await botKey(secret),id)
       this.save()

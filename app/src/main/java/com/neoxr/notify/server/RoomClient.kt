@@ -50,7 +50,7 @@ internal class UploadControl(val progress:(Int)->Unit={}) {
     }
 }
 
-private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String,var pending:Boolean=false)
+private data class Slice(val control:UploadControl,val key:String,val offset:Long,val size:Long,val bytes:ByteArray,val length:Int,val caption:String,val album:String,val quote:String,var pending:Boolean=false)
 
 internal class RoomError(val status:Int):IOException("HTTP $status")
 internal fun roomProof(token:String,nonce:String,status:Int):String {
@@ -108,6 +108,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
                 if(part.offset+part.length==part.size){
                     put("X-Defer","1")
                     if(part.caption.isNotBlank())put("X-Caption",URLEncoder.encode(part.caption,"UTF-8"))
+                    if(part.quote.matches(Regex("[a-f0-9-]{36}")))put("X-Quote",part.quote)
                     if(part.album.matches(Regex("[a-f0-9-]{32,36}")))put("X-Album",part.album)
                 }
             }
@@ -247,17 +248,17 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
     fun send(text:String,quote:String="")=request("/message",JSONObject().put("text",text).put("quote",quote)){_,_->Unit}
     fun depart(handle:String)=request("/depart",JSONObject().put("exit",handle)){_,_->Unit}
     fun leave()=request("/leave",JSONObject()){_,_->Unit}
-    fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="",control:UploadControl=UploadControl()) {
+    fun upload(file:File,name:String,mime:String,save:Boolean=true,caption:String="",album:String="",control:UploadControl=UploadControl(),quote:String="") {
         val length=file.length()
         if(length==0L)throw RoomError(400)
         if(length>FILE_LIMIT)throw RoomError(413)
-        file.inputStream().use {upload(it,length,name,mime,save,caption,album,control)}
+        file.inputStream().use {upload(it,length,name,mime,save,caption,album,control,quote)}
     }
 
     fun upload(input:InputStream,size:Int,name:String,mime:String,save:Boolean)=
         upload(input,size.toLong(),name,mime,save)
 
-    fun upload(input:InputStream,size:Long,name:String,mime:String,save:Boolean,caption:String="",album:String="",control:UploadControl=UploadControl()) {
+    fun upload(input:InputStream,size:Long,name:String,mime:String,save:Boolean,caption:String="",album:String="",control:UploadControl=UploadControl(),quote:String="") {
         require(size in 1..FILE_LIMIT)
         val key=UUID.randomUUID().toString().replace("-","")
         val buffer=ByteArray(minOf(CHUNK_SIZE.toLong(),size).toInt())
@@ -274,7 +275,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
                     if(offset+count==size && source.read()!=-1)throw RoomError(416)
                 }catch(e:RoomError){throw e}
                 catch(_:IOException){throw RoomError(416)}
-                val slice=Slice(control,key,offset,size,buffer,count,caption,album)
+                val slice=Slice(control,key,offset,size,buffer,count,caption,album,quote)
                 var attempt=0
                 while(true){
                     try {

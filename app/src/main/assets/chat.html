@@ -47,7 +47,7 @@ header{padding:14px 20px;border-bottom:1px solid var(--line)}
 #log{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none;padding-block:14px;scrollbar-width:thin}
 article{max-width:78%;width:fit-content;margin:6px 0 14px;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
 .mine{margin-left:auto}
-.bubble,.attachment{background:var(--bg);border-radius:19px 19px 19px 5px;padding:10px 15px;white-space:pre-wrap;width:fit-content;max-width:100%}
+.bubble,.attachment{background:var(--bg);border-radius:19px 19px 19px 5px;padding:10px;white-space:pre-wrap;width:fit-content;max-width:100%}
 .mine .bubble,.mine .attachment{background:var(--action);color:var(--on);border-radius:19px 19px 5px 19px;margin-left:auto}
 article>small{display:inline-block;margin-inline:4px}
 article>.meta{display:inline-flex;color:var(--muted);margin-inline:4px}
@@ -71,7 +71,7 @@ i+i{animation-delay:.15s}i+i+i{animation-delay:.3s}
 footer{padding:0 18px max(15px,env(safe-area-inset-bottom))}
 .composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:var(--composer-pad);}
 textarea{flex:1;resize:none;max-height:110px;padding:9px 0;background:none;line-height:1.5}
-#attach,#send,#options{flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
+#attach,#camera,#send,#options{flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
 #toast{position:fixed;right:24px;bottom:24px;z-index:5;pointer-events:none;max-width:min(340px,calc(100vw - 48px));background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
 dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
@@ -214,7 +214,7 @@ article{touch-action:pan-y;transition:transform .12s}
 #message{min-height:calc(1.5em + 18px);min-width:0}
 #readonly,#mini,#batch{display:flex;align-items:center;gap:10px}
 #readonly{justify-content:center;min-height:44px;color:var(--muted);width:100%}
-.composer:has(#readonly:not([hidden])) :is(#attach,#message,#send){display:none}
+.composer:has(#readonly:not([hidden])) :is(#attach,#message,#camera,#send){display:none}
 #mini{padding-block:6px;background:var(--bg)}
 #mini div,#transfers .detail{flex:1;min-width:0}
 #mini span,#transfers span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
@@ -267,11 +267,25 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 @media(prefers-reduced-motion:reduce){.roomStatus :is(#typing,#count){transition:none}}
 #room article :is(.bubble,.attachment),#room .album{border-radius:10px}
 #room article :is(.stage,.doc,.voice){border-radius:7px}
-#room blockquote{position:relative;border:0;border-radius:6px;overflow:hidden;margin:0 0 6px;padding:6px 6px 6px 13px;gap:8px;line-height:1.4}
+#room blockquote{position:relative;border:0;border-radius:6px;overflow:hidden;margin:0 0 6px;padding:7px 7px 7px 11px;gap:6px;line-height:1.4}
 #room blockquote:before{content:"";position:absolute;inset:0 auto 0 0;width:4px;border-radius:4px;background:currentColor;opacity:.7}
 #room blockquote b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
 #room blockquote span{opacity:.84;white-space:normal}
 #room blockquote img{border-radius:5px;flex:none}
+#room blockquote span svg{vertical-align:-3px;margin-right:4px}
+#log>article>:is(.bubble,.attachment),#log>.album{position:relative;overflow:visible}
+#log>article>:is(.bubble,.attachment)::after,#log>.album::after{
+  content:"";position:absolute;bottom:2px;left:-6px;width:14px;height:12px;
+  background:inherit;clip-path:polygon(0 100%,58% 0,100% 100%);pointer-events:none
+}
+#log>article.mine>:is(.bubble,.attachment)::after,#log>.album.outgoing::after{left:auto;right:-6px;transform:scaleX(-1)}
+#log .album>blockquote{grid-column:1/-1;margin:0}
+#log .album article blockquote{display:none}
+#room #camera{background:transparent;color:var(--ink)}
+#room #send{background:var(--action);color:var(--on)}
+#room #send:disabled{background:color-mix(in srgb,var(--ink) 12%,transparent);color:color-mix(in srgb,var(--ink) 38%,transparent);opacity:1}
+#room :is(#latest,#earliest){background:#e5e5e2;color:#19191b}
+.dark #room :is(#latest,#earliest){background:#343437;color:white}
 .glass body{background:radial-gradient(ellipse at 25% 20%,#8888,transparent 60%),linear-gradient(140deg,var(--bg),#8889,var(--bg))}
 .glass #room{background:color-mix(in srgb,var(--paper) 72%,transparent);border:1px solid #fff3;backdrop-filter:blur(22px)}
 .glass #room header,.glass .composer{background:linear-gradient(140deg,#ffffff19,#80808015)}
@@ -429,14 +443,15 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
 
 #room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}
-#pins{display:flex;gap:6px;align-items:center;padding-block:6px;background:var(--paper)}
-#pins button{border-radius:var(--corner);margin:0;padding:10px;display:flex;align-items:center;gap:12px}
+#pins{display:flex;gap:5px;align-items:center;padding-block:3px;min-width:0;background:var(--paper)}
+#pins button{border-radius:var(--corner);margin:0;padding:5px 10px;display:flex;align-items:center;gap:8px;line-height:1.3}
 #pinnedJump{flex:1;min-width:0;text-align:left}
-#pinnedJump svg{flex:none}
+#pins svg{flex:none;width:17px;height:17px}
+#pins #unpin{width:40px;height:40px;justify-content:center;padding:0}
 #pinnedJump>span{min-width:0}
 #pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-#pinnedJump strong{font-size:12px;color:var(--muted);margin-bottom:2px}
-#pinnedJump span span{font-weight:500;font-size:14px}
+#pinnedJump strong{font-size:11px;color:var(--muted);margin-bottom:1px;letter-spacing:0}
+#pinnedJump span span{font-weight:500;font-size:13px}
 .adminLabel::after{content:' ✦';display:inline-block;margin-left:.3em;opacity:.6}
 #handoff a{display:block;text-align:center;font-weight:600;line-height:1.5;padding:12px;margin-top:18px;background:var(--action);color:var(--on);border-radius:var(--corner);text-decoration:none}
 #handoff button{border-radius:var(--corner);width:100%;margin-top:10px}
@@ -490,6 +505,8 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
+<input id="mediaPick" type="file" accept="image/*,video/*" multiple hidden>
+<button id="camera" type="button" aria-label="Media"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8Q3 6 5 6H8L10 3.5H14L16 6H19Q21 6 21 8V18Q21 20 19 20H5Q3 20 3 18Z"/><circle cx="12" cy="13" r="4"/></svg></button>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
 <dialog id="profileEdit">
@@ -1059,8 +1076,14 @@ function quoteCard(id,composer=false){
   if(!source){add(col,'span',tr('Pesan telah dihapus','Message deleted'),'neutral');return ref}
   add(col,'b',source.sender===user.id?tr('Kamu','You'):source.name)
   const visual=/^(image|video)\//.test(source.type)
-  const icon=source.type?.startsWith('audio/')?'♫ ':source.type?.startsWith('video/')?'▶ ':source.file&&!visual?'📄 ':''
-  add(col,'span',icon+(source.text||source.caption||source.file))
+  const snippet=add(col,'span',source.text||source.caption||source.file)
+  if(source.file){
+    const icon=source.type?.startsWith('audio/')?'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0 M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0':
+      source.type?.startsWith('video/')?'M3 5h13v14H3z M16 10l5-3v10l-5-3z':
+      visual?'M4 4h16v16H4z M4 17l6-6 4 4 2-2 4 4 M15 8h.1':
+      'M5 3h9l5 5v13H5z M14 3v5h5 M9 12h6 M9 16h5'
+    prependIcon(snippet,icon,16)
+  }
   if(visual){
     const image=add(ref,'img','')
     image.alt=source.file
@@ -1098,7 +1121,7 @@ function decorate(el,row){
     }
     name.style.color=mine?'inherit':nameColor(row)
   }else name?.remove()
-  if(row.quote){
+  if(row.quote&&!el.closest('.album')){
     const ref=el.querySelector('blockquote'),source=find(row.quote)
     const version=source?JSON.stringify([row.quote,source.text]):'deleted'
     if(ref?.version!==version){
@@ -1826,6 +1849,7 @@ async function upload(file,task,allow,caption,album){
       if(offset+body.byteLength===file.size){
         meta['X-Defer']='1'
         meta['X-Album']=album
+        if(task.quote)meta['X-Quote']=task.quote
         if(caption)meta['X-Caption']=encodeURIComponent(caption)
       }
       for(let attempt=0;;attempt++){
@@ -2446,7 +2470,7 @@ function groupMedia(log,messages){
   const groups=[]
   for(const row of messages){
     const group=groups.at(-1),prev=group?.at(-1)
-    if(visual(prev)&&visual(row)&&row.sender===prev.sender&&
+    if(visual(prev)&&visual(row)&&row.sender===prev.sender&&row.quote===prev.quote&&
        ((row.album&&row.album===prev.album)||(row.at>=prev.at&&row.at-prev.at<=60000)))group.push(row)
     else groups.push([row])
   }
@@ -2456,7 +2480,10 @@ function groupMedia(log,messages){
     if(group.length===1){
       first.classList.remove('extra')
       first.querySelector('.overflowCount')?.remove()
-      if(parent!==log)parent.before(first)
+      if(parent!==log){
+        parent.before(first)
+        if(group[0].quote)decorate(first,group[0])
+      }
       continue
     }
     const album=parent===log?document.createElement('section'):parent
@@ -2465,6 +2492,18 @@ function groupMedia(log,messages){
       first.before(album)
     }
     const key=group.map(r=>r.id).join(',')
+    const quoted=group[0].quote
+    const oldQuote=album.querySelector(':scope > blockquote')
+    if(quoted){
+      const source=find(quoted)
+      const version=source?JSON.stringify([quoted,source.text]):'deleted'
+      if(oldQuote?.version!==version){
+        if(oldQuote){visible.unobserve(oldQuote);oldQuote.remove()}
+        album.prepend(quoteCard(quoted))
+        const label=album.querySelector(':scope > small')
+        if(label)album.prepend(label)
+      }
+    }else oldQuote?.remove()
     const version=first.querySelector('small')?.dataset
     if(album.dataset.ids===key && album.senderName===version?.label && album.photo===version?.avatar)continue
     album.senderName=version?.label
@@ -2479,6 +2518,8 @@ function groupMedia(log,messages){
     }
     for(const [index,row] of group.entries()){
       const node=nodes.get(row.id)
+      const ref=node.querySelector('blockquote')
+      if(ref){visible.unobserve(ref);ref.remove()}
       node.classList.toggle('extra',index>=4)
       node.querySelector('.overflowCount')?.remove()
       if(index===3&&group.length>4)add(node.querySelector('.stage'),'div','+'+(group.length-4),'overflowCount')
@@ -2717,6 +2758,8 @@ function controls(){
   for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
   $('send').disabled=!writable||busy||!canSubmit(field.value)
   $('attach').disabled=!writable||busy||!!editing
+  $('camera').disabled=$('attach').disabled
+  $('camera').ariaLabel=$('camera').title=tr('Pilih foto atau video','Choose photos or videos')
   $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(!field.clientWidth){field.measured=null;return}
   if(field.measured===field.value&&field.widthSeen===field.clientWidth)return
@@ -2750,6 +2793,11 @@ async function send(){
 $('send').onclick=()=>send()
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
 $('attach').onclick=()=>$('pick').click()
+$('camera').onclick=()=>$('mediaPick').click()
+$('mediaPick').onchange=e=>{
+  selectFiles(e.target.files)
+  e.target.value=''
+}
 function transferRow(file){
   const row=add($('transfers'),'div','')
   function dismiss(){
@@ -2810,6 +2858,8 @@ $('uploadNow').onclick=()=>{
   const allow=$('allow').checked
   const album=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
   const batch=selection.map(transferRow)
+  for(const task of batch)task.quote=quote
+  if(quote)cancelEdit()
   const first=batch.find(t=>/^(video|image)\//.test(t.file.type))
   if(first)first.caption=$('caption').value.trim()
   $('uploadPanel').close()

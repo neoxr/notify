@@ -108,13 +108,19 @@ class LanRoomTest {
             guest.send("Reply",id)
             assertEquals(id,messages().getJSONObject(2).getString("quote"))
             host.action("delete",id)
-            assertEquals(2,messages().length())
+            val remaining=messages()
+            assertEquals(2,remaining.length())
+            val reply=remaining.getJSONObject(1).getString("id")
             val photo=File(dir,"x").apply {writeText("test")}
             host.action("limit","1")
             assertEquals(1,next().getInt("limit"))
             denied(400){host.action("limit","5121")}
-            host.upload(photo,"x.png","image/png",false)
-            val key=messages().getJSONObject(2).getString("id")
+            host.upload(photo,"x.png","image/png",false,quote=reply)
+            val photoRow=messages().getJSONObject(2)
+            assertEquals(reply,photoRow.getString("quote"))
+            val key=photoRow.getString("id")
+            guest.upload(photo,"answer.pdf","application/pdf",quote=key)
+            assertEquals(key,messages().getJSONObject(3).getString("quote"))
             denied(403){guest.download(key,ByteArrayOutputStream())}
             guest.download(key,ByteArrayOutputStream(),true)
             host.clear(false)

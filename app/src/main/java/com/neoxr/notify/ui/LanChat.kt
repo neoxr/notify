@@ -71,7 +71,7 @@ internal fun attachmentInfo(c:Context,uri:Uri):AttachmentInfo {
     }.getOrNull() ?: AttachmentInfo("file",null,mime)
 }
 
-private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean,val album:String,val caption:String){
+private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean,val album:String,val caption:String,val quote:String){
     var completed by mutableStateOf(false)
     var visible by mutableStateOf(true)
     var failed by mutableStateOf(false)
@@ -90,7 +90,7 @@ private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean
     }
 }
 
-private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl) {
+private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl,quote:String) {
     control.checkActive()
     val info=attachmentInfo(c,uri)
     val limit=LanSession.rooms.first {it.client.value===client}.state.value.limit*1048576L
@@ -100,7 +100,7 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
     source.use {input->
         control.track(input)
         if(info.bytes!=null){
-            client.upload(input,info.bytes,info.name,info.mime,allow,caption,album,control)
+            client.upload(input,info.bytes,info.name,info.mime,allow,caption,album,control,quote)
             return
         }
         // Only providers without a declared size need local staging.
@@ -122,7 +122,7 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
                 }
             }catch(e:RoomError){throw e}
             catch(e:java.io.IOException){throw RoomError(if(writeStatus(e)==507) 509 else 510)}
-            client.upload(temp,info.name,info.mime,allow,caption,album,control)
+            client.upload(temp,info.name,info.mime,allow,caption,album,control,quote)
         }finally {temp.delete()}
     }
 }
@@ -363,7 +363,7 @@ internal fun chatAlbums(rows:List<JSONObject>):List<List<JSONObject>> {
         val last=groups.lastOrNull()
         val prev=last?.lastOrNull()
         if(last!=null && prev!=null && visual(prev) && visual(row) &&
-            prev.optString("sender")==row.optString("sender") &&
+            prev.optString("sender")==row.optString("sender") && prev.optString("quote")==row.optString("quote") &&
             ((row.has("album") && row.optString("album")==prev.optString("album")) ||
                 row.optLong("at")-prev.optLong("at") in 0L..60000L))last.add(row)
         else groups.add(mutableListOf(row))
@@ -472,7 +472,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         albumPlaying=show
         if(show)scope.launch {list.stopScroll()}
     }
-    var offerFiles by remember {mutableStateOf(false)}
+    var showMedia by remember {mutableStateOf(false)}
     val documents=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         if(uris.isNotEmpty()){
             if(upload.isEmpty())allow=true
@@ -480,11 +480,9 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         }
     }
     fun chooseFiles(){
-        offerFiles=false
         documents.launch(arrayOf("*/*"))
     }
     val gallery=rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()){uris->
-        offerFiles=uris.isEmpty()
         if(uris.isNotEmpty()){
             allow=true
             upload=uris
@@ -496,7 +494,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             for(item in files){
                 if(item.control.isCancelled)continue
                 try {
-                    transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control)
+                    transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control,item.quote)
                     item.completed=true
                 }catch(e:Exception){
                     if(item.control.isCancelled)continue
@@ -511,7 +509,8 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
     if(upload.isNotEmpty()) SendFiles(upload,state.limit,allow,{allow=it},{upload=emptyList()},::chooseFiles){caption,info->
         val album=java.util.UUID.randomUUID().toString()
         val first=info.indexOfFirst {it.mime.substringBefore('/') in listOf("image","video")}
-        val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index],allow,album,if(index==first)caption else "")}
+        val files=upload.mapIndexed {index,uri->OutgoingFile(uri,info[index],allow,album,if(index==first)caption else "",quote)}
+        quote=""
         upload=emptyList()
         sending=sending+files
         sendBatch(files)
@@ -915,17 +914,14 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             }
         }
     }
-    if(offerFiles && writable && editing.isEmpty())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-        OutlinedButton(::chooseFiles,enabled=!busy){
-            Glyph(R.drawable.line_download_folder,18)
-            Spacer(Modifier.width(8.dp))
-            Text(t.tr("Choose files","Pilih file"))
-        }
-        Spacer(Modifier.weight(1f))
-        IconButton({offerFiles=false}){
-            Icon(painterResource(R.drawable.chat_cancel),t.cancelColor,Modifier.size(18.dp))
-        }
-    }
+    if(showMedia && writable && editing.isEmpty())RecentMediaSheet(
+        dismiss={showMedia=false},
+        browse={
+            showMedia=false
+            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
+        choose={uris->showMedia=false;allow=true;upload=uris}
+    )
     ChatComposer(
         textState=textState,
         connected=connected,
@@ -933,12 +929,9 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         busy=busy,
         editing=editing,
         original=byId[editing]?.optString("text"),
-        onAttach={
-            if(offerFiles)offerFiles=false
-            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        },
+        onAttach=::chooseFiles,
+        onMedia={showMedia=true},
         onTyping={active->
-            if(offerFiles)offerFiles=false
             val now=android.os.SystemClock.elapsedRealtime()
             if(writable && (!active || now-lastTyped>=1800)){
                 lastTyped=if(active) now else 0
@@ -966,6 +959,7 @@ private fun ChatComposer(
     editing:String,
     original:String?,
     onAttach:()->Unit,
+    onMedia:()->Unit,
     onTyping:(Boolean)->Unit,
     onSend:(String)->Unit
 ){
@@ -983,7 +977,7 @@ private fun ChatComposer(
     }else Row(Modifier.fillMaxWidth().background(fill,RoundedCornerShape(28.dp)).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         IconButton(onAttach,enabled=writable && !busy && editing.isEmpty()){
-            Icon(painterResource(R.drawable.chat_clip),t.tr("Choose from gallery","Pilih dari galeri"),Modifier.size(22.dp))
+            Icon(painterResource(R.drawable.chat_clip),t.tr("Choose files","Pilih file"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
             val next=it.take(4000)
@@ -995,6 +989,9 @@ private fun ChatComposer(
                 if(text.isEmpty()) Text(t.tr("Write a message","Tulis pesan"),color=colors.onSurfaceVariant)
                 inner()
             }})
+        IconButton(onMedia,enabled=writable && !busy && editing.isEmpty()){
+            Icon(painterResource(R.drawable.chat_camera),t.tr("Recent media","Media terbaru"),Modifier.size(22.dp))
+        }
         FilledIconButton({onSend(text)},enabled=writable && !busy && text.isNotBlank() && (editing.isEmpty() || text.trim()!=original?.trim()),shape=CircleShape,
             colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)) {
             Icon(painterResource(if(editing.isEmpty()) R.drawable.chat_plane else R.drawable.chat_save),
@@ -1152,7 +1149,19 @@ private fun MessageBubble(
             }
             val ink=if(mine) colors.onTertiary else colors.onSurface
             val shape=RoundedCornerShape(10.dp,10.dp,if(mine)8.dp else 10.dp,if(mine)10.dp else 8.dp)
-            Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
+            val bubbleColor=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface
+            Surface(Modifier.widthIn(max=290.dp).drawWithCache {
+                val x=if(mine)size.width else 0f
+                val d=if(mine)1f else -1f
+                val y=size.height
+                val tail=androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x-d*2.dp.toPx(),y-14.dp.toPx())
+                    lineTo(x+d*6.dp.toPx(),y-2.dp.toPx())
+                    lineTo(x-d*8.dp.toPx(),y-2.dp.toPx())
+                    close()
+                }
+                onDrawBehind {drawPath(tail,bubbleColor)}
+            }.then(if(attachment)Modifier else Modifier.animateContentSize())
                 .pointerInput(mid,canReply){
                     detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
                         if(canReply && kotlin.math.abs(slide)>42.dp.toPx())reply(mid)
@@ -1160,10 +1169,10 @@ private fun MessageBubble(
                     }){change,dx->change.consume();slide=(slide+dx).coerceIn(-72.dp.toPx(),72.dp.toPx())}
                 }.combinedClickable(interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                     indication=null,onClick={},onLongClick={hold()}),
-                shape=shape,contentColor=ink,color=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface,
+                shape=shape,contentColor=ink,color=bubbleColor,
                 border=if(LocalGlass.current)glassEdge() else null){
                 val quoted=row.has("quote")
-                val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(horizontal=15.dp,vertical=11.dp)
+                val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(10.dp)
                 // Measure the widest child first so a short reply stays compact.
                 Column(if(quoted)padding.width(IntrinsicSize.Max) else padding,verticalArrangement=Arrangement.spacedBy(6.dp)){
                     if(quoted)ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo,inBubble=true)
@@ -1287,7 +1296,7 @@ internal fun quotePreview(source:JSONObject):String {
     Row(width.clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha=.09f))
         .clickable {jump(id)}.height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically){
         Box(Modifier.width(4.dp).fillMaxHeight().background(ink.copy(alpha=.68f),CircleShape))
-        Column(Modifier.weight(1f,fill=inBubble).padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+        Column(Modifier.weight(1f,fill=inBubble).padding(horizontal=8.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
             if(source!=null){
                 Text(if(source.optString("sender")==client.id)t.tr("You","Kamu") else source.optString("name"),
                     style=MaterialTheme.typography.labelMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -1295,7 +1304,8 @@ internal fun quotePreview(source:JSONObject):String {
                     if(source.has("file"))Icon(painterResource(when{
                         mime.startsWith("audio/")->R.drawable.chat_note
                         mime.startsWith("video/")->R.drawable.chat_play
-                        else->R.drawable.chat_clip
+                        mime.startsWith("image/")->R.drawable.chat_image
+                        else->R.drawable.chat_document
                     }),null,Modifier.size(16.dp))
                     Text(quotePreview(source),
                         style=MaterialTheme.typography.bodySmall,color=ink.copy(.84f),maxLines=2,overflow=TextOverflow.Ellipsis)

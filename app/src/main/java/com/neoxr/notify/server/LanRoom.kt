@@ -752,11 +752,18 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         }
         val id=UUID.randomUUID().toString()
         val row=JSONObject().put("id",id).put("sender",user.first).put("name",user.second).put("at",System.currentTimeMillis())
+        fun attachQuote(quoted:String){
+            if(quoted.isEmpty())return
+            synchronized(monitor){
+                if(quoted !in hidden[token].orEmpty() && history.any {
+                    it.optString("id")==quoted && !it.has("kind") && it.getLong("seq")>(hiddenThrough[token] ?: 0L)
+                })row.put("quote",quoted)
+            }
+        }
         if(path=="/message" && method=="POST") {
             val data=json() ?: return reply(400)
             val text=data.optString("text").trim()
-            val quoted=data.optString("quote")
-            if(quoted.isNotBlank() && synchronized(monitor){history.any {it.getString("id")==quoted}})row.put("quote",quoted)
+            attachQuote(data.optString("quote"))
             if(text.length !in 1..4000) return reply(400)
             synchronized(monitor){
                 if(token !in sessions || !canPost(user.first))return reply(403)
@@ -777,6 +784,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
                 if(length==0) return reply(400)
                 val name=runCatching { URLDecoder.decode(h["x-file-name"] ?: "file","UTF-8") }.getOrNull()
                     ?.filter { it>=' ' && it!='/' && it!='\\' }?.let(::shortFileName)?.trim('.',' ')?.ifEmpty { "file" } ?: return reply(400)
+                attachQuote(h["x-quote"].orEmpty())
                 row.put("download",h["x-download"]!="0")
                 val type=attachmentType(name,h["content-type"].orEmpty())
                 row.put("ext",fileExtension(name,type).take(16))

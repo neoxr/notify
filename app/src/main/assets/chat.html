@@ -71,7 +71,7 @@ i+i{animation-delay:.15s}i+i+i{animation-delay:.3s}
 footer{padding:0 18px max(15px,env(safe-area-inset-bottom))}
 .composer{width:100%;background:var(--bg);border-radius:28px;gap:6px;padding:var(--composer-pad);}
 textarea{flex:1;resize:none;max-height:110px;padding:9px 0;background:none;line-height:1.5}
-#attach,#camera,#send,#options{flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
+#attach,#send,#options{flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
 #toast{position:fixed;right:24px;bottom:24px;z-index:5;pointer-events:none;max-width:min(340px,calc(100vw - 48px));background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:14px;overflow-wrap:anywhere}
 dialog::backdrop{background:#09091366}
 dialog label{margin-top:0}
@@ -214,7 +214,7 @@ article{touch-action:pan-y;transition:transform .12s}
 #message{min-height:calc(1.5em + 18px);min-width:0}
 #readonly,#mini,#batch{display:flex;align-items:center;gap:10px}
 #readonly{justify-content:center;min-height:44px;color:var(--muted);width:100%}
-.composer:has(#readonly:not([hidden])) :is(#attach,#message,#camera,#send){display:none}
+.composer:has(#readonly:not([hidden])) :is(#attach,#message,#send){display:none}
 #mini{padding-block:6px;background:var(--bg)}
 #mini div,#transfers .detail{flex:1;min-width:0}
 #mini span,#transfers span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
@@ -274,15 +274,13 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 #room blockquote img{border-radius:5px;flex:none}
 #room blockquote span svg{vertical-align:-3px;margin-right:4px}
 #room #editbar blockquote{margin:0}
-#log>article>:is(.bubble,.attachment),#log>.album{position:relative;overflow:visible}
-#log>article>:is(.bubble,.attachment)::after,#log>.album::after{
+#log>article:not(.mine)>:is(.bubble,.attachment),#log>.album:not(.outgoing){position:relative;overflow:visible}
+#log>article:not(.mine)>:is(.bubble,.attachment)::after,#log>.album:not(.outgoing)::after{
   content:"";position:absolute;bottom:2px;left:-6px;width:14px;height:12px;
   background:inherit;clip-path:polygon(0 100%,58% 0,100% 100%);pointer-events:none
 }
-#log>article.mine>:is(.bubble,.attachment)::after,#log>.album.outgoing::after{left:auto;right:-6px;transform:scaleX(-1)}
 #log .album>blockquote{grid-column:1/-1;margin:0}
 #log .album article blockquote{display:none}
-#room #camera{background:transparent;color:var(--ink)}
 #room #send{background:var(--action);color:var(--on)}
 #room #send:disabled{background:color-mix(in srgb,var(--ink) 12%,transparent);color:color-mix(in srgb,var(--ink) 38%,transparent);opacity:1}
 #room :is(#latest,#earliest){background:#e5e5e2;color:#19191b}
@@ -444,15 +442,15 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
 
 #room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}
-#pins{display:flex;gap:6px;align-items:center;padding-block:3px;min-width:0;background:var(--paper);border-bottom:1px solid var(--line)}
-#pins button{border-radius:var(--corner);margin:0;padding:4px 8px;display:flex;align-items:center;gap:8px;line-height:1.25}
+#pins{display:flex;gap:6px;align-items:center;padding-block:6px;min-width:0;background:var(--paper)}
+#pins button{border-radius:var(--corner);margin:0;padding:6px 10px;display:flex;align-items:center;gap:10px;line-height:1.35}
 #pinnedJump{flex:1;min-width:0;text-align:left}
-#pins svg{flex:none;width:16px;height:16px}
-#pins #unpin{width:34px;height:34px;justify-content:center;padding:0}
+#pins svg{flex:none;width:18px;height:18px}
+#pins #unpin{width:38px;height:38px;justify-content:center;padding:0}
 #pinnedJump>span{min-width:0}
 #pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-#pinnedJump strong{font-size:11px;color:var(--muted);margin-bottom:0;letter-spacing:0}
-#pinnedJump span span{font-weight:500;font-size:12.5px}
+#pinnedJump strong{font-size:11.5px;color:var(--muted);margin-bottom:2px;letter-spacing:0}
+#pinnedJump span span{font-weight:500;font-size:13.5px}
 .adminLabel::after{content:' ✦';display:inline-block;margin-left:.3em;opacity:.6}
 #handoff a{display:block;text-align:center;font-weight:600;line-height:1.5;padding:12px;margin-top:18px;background:var(--action);color:var(--on);border-radius:var(--corner);text-decoration:none}
 #handoff button{border-radius:var(--corner);width:100%;margin-top:10px}
@@ -506,8 +504,6 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
-<input id="mediaPick" type="file" accept="image/*,video/*" multiple hidden>
-<button id="camera" type="button" aria-label="Media"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8Q3 6 5 6H8L10 3.5H14L16 6H19Q21 6 21 8V18Q21 20 19 20H5Q3 20 3 18Z"/><circle cx="12" cy="13" r="4"/></svg></button>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
 <dialog id="profileEdit">
@@ -2759,8 +2755,6 @@ function controls(){
   for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
   $('send').disabled=!writable||busy||!canSubmit(field.value)
   $('attach').disabled=!writable||busy||!!editing
-  $('camera').disabled=$('attach').disabled
-  $('camera').ariaLabel=$('camera').title=tr('Pilih foto atau video','Choose photos or videos')
   $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(!field.clientWidth){field.measured=null;return}
   if(field.measured===field.value&&field.widthSeen===field.clientWidth)return
@@ -2794,11 +2788,6 @@ async function send(){
 $('send').onclick=()=>send()
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
 $('attach').onclick=()=>$('pick').click()
-$('camera').onclick=()=>$('mediaPick').click()
-$('mediaPick').onchange=e=>{
-  selectFiles(e.target.files)
-  e.target.value=''
-}
 function transferRow(file){
   const row=add($('transfers'),'div','')
   function dismiss(){

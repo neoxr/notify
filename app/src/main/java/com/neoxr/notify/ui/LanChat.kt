@@ -1148,20 +1148,27 @@ private fun MessageBubble(
                     (if(!mine)"" else if(seen)"  ●" else "  ○"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
             }
             val ink=if(mine) colors.onTertiary else colors.onSurface
-            val shape=RoundedCornerShape(10.dp,10.dp,if(mine)8.dp else 10.dp,if(mine)10.dp else 8.dp)
-            val bubbleColor=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface
-            Surface(Modifier.widthIn(max=290.dp).drawWithCache {
-                val x=if(mine)size.width else 0f
-                val d=if(mine)1f else -1f
-                val y=size.height
-                val tail=androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x-d*2.dp.toPx(),y-14.dp.toPx())
-                    lineTo(x+d*6.dp.toPx(),y-2.dp.toPx())
-                    lineTo(x-d*8.dp.toPx(),y-2.dp.toPx())
-                    close()
+            val density=androidx.compose.ui.platform.LocalDensity.current
+            val shape=if(mine)RoundedCornerShape(10.dp) else remember(density) {
+                androidx.compose.foundation.shape.GenericShape {size,_->
+                    with(density){
+                        val r=10.dp.toPx().coerceAtMost(minOf(size.width,size.height)/2f)
+                        val w=size.width
+                        val h=size.height
+                        val joinY=(h-14.dp.toPx()).coerceAtLeast(r)
+                        moveTo(0f,r)
+                        arcTo(androidx.compose.ui.geometry.Rect(0f,0f,2*r,2*r),180f,90f,false)
+                        arcTo(androidx.compose.ui.geometry.Rect(w-2*r,0f,w,2*r),270f,90f,false)
+                        arcTo(androidx.compose.ui.geometry.Rect(w-2*r,h-2*r,w,h),0f,90f,false)
+                        lineTo(0f,h)
+                        lineTo(-6.dp.toPx(),h-2.dp.toPx())
+                        lineTo(0f,joinY)
+                        close()
+                    }
                 }
-                onDrawBehind {drawPath(tail,bubbleColor)}
-            }.then(if(attachment)Modifier else Modifier.animateContentSize())
+            }
+            val bubbleColor=if(mine)colors.tertiary else if(LocalGlass.current)colors.surface.copy(.84f) else colors.surface
+            Surface(Modifier.widthIn(max=290.dp).then(if(attachment)Modifier else Modifier.animateContentSize())
                 .pointerInput(mid,canReply){
                     detectHorizontalDragGestures(onDragCancel={slide=0f},onDragEnd={
                         if(canReply && kotlin.math.abs(slide)>42.dp.toPx())reply(mid)
@@ -1173,8 +1180,14 @@ private fun MessageBubble(
                 border=if(LocalGlass.current)glassEdge() else null){
                 val quoted=row.has("quote")
                 val padding=if(attachment)Modifier.padding(4.dp) else Modifier.padding(10.dp)
-                // Measure the widest child first so a short reply stays compact.
-                Column(if(quoted)padding.width(IntrinsicSize.Max) else padding,verticalArrangement=Arrangement.spacedBy(6.dp)){
+                // Measure the widest child first so a short reply stays compact, while albums/attachments keep their fixed width.
+                val contentModifier=when {
+                    group.size>1 -> padding.width(264.dp)
+                    attachment -> padding.width(254.dp)
+                    quoted -> padding.width(IntrinsicSize.Max)
+                    else -> padding
+                }
+                Column(contentModifier,verticalArrangement=Arrangement.spacedBy(6.dp)){
                     if(quoted)ReplyQuote(bubble.source,row.getString("quote"),client,jumpTo,inBubble=true)
                     if(group.size>1){
                         albumLines(group.take(4)).forEach {pair->

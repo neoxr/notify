@@ -86,7 +86,8 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class,UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
+@UnstableApi
 @Composable internal fun RecentMediaSheet(dismiss:()->Unit,browse:()->Unit,send:(String,List<Uri>,Boolean)->Unit){
     val t=LocalStrings.current
     val context=LocalContext.current

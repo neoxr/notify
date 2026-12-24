@@ -1,5 +1,7 @@
 package com.neoxr.notify.ui
 
+import androidx.media3.common.util.UnstableApi
+
 import androidx.compose.ui.unit.sp
 import com.neoxr.notify.server.RoomAudio
 import android.content.Context
@@ -386,6 +388,7 @@ internal fun shouldFollowTail(
 ):Boolean = tail!=null && tail>previous && !blocked && (previous<0 || !away || following || mine)
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
+@UnstableApi
 @Composable
 private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext

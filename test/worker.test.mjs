@@ -58,7 +58,7 @@ test('Google owner, private room, Android resume, upload, moderation and dissolu
   const key='a'.repeat(32)
   const chunk=(offset,length,id=key)=>req('/file',{method:'POST',body:new Uint8Array(length),headers:{
     Authorization:'Bearer '+phone.token,'X-Upload':id,'X-Offset':String(offset),'X-Size':'524293',
-    'X-File-Name':'note.mp3','Content-Type':'audio/mpeg','X-Download':'0','X-Defer':'1'}})
+    'X-Quote':data.messages.at(-1).id,'X-File-Name':'note.mp3','Content-Type':'audio/mpeg','X-Download':'0','X-Defer':'1'}})
   assert.equal((await chunk(0,524288)).status,200)
   assert.equal((await chunk(0,524288)).status,200)
   assert.equal((await chunk(524288,5)).status,202)
@@ -68,6 +68,7 @@ test('Google owner, private room, Android resume, upload, moderation and dissolu
   await ok(action('finishUpload',key,false,phone))
   const row=(await state()).messages.at(-1)
   assert.equal(row.file,'note.mp3')
+  assert.equal(row.quote,data.messages.at(-1).id)
   assert.equal(row.ext,'mp3')
   assert(!JSON.stringify(row).includes('google-private-id'))
   assert.equal((await req('/preview/'+row.id)).status,401)

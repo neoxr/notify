@@ -1,5 +1,5 @@
 import {check} from './google.js'
-import {byToken,writable,MB,append} from './room.js'
+import {byToken,writable,MB,append,visible} from './room.js'
 
 const audio={mp3:'mpeg',m4a:'mp4',ogg:'ogg',opus:'opus',wav:'wav',aac:'aac',
   flac:'flac',amr:'amr',weba:'webm',oga:'ogg',mid:'midi',aiff:'aiff'}
@@ -49,6 +49,8 @@ export async function upload(server,req,owner,bytes){
     if(end<=part.offset)return part.driveId?202:200
     check(offset===part.offset,409)
     if(end===size){
+      const quote=h('X-Quote')
+      if(/^[a-f0-9-]{36}$/.test(quote))part.quote=quote
       part.caption=decode(h('X-Caption'),512)
       if(/^[a-f0-9-]{32,36}$/.test(h('X-Album')))part.album=h('X-Album')
     }
@@ -77,7 +79,9 @@ export function finish(room,user,key,store,cancel){
   const {file,size,type,ext,caption,album,download}=part
   check(part.size<=room.limit*MB,413)
   check(room.messages.reduce((n,m)=>n+(m.size||0),part.size)<=10240*MB,412)
-  const row=append(room,user,{file,size,type,ext,caption,album,download},store)
+  const fields={file,size,type,ext,caption,album,download}
+  if(part.quote&&room.messages.some(m=>m.id===part.quote&&!m.kind&&visible(user,m)))fields.quote=part.quote
+  const row=append(room,user,fields,store)
   store.set('file',row.id,part.driveId)
   store.temp('done',key,user.token,3600)
   store.del('part',key)

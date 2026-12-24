@@ -189,7 +189,8 @@ export class ChatRoom {
         check(ticket,401)
         ;({mode,id,token}=ticket)
       }
-      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===store.get('bot',await botKey(token?.replace(/^Bearer\s+/i,'')||'')))
+      const botId=store.get('bot',await botKey(token||''))
+      const u=byToken(this.room,token)||this.room?.users.find(member=>member.id===botId)
       check(u,401)
       const row=this.attachment(u,id,mode)
       return this.drive.media(store.get('file',id),row,mode,req.headers.get('Range'))

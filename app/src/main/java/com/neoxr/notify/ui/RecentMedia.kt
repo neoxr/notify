@@ -218,7 +218,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                     if(tool==EditTool.None) return@pointerInput
                                     var cropStart=Offset.Zero
                                     var cropStartPosition=Offset.Zero
-                                    var movingCrop=false
+                                    var cropDragMode=0 // 0=new, 1=move, 2=left, 3=top, 4=right, 5=bottom
                                     var initialCropLeft=0f
                                     var initialCropTop=0f
                                     var initialCropRight=0f
@@ -230,12 +230,21 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             if(tool==EditTool.Crop){
                                                 cropStart=norm
                                                 cropStartPosition=pos
-                                                movingCrop=norm.x in cropLeft..cropRight && norm.y in cropTop..cropBottom
                                                 initialCropLeft=cropLeft
                                                 initialCropTop=cropTop
                                                 initialCropRight=cropRight
                                                 initialCropBottom=cropBottom
-                                                if(!movingCrop){
+                                                val edgeX=18.dp.toPx()/size.width
+                                                val edgeY=18.dp.toPx()/size.height
+                                                cropDragMode=when {
+                                                    kotlin.math.abs(norm.x-cropLeft)<=edgeX && norm.y in (cropTop-edgeY)..(cropBottom+edgeY)->2
+                                                    kotlin.math.abs(norm.y-cropTop)<=edgeY && norm.x in (cropLeft-edgeX)..(cropRight+edgeX)->3
+                                                    kotlin.math.abs(norm.x-cropRight)<=edgeX && norm.y in (cropTop-edgeY)..(cropBottom+edgeY)->4
+                                                    kotlin.math.abs(norm.y-cropBottom)<=edgeY && norm.x in (cropLeft-edgeX)..(cropRight+edgeX)->5
+                                                    norm.x in cropLeft..cropRight && norm.y in cropTop..cropBottom->1
+                                                    else->0
+                                                }
+                                                if(cropDragMode==0){
                                                     cropLeft=norm.x;cropTop=norm.y;cropRight=norm.x;cropBottom=norm.y
                                                 }
                                             } else {
@@ -247,20 +256,24 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             if(size.width<=0 || size.height<=0) return@detectDragGestures
                                             val norm=Offset((change.position.x/size.width).coerceIn(0f,1f),(change.position.y/size.height).coerceIn(0f,1f))
                                             if(tool==EditTool.Crop){
-                                                if(movingCrop){
-                                                    val width=initialCropRight-initialCropLeft
-                                                    val height=initialCropBottom-initialCropTop
-                                                    val dx=(change.position.x-cropStartPosition.x)/size.width
-                                                    val dy=(change.position.y-cropStartPosition.y)/size.height
-                                                    val left=(initialCropLeft+dx).coerceIn(0f,1f-width)
-                                                    val top=(initialCropTop+dy).coerceIn(0f,1f-height)
-                                                    cropLeft=left;cropTop=top
-                                                    cropRight=left+width;cropBottom=top+height
-                                                } else {
-                                                    cropLeft=minOf(cropStart.x,norm.x)
-                                                    cropTop=minOf(cropStart.y,norm.y)
-                                                    cropRight=maxOf(cropStart.x,norm.x)
-                                                    cropBottom=maxOf(cropStart.y,norm.y)
+                                                val dx=(change.position.x-cropStartPosition.x)/size.width
+                                                val dy=(change.position.y-cropStartPosition.y)/size.height
+                                                when(cropDragMode){
+                                                    1->{
+                                                        val width=initialCropRight-initialCropLeft
+                                                        val height=initialCropBottom-initialCropTop
+                                                        val left=(initialCropLeft+dx).coerceIn(0f,1f-width)
+                                                        val top=(initialCropTop+dy).coerceIn(0f,1f-height)
+                                                        cropLeft=left;cropTop=top;cropRight=left+width;cropBottom=top+height
+                                                    }
+                                                    2->cropLeft=(initialCropLeft+dx).coerceIn(0f,initialCropRight-0.03f)
+                                                    3->cropTop=(initialCropTop+dy).coerceIn(0f,initialCropBottom-0.03f)
+                                                    4->cropRight=(initialCropRight+dx).coerceIn(initialCropLeft+0.03f,1f)
+                                                    5->cropBottom=(initialCropBottom+dy).coerceIn(initialCropTop+0.03f,1f)
+                                                    else->{
+                                                        cropLeft=minOf(cropStart.x,norm.x);cropTop=minOf(cropStart.y,norm.y)
+                                                        cropRight=maxOf(cropStart.x,norm.x);cropBottom=maxOf(cropStart.y,norm.y)
+                                                    }
                                                 }
                                             } else {
                                                 liveStroke=liveStroke+norm
@@ -291,6 +304,12 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             drawRect(shade,Offset(0f,top),Size(l,b-top))
                                             drawRect(shade,Offset(r,top),Size(size.width-r,b-top))
                                             drawRect(Color.White,Offset(l,top),Size((r-l).coerceAtLeast(1f),(b-top).coerceAtLeast(1f)),style=Stroke(width=2.dp.toPx()))
+                                            val handle=7.dp.toPx()
+                                            val midX=(l+r)/2f;val midY=(top+b)/2f
+                                            listOf(Offset(l,midY),Offset(midX,top),Offset(r,midY),Offset(midX,b)).forEach {p->
+                                                drawCircle(Color.White,handle,p)
+                                                drawCircle(Color.Black,handle*.45f,p)
+                                            }
                                         }
                                     } else if(liveStroke.isNotEmpty()){
                                         Canvas(Modifier.fillMaxSize()){

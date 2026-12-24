@@ -314,7 +314,7 @@ article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink))
 <header><div class="logo"></div><div><strong id="heading">LTC Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
-<div id="pins" hidden><button id="pinnedJump" class="soft"><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
+<div id="pins" hidden><button id="pinnedJump" class="soft"><span class="pinIcon" aria-hidden="true"></span><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
@@ -2258,7 +2258,7 @@ function groupMedia(log,messages){
   for(const box of log.querySelectorAll('.album'))if(!box.querySelector('article'))box.remove()
 }
 const pinPath='M15 3l6 6-3 1-4 4-1 5-8-8 5-1 4-4z M9 15l-6 6'
-prependIcon($('pinnedJump'),pinPath)
+prependIcon($('pinnedJump').querySelector('.pinIcon'),pinPath,16)
 prependIcon($('unpin'),'M6 6l12 12M6 18L18 6')
 let pinIndex=0,pinKeys=''
 function refreshPins(){

@@ -146,9 +146,11 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 #pins{display:flex;gap:6px;align-items:center;padding-block:6px;min-width:0;background:var(--paper)}
 #pins button{border-radius:var(--corner);margin:0;padding:6px 10px;display:flex;align-items:center;gap:10px;line-height:1.35}
 #pinnedJump{flex:1;min-width:0;text-align:left}
-#pins svg{flex:none;width:18px;height:18px}
+#pins svg{flex:none;width:18px;height:18px;display:block}
+#pins .pinIcon{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:min(10px,var(--corner,10px));background:var(--action);color:var(--on)}
+#pins .pinIcon svg{width:16px;height:16px}
 #pins #unpin{width:38px;height:38px;justify-content:center;padding:0}
-#pinnedJump>span{min-width:0}
+#pinnedJump>span:last-child{flex:1;min-width:0}
 #pinnedJump :is(strong,span span){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #pinnedJump strong{font-size:11.5px;color:var(--muted);margin-bottom:2px;letter-spacing:0}
 #pinnedJump span span{font-weight:500;font-size:13.5px}

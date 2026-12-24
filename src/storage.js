@@ -22,7 +22,7 @@ export class Store {
     this.del('part',part.key)
   }
   clearRoomData(){
-    this.db.exec("DELETE FROM data WHERE kind IN ('file','stream','websocket','done','cancel')")
+    this.db.exec("DELETE FROM data WHERE kind IN ('file','stream','websocket','done','cancel','bot')")
   }
   expire(){
     this.db.exec('DELETE FROM data WHERE expires<=?',Date.now())

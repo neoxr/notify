@@ -10,7 +10,9 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -135,21 +137,29 @@ internal fun ChatMedia(row:JSONObject,client:RoomClient,stamp:String,tile:Boolea
     val size=android.text.format.Formatter.formatFileSize(c,row.getLong("size"))+if(visual || audio)progress else ""
     val shape=androidx.compose.foundation.shape.RoundedCornerShape(7.dp)
     var thumb by remember {mutableStateOf<android.graphics.Bitmap?>(null)}
+    var thumbLoading by remember(id) {mutableStateOf(visual)}
     if(visual)LaunchedEffect(id){
-        thumb=withContext(Dispatchers.IO){
-            runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
+        thumbLoading=true
+        try {
+            thumb=withContext(Dispatchers.IO){
+                runCatching {client.thumbnail(id).let {android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)}}.getOrNull()
+            }
+        } finally {
+            thumbLoading=false
         }
     }
     val image=thumb
+    val thumbAlpha by animateFloatAsState(if(image!=null)1f else 0f,tween(280),label="Thumbnail fade")
     val frame=if(wide)1.6f else if(tile)1f else thumb?.let {(it.width.toFloat()/it.height).coerceIn(.9f,1.85f)} ?: 1.55f
     Column(if(tile)Modifier.fillMaxWidth() else Modifier.width(254.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         if(visual){
             Box(Modifier.fillMaxWidth().aspectRatio(frame)
                 .clip(shape).background(androidx.compose.ui.graphics.Color(0xff30333a))
+                .thumbShimmer(thumbLoading && image==null,androidx.compose.ui.graphics.Color.White.copy(alpha=.12f))
                 .combinedClickable(
                     interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                     indication=null,onClick=openVisual,onLongClick=hold)){
-                if(image!=null)Image(image.asImageBitmap(),name,Modifier.fillMaxSize(),
+                if(image!=null)Image(image.asImageBitmap(),name,Modifier.fillMaxSize().graphicsLayer {alpha=thumbAlpha},
                     contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                 if(video)Box(Modifier.align(Alignment.Center).size(46.dp)
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.52f),androidx.compose.foundation.shape.CircleShape),
@@ -301,3 +311,30 @@ internal fun MediaViewer(group:List<JSONObject>,startId:String,client:RoomClient
 }
 
 internal fun panLimit(view:Float,content:Float,scale:Float)=((content*scale-view)/2f).coerceAtLeast(0f)
+
+@Composable internal fun Modifier.thumbShimmer(active:Boolean,highlight:androidx.compose.ui.graphics.Color):Modifier {
+    if(!active)return this
+    val transition=rememberInfiniteTransition(label="thumbShimmer")
+    val shift by transition.animateFloat(
+        initialValue=-1f,
+        targetValue=2f,
+        animationSpec=infiniteRepeatable(tween(1350,easing=LinearEasing)),
+        label="thumbShimmerShift"
+    )
+    return this.then(Modifier.drawWithContent {
+        drawContent()
+        val start=size.width*shift
+        val width=size.width.coerceAtLeast(1f)
+        drawRect(
+            brush=androidx.compose.ui.graphics.Brush.linearGradient(
+                colors=listOf(
+                    androidx.compose.ui.graphics.Color.Transparent,
+                    highlight,
+                    androidx.compose.ui.graphics.Color.Transparent
+                ),
+                start=androidx.compose.ui.geometry.Offset(start,0f),
+                end=androidx.compose.ui.geometry.Offset(start+width,size.height*.3f)
+            )
+        )
+    })
+}

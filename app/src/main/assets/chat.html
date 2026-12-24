@@ -122,7 +122,13 @@ article .attachment{position:relative;padding:4px;width:min(308px,73vw);border-r
 .attachment .meta{padding:2px 8px 3px;margin:0}
 .stage{position:relative;background:#151619;border-radius:12px;overflow:hidden;display:grid;place-items:center;min-height:164px;color:white}
 .stage{width:100%;aspect-ratio:1.5;touch-action:manipulation;cursor:zoom-in}
-.stage>img{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;pointer-events:none}
+.stage>img{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;pointer-events:none;opacity:0;transition:opacity .28s ease}
+.stage>img.thumbLoaded{opacity:1}
+@keyframes thumbShimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.thumbLoading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.12) 50%,transparent 75%);background-size:200% 100%;animation:thumbShimmer 1.35s ease-in-out infinite;pointer-events:none}
+.voice{position:relative;overflow:hidden}
+.voice.thumbLoading::after{border-radius:inherit}
+@media(prefers-reduced-motion:reduce){.thumbLoading::after{animation:none;background:rgba(255,255,255,.06)}.stage>img{transition:none}}
 .stage .kind{position:absolute;top:12px;left:12px;font-size:11px;padding:4px 9px;background:#0008;border-radius:15px}
 .stage>.meta{position:absolute;inset:auto 0 0;opacity:1;background:linear-gradient(transparent,#000a);padding:28px 10px 7px;pointer-events:none}
 .stage .size{margin-right:auto}
@@ -256,7 +262,9 @@ blockquote span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vert
 blockquote img{width:48px;height:48px;object-fit:cover;border-radius:8px;margin-left:auto}
 #editbar blockquote{flex:1;margin:0}
 #editbar blockquote span{white-space:normal}
-article.marked{outline:3px solid color-mix(in srgb,var(--action) 75%,var(--ink));outline-offset:2px;border-radius:15px}
+article{transition:background-color .24s ease,box-shadow .24s ease}
+article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--action) 22%,transparent);border-radius:12px}
+@media(prefers-reduced-motion:reduce){article{transition:none}}
 #actions .noHover,#actions .noHover:hover:enabled,#actions .noHover:active{background:transparent;transform:none}
 #room header>div:nth-child(2){min-width:0;flex:1}
 .roomStatus{position:relative;height:21px;overflow:hidden}
@@ -329,7 +337,7 @@ body,#log article .bubble,#message{font-size:calc(15px * var(--scale,1))}
 :is(input:not([type=range],[type=checkbox],#code),select,textarea,.pin span){
   transition:box-shadow .22s ease,background .22s ease,border-color .22s ease
 }
-:is(input:not([type=range],[type=checkbox],#code),select,textarea:not(#message)):is(:hover,:focus-visible),.pin:is(:hover,:focus-within) span{
+:is(input:not([type=range],[type=checkbox],#code,#profileName),select,textarea:not(#message)):is(:hover,:focus-visible),.pin:is(:hover,:focus-within) span{
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent)
 }
 #look #customAccent{appearance:none;border-radius:50%;width:38px;height:38px;padding:3px;overflow:hidden;border:1px solid var(--line)}
@@ -439,6 +447,7 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
 }
 #batchConfirm #allUsers:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #permanent input{display:block;width:100%;margin:16px 0}
+:is(#permanent input,#profileName):is(:hover,:focus,:focus-visible){background:var(--bg);box-shadow:none}
 #permanent .panelButtons{flex-wrap:wrap;gap:10px}
 
 #room:has(#pins:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto auto auto auto}
@@ -2384,7 +2393,7 @@ function voice(el,row,allowed){
       activeAudio=null
       $('mini').hidden=true
     }
-    play.disabled=true;play.classList.add('spin')
+    play.disabled=true;play.classList.add('spin');box.classList.add('thumbLoading')
     try{
       if(!audio.src){
         const url=await fileURL(row,true)
@@ -2393,7 +2402,7 @@ function voice(el,row,allowed){
       }
       if(request===playRequest&&(mini||!document.hidden))await audio.play()
     }catch{toast(tr('Gagal membuka file','Cannot open file'))}
-    finally{play.disabled=false;play.classList.remove('spin');play.classList.remove('file')}
+    finally{play.disabled=false;play.classList.remove('spin');play.classList.remove('file');box.classList.remove('thumbLoading')}
   }
   if(allowed){
     const save=iconButton(box,'save',tr('Simpan · ','Save · ')+row.file,false)
@@ -2413,6 +2422,7 @@ function attachment(el,row){
   if(row.caption)chatText(el,row.caption,'caption')
   if(!allowed)add(meta,'span',tr('Lihat saja','View only'))
   if(visual){
+    box.classList.add('thumbLoading')
     meta.prepend(add(meta,'span',sizeText(row.size),'size'))
     previewGesture(box,()=>openVisual(el,row))
     box.setAttribute('aria-label',row.file+' · '+box.title)
@@ -2423,13 +2433,20 @@ function attachment(el,row){
     }
     el.loadThumb=async()=>{
       if(!el.isConnected)return
-      const blob=await fetchAttachment('/thumb/'+row.id,stream.signal)
-      if(!el.isConnected)return
-      const img=document.createElement('img')
-      img.alt=row.file
-      img.draggable=false
-      img.src=el.thumb=URL.createObjectURL(blob)
-      box.prepend(img)
+      try{
+        const blob=await fetchAttachment('/thumb/'+row.id,stream.signal)
+        if(!el.isConnected)return
+        const img=document.createElement('img')
+        img.alt=row.file
+        img.draggable=false
+        img.onload=()=>{img.classList.add('thumbLoaded');box.classList.remove('thumbLoading')}
+        img.onerror=()=>box.classList.remove('thumbLoading')
+        img.src=el.thumb=URL.createObjectURL(blob)
+        box.prepend(img)
+      }catch(e){
+        box.classList.remove('thumbLoading')
+        throw e
+      }
     }
     visible.observe(el)
     return

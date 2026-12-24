@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -73,6 +74,7 @@ internal fun audioTime(ms:Int):String {
     val animated by animateFloatAsState(progress,tween(if(playing)190 else 0,easing=LinearEasing),label="Audio progress")
     val ext=name.substringAfterLast('.',"").uppercase().takeIf {it.length in 1..6}
     Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.065f),RoundedCornerShape(7.dp))
+        .clip(RoundedCornerShape(7.dp)).thumbShimmer(pending,ink.copy(alpha=.14f))
         .padding(start=12.dp,end=8.dp,top=6.dp,bottom=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){

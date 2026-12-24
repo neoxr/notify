@@ -509,7 +509,10 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                     deleteEditedMedia(c,item.uri)
                 }catch(e:Exception){
                     if(item.control.isCancelled){if(deleteEditedMedia(c,item.uri))item.visible=false;continue}
-                    if(e is CancellationException)throw e
+                    if(e is CancellationException){
+                        if(deleteEditedMedia(c,item.uri))item.visible=false
+                        throw e
+                    }
                     item.failed=true
                     if(deleteEditedMedia(c,item.uri))item.visible=false
                     if(failure==null)failure=e

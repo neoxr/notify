@@ -120,7 +120,16 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
             var cropBottom by remember(item){mutableFloatStateOf(0.9f)}
             var canvasSize by remember(item){mutableStateOf(IntSize.Zero)}
             var videoFailed by remember(item){mutableStateOf(false)}
+            var trimStart by remember(item){mutableFloatStateOf(0f)}
+            var trimEnd by remember(item){mutableFloatStateOf(0f)}
+            var trimBusy by remember(item){mutableStateOf(false)}
+            var trimFailed by remember(item){mutableStateOf(false)}
+            val trimScope= rememberCoroutineScope()
             val playback=if(item.video)rememberVideo(context,item.uri){videoFailed=true} else null
+            LaunchedEffect(playback?.duration){
+                val duration=playback?.duration?.toFloat() ?: 0f
+                if(duration>0f){trimStart=0f;trimEnd=duration}
+            }
             if(!item.video)LaunchedEffect(item){
                 full=withContext(Dispatchers.IO){
                     runCatching {
@@ -327,6 +336,47 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             else -> CircularProgressIndicator(color=Color.White)
                         }
                     }
+                    if(item.video && playback?.ready==true){
+                        Column(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal=16.dp,vertical=6.dp),
+                            verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            val duration=playback.duration.toFloat()
+                            val canTrim=duration>=5000f
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                Text(t.tr("Trim video","Potong video"),style=MaterialTheme.typography.labelMedium,color=Color.White)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "${(trimStart/1000f).toInt()}s – ${(trimEnd/1000f).toInt()}s  ·  min. 5s",
+                                    style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.8f)
+                                )
+                            }
+                            if(canTrim){
+                                RangeSlider(
+                                    value=trimStart.coerceIn(0f,duration)..trimEnd.coerceIn(0f,duration),
+                                    onValueChange={range->
+                                        val minLength=5000f
+                                        var start=range.start
+                                        var end=range.endInclusive
+                                        if(end-start<minLength){
+                                            if(start!=trimStart) start=(end-minLength).coerceAtLeast(0f)
+                                            else end=(start+minLength).coerceAtMost(duration)
+                                        }
+                                        trimStart=start
+                                        trimEnd=end
+                                    },
+                                    valueRange=0f..duration,
+                                    enabled=canTrim && !trimBusy,
+                                    colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=colors.tertiary,inactiveTrackColor=Color.DarkGray)
+                                )
+                            } else {
+                                Text(t.tr("This video is already 5 seconds or shorter; trimming is disabled.",
+                                    "Video ini sudah 5 detik atau kurang; pemotongan dinonaktifkan."),
+                                    style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.75f))
+                            }
+                            if(trimFailed) Text(t.tr("Could not trim this video","Video gagal dipotong"),
+                                color=Color(0xFFFF6B6B),style=MaterialTheme.typography.labelSmall)
+                            if(trimBusy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=colors.tertiary)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         val idx=selected.indexOf(item.uri)
                         TextButton({if(idx<0)selected.add(item.uri) else selected.remove(item.uri)}){
@@ -340,15 +390,31 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
                         }
                         FilledIconButton({
-                            val editedUri=if(edited && full!=null) runCatching {saveEditedBitmap(context,full!!)}.getOrNull() else null
-                            val targets=when {
-                                selected.isEmpty() -> listOf(editedUri ?: item.uri)
-                                editedUri!=null -> selected.map {if(it==item.uri) editedUri else it}.let {if(item.uri in selected) it else it+editedUri}
-                                else -> selected.toList()
+                            if(item.video && playback?.duration ?: 0 > 5000 && (trimStart>0f || trimEnd<playback.duration.toFloat())){
+                                trimBusy=true
+                                trimFailed=false
+                                trimScope.launch {
+                                    try {
+                                        val trimmed=withContext(Dispatchers.IO){
+                                            trimVideo(context,item.uri,trimStart.toLong(),trimEnd.toLong())
+                                        }
+                                        preview=null
+                                        send(caption.trim(),listOf(trimmed),!viewOnly)
+                                    } catch(_:Exception) {
+                                        trimFailed=true
+                                    } finally {trimBusy=false}
+                                }
+                            } else {
+                                val editedUri=if(edited && full!=null) runCatching {saveEditedBitmap(context,full!!)}.getOrNull() else null
+                                val targets=when {
+                                    selected.isEmpty() -> listOf(editedUri ?: item.uri)
+                                    editedUri!=null -> selected.map {if(it==item.uri) editedUri else it}.let {if(item.uri in selected) it else it+editedUri}
+                                    else -> selected.toList()
+                                }
+                                preview=null
+                                send(caption.trim(),targets,!viewOnly)
                             }
-                            preview=null
-                            send(caption.trim(),targets,!viewOnly)
-                        },shape=CircleShape,
+                        },enabled=!trimBusy,shape=CircleShape,
                             colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
                             Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim"),Modifier.size(20.dp))
                         }

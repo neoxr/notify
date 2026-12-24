@@ -90,6 +90,15 @@ private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean
     }
 }
 
+private fun deleteEditedMedia(c:Context,uri:Uri) {
+    if(uri.scheme!="content" || uri.authority!=c.packageName+".updates")return
+    val name=runCatching {attachmentInfo(c,uri).name}.getOrNull() ?: return
+    if(!name.startsWith("edited_") && !name.startsWith("trimmed_"))return
+    val directory=File(c.cacheDir,"media-edits")
+    val file=File(directory,name)
+    if(runCatching {file.canonicalFile.parentFile==directory.canonicalFile}.getOrDefault(false))file.delete()
+}
+
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl,quote:String) {
     control.checkActive()
     val info=attachmentInfo(c,uri)
@@ -492,12 +501,13 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         execute {
             var failure:Exception?=null
             for(item in files){
-                if(item.control.isCancelled)continue
+                if(item.control.isCancelled){deleteEditedMedia(c,item.uri);continue}
                 try {
                     transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control,item.quote)
                     item.completed=true
+                    deleteEditedMedia(c,item.uri)
                 }catch(e:Exception){
-                    if(item.control.isCancelled)continue
+                    if(item.control.isCancelled){deleteEditedMedia(c,item.uri);continue}
                     if(e is CancellationException)throw e
                     item.failed=true
                     if(failure==null)failure=e
@@ -905,7 +915,10 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                         }
                         IconButton({
                             if(!item.completed && !item.failed)item.control.cancel()
-                            if(item.completed || item.failed || item.control.isCancelled){item.visible=false}
+                            if(item.completed || item.failed || item.control.isCancelled){
+                                if(item.failed || item.control.isCancelled)deleteEditedMedia(c,item.uri)
+                                item.visible=false
+                            }
                         },enabled=item.completed || item.failed || item.percent<100){
                             Icon(painterResource(R.drawable.chat_cancel),t.cancelColor+" "+item.info.name,Modifier.size(18.dp))
                         }

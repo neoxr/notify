@@ -1,5 +1,7 @@
 package com.neoxr.notify.ui
 
+import androidx.media3.common.util.UnstableApi
+
 import androidx.compose.ui.unit.sp
 import com.neoxr.notify.server.RoomAudio
 import android.content.Context
@@ -88,6 +90,16 @@ private class OutgoingFile(val uri:Uri,val info:AttachmentInfo,val allow:Boolean
         control=newControl()
         failed=false
     }
+}
+
+private fun deleteEditedMedia(c:Context,uri:Uri):Boolean {
+    if(uri.scheme!="content" || uri.authority!=c.packageName+".updates")return false
+    val name=runCatching {attachmentInfo(c,uri).name}.getOrNull() ?: return false
+    if(!name.startsWith("edited_") && !name.startsWith("trimmed_"))return false
+    val directory=File(c.cacheDir,"media-edits")
+    val file=File(directory,name)
+    if(!runCatching {file.canonicalFile.parentFile==directory.canonicalFile}.getOrDefault(false))return false
+    return file.delete() || !file.exists()
 }
 
 private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:String,album:String,control:UploadControl,quote:String) {
@@ -376,6 +388,7 @@ internal fun shouldFollowTail(
 ):Boolean = tail!=null && tail>previous && !blocked && (previous<0 || !away || following || mine)
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
+@UnstableApi
 @Composable
 private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext
@@ -492,14 +505,19 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
         execute {
             var failure:Exception?=null
             for(item in files){
-                if(item.control.isCancelled)continue
+                if(item.control.isCancelled){if(deleteEditedMedia(c,item.uri))item.visible=false;continue}
                 try {
                     transfer(c,client,item.uri,item.allow,item.caption,item.album,item.control,item.quote)
                     item.completed=true
+                    deleteEditedMedia(c,item.uri)
                 }catch(e:Exception){
-                    if(item.control.isCancelled)continue
-                    if(e is CancellationException)throw e
+                    if(item.control.isCancelled){if(deleteEditedMedia(c,item.uri))item.visible=false;continue}
+                    if(e is CancellationException){
+                        if(deleteEditedMedia(c,item.uri))item.visible=false
+                        throw e
+                    }
                     item.failed=true
+                    if(deleteEditedMedia(c,item.uri))item.visible=false
                     if(failure==null)failure=e
                 }
             }
@@ -905,7 +923,10 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                         }
                         IconButton({
                             if(!item.completed && !item.failed)item.control.cancel()
-                            if(item.completed || item.failed || item.control.isCancelled){item.visible=false}
+                            if(item.completed || item.failed || item.control.isCancelled){
+                                if(item.failed || item.control.isCancelled)deleteEditedMedia(c,item.uri)
+                                item.visible=false
+                            }
                         },enabled=item.completed || item.failed || item.percent<100){
                             Icon(painterResource(R.drawable.chat_cancel),t.cancelColor+" "+item.info.name,Modifier.size(18.dp))
                         }

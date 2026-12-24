@@ -50,8 +50,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.util.UnstableApi
 import com.neoxr.notify.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class Recent(val uri:Uri,val video:Boolean,val id:Long)
@@ -85,6 +87,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
 }
 
 @OptIn(ExperimentalMaterial3Api::class,ExperimentalFoundationApi::class)
+@UnstableApi
 @Composable internal fun RecentMediaSheet(dismiss:()->Unit,browse:()->Unit,send:(String,List<Uri>,Boolean)->Unit){
     val t=LocalStrings.current
     val context=LocalContext.current
@@ -120,7 +123,16 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
             var cropBottom by remember(item){mutableFloatStateOf(0.9f)}
             var canvasSize by remember(item){mutableStateOf(IntSize.Zero)}
             var videoFailed by remember(item){mutableStateOf(false)}
+            var trimStart by remember(item){mutableFloatStateOf(0f)}
+            var trimEnd by remember(item){mutableFloatStateOf(0f)}
+            var trimBusy by remember(item){mutableStateOf(false)}
+            var trimFailed by remember(item){mutableStateOf(false)}
+            val trimScope= rememberCoroutineScope()
             val playback=if(item.video)rememberVideo(context,item.uri){videoFailed=true} else null
+            LaunchedEffect(playback?.duration){
+                val duration=playback?.duration?.toFloat() ?: 0f
+                if(duration>0f){trimStart=0f;trimEnd=duration}
+            }
             if(!item.video)LaunchedEffect(item){
                 full=withContext(Dispatchers.IO){
                     runCatching {
@@ -218,7 +230,7 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                     if(tool==EditTool.None) return@pointerInput
                                     var cropStart=Offset.Zero
                                     var cropStartPosition=Offset.Zero
-                                    var movingCrop=false
+                                    var cropDragMode=0 // 0=new, 1=move, 2=left, 3=top, 4=right, 5=bottom
                                     var initialCropLeft=0f
                                     var initialCropTop=0f
                                     var initialCropRight=0f
@@ -230,12 +242,21 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             if(tool==EditTool.Crop){
                                                 cropStart=norm
                                                 cropStartPosition=pos
-                                                movingCrop=norm.x in cropLeft..cropRight && norm.y in cropTop..cropBottom
                                                 initialCropLeft=cropLeft
                                                 initialCropTop=cropTop
                                                 initialCropRight=cropRight
                                                 initialCropBottom=cropBottom
-                                                if(!movingCrop){
+                                                val edgeX=18.dp.toPx()/size.width
+                                                val edgeY=18.dp.toPx()/size.height
+                                                cropDragMode=when {
+                                                    kotlin.math.abs(norm.x-cropLeft)<=edgeX && norm.y in (cropTop-edgeY)..(cropBottom+edgeY)->2
+                                                    kotlin.math.abs(norm.y-cropTop)<=edgeY && norm.x in (cropLeft-edgeX)..(cropRight+edgeX)->3
+                                                    kotlin.math.abs(norm.x-cropRight)<=edgeX && norm.y in (cropTop-edgeY)..(cropBottom+edgeY)->4
+                                                    kotlin.math.abs(norm.y-cropBottom)<=edgeY && norm.x in (cropLeft-edgeX)..(cropRight+edgeX)->5
+                                                    norm.x in cropLeft..cropRight && norm.y in cropTop..cropBottom->1
+                                                    else->0
+                                                }
+                                                if(cropDragMode==0){
                                                     cropLeft=norm.x;cropTop=norm.y;cropRight=norm.x;cropBottom=norm.y
                                                 }
                                             } else {
@@ -247,20 +268,24 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             if(size.width<=0 || size.height<=0) return@detectDragGestures
                                             val norm=Offset((change.position.x/size.width).coerceIn(0f,1f),(change.position.y/size.height).coerceIn(0f,1f))
                                             if(tool==EditTool.Crop){
-                                                if(movingCrop){
-                                                    val width=initialCropRight-initialCropLeft
-                                                    val height=initialCropBottom-initialCropTop
-                                                    val dx=(change.position.x-cropStartPosition.x)/size.width
-                                                    val dy=(change.position.y-cropStartPosition.y)/size.height
-                                                    val left=(initialCropLeft+dx).coerceIn(0f,1f-width)
-                                                    val top=(initialCropTop+dy).coerceIn(0f,1f-height)
-                                                    cropLeft=left;cropTop=top
-                                                    cropRight=left+width;cropBottom=top+height
-                                                } else {
-                                                    cropLeft=minOf(cropStart.x,norm.x)
-                                                    cropTop=minOf(cropStart.y,norm.y)
-                                                    cropRight=maxOf(cropStart.x,norm.x)
-                                                    cropBottom=maxOf(cropStart.y,norm.y)
+                                                val dx=(change.position.x-cropStartPosition.x)/size.width
+                                                val dy=(change.position.y-cropStartPosition.y)/size.height
+                                                when(cropDragMode){
+                                                    1->{
+                                                        val width=initialCropRight-initialCropLeft
+                                                        val height=initialCropBottom-initialCropTop
+                                                        val left=(initialCropLeft+dx).coerceIn(0f,1f-width)
+                                                        val top=(initialCropTop+dy).coerceIn(0f,1f-height)
+                                                        cropLeft=left;cropTop=top;cropRight=left+width;cropBottom=top+height
+                                                    }
+                                                    2->cropLeft=(initialCropLeft+dx).coerceIn(0f,initialCropRight-0.03f)
+                                                    3->cropTop=(initialCropTop+dy).coerceIn(0f,initialCropBottom-0.03f)
+                                                    4->cropRight=(initialCropRight+dx).coerceIn(initialCropLeft+0.03f,1f)
+                                                    5->cropBottom=(initialCropBottom+dy).coerceIn(initialCropTop+0.03f,1f)
+                                                    else->{
+                                                        cropLeft=minOf(cropStart.x,norm.x);cropTop=minOf(cropStart.y,norm.y)
+                                                        cropRight=maxOf(cropStart.x,norm.x);cropBottom=maxOf(cropStart.y,norm.y)
+                                                    }
                                                 }
                                             } else {
                                                 liveStroke=liveStroke+norm
@@ -291,6 +316,12 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                             drawRect(shade,Offset(0f,top),Size(l,b-top))
                                             drawRect(shade,Offset(r,top),Size(size.width-r,b-top))
                                             drawRect(Color.White,Offset(l,top),Size((r-l).coerceAtLeast(1f),(b-top).coerceAtLeast(1f)),style=Stroke(width=2.dp.toPx()))
+                                            val handle=7.dp.toPx()
+                                            val midX=(l+r)/2f;val midY=(top+b)/2f
+                                            listOf(Offset(l,midY),Offset(midX,top),Offset(r,midY),Offset(midX,b)).forEach {p->
+                                                drawCircle(Color.White,handle,p)
+                                                drawCircle(Color.Black,handle*.45f,p)
+                                            }
                                         }
                                     } else if(liveStroke.isNotEmpty()){
                                         Canvas(Modifier.fillMaxSize()){
@@ -308,6 +339,47 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             else -> CircularProgressIndicator(color=Color.White)
                         }
                     }
+                    if(item.video && playback?.ready==true){
+                        Column(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal=16.dp,vertical=6.dp),
+                            verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            val duration=playback.duration.toFloat()
+                            val canTrim=duration>=5000f
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                Text(t.tr("Trim video","Potong video"),style=MaterialTheme.typography.labelMedium,color=Color.White)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "${(trimStart/1000f).toInt()}s – ${(trimEnd/1000f).toInt()}s  ·  min. 5s",
+                                    style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.8f)
+                                )
+                            }
+                            if(canTrim){
+                                RangeSlider(
+                                    value=trimStart.coerceIn(0f,duration)..trimEnd.coerceIn(0f,duration),
+                                    onValueChange={range->
+                                        val minLength=5000f
+                                        var start=range.start
+                                        var end=range.endInclusive
+                                        if(end-start<minLength){
+                                            if(start!=trimStart) start=(end-minLength).coerceAtLeast(0f)
+                                            else end=(start+minLength).coerceAtMost(duration)
+                                        }
+                                        trimStart=start
+                                        trimEnd=end
+                                    },
+                                    valueRange=0f..duration,
+                                    enabled=canTrim && !trimBusy,
+                                    colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=colors.tertiary,inactiveTrackColor=Color.DarkGray)
+                                )
+                            } else {
+                                Text(t.tr("This video is already 5 seconds or shorter; trimming is disabled.",
+                                    "Video ini sudah 5 detik atau kurang; pemotongan dinonaktifkan."),
+                                    style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.75f))
+                            }
+                            if(trimFailed) Text(t.tr("Could not trim this video","Video gagal dipotong"),
+                                color=Color(0xFFFF6B6B),style=MaterialTheme.typography.labelSmall)
+                            if(trimBusy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=colors.tertiary)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         val idx=selected.indexOf(item.uri)
                         TextButton({if(idx<0)selected.add(item.uri) else selected.remove(item.uri)}){
@@ -321,15 +393,31 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                             Icon(painterResource(R.drawable.chat_eye),t.tr("View only","Lihat saja"),Modifier.size(20.dp))
                         }
                         FilledIconButton({
-                            val editedUri=if(edited && full!=null) runCatching {saveEditedBitmap(context,full!!)}.getOrNull() else null
-                            val targets=when {
-                                selected.isEmpty() -> listOf(editedUri ?: item.uri)
-                                editedUri!=null -> selected.map {if(it==item.uri) editedUri else it}.let {if(item.uri in selected) it else it+editedUri}
-                                else -> selected.toList()
+                            if(item.video && (playback?.duration ?: 0) > 5000 && playback != null && (trimStart>0f || trimEnd<playback.duration.toFloat())){
+                                trimBusy=true
+                                trimFailed=false
+                                trimScope.launch {
+                                    try {
+                                        val trimmed=withContext(Dispatchers.IO){
+                                            trimVideo(context,item.uri,trimStart.toLong(),trimEnd.toLong())
+                                        }
+                                        preview=null
+                                        send(caption.trim(),listOf(trimmed),!viewOnly)
+                                    } catch(_:Exception) {
+                                        trimFailed=true
+                                    } finally {trimBusy=false}
+                                }
+                            } else {
+                                val editedUri=if(edited && full!=null) runCatching {saveEditedBitmap(context,full!!)}.getOrNull() else null
+                                val targets=when {
+                                    selected.isEmpty() -> listOf(editedUri ?: item.uri)
+                                    editedUri!=null -> selected.map {if(it==item.uri) editedUri else it}.let {if(item.uri in selected) it else it+editedUri}
+                                    else -> selected.toList()
+                                }
+                                preview=null
+                                send(caption.trim(),targets,!viewOnly)
                             }
-                            preview=null
-                            send(caption.trim(),targets,!viewOnly)
-                        },shape=CircleShape,
+                        },enabled=!trimBusy,shape=CircleShape,
                             colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.tertiary,contentColor=colors.onTertiary)){
                             Icon(painterResource(R.drawable.chat_plane),t.tr("Send","Kirim"),Modifier.size(20.dp))
                         }

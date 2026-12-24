@@ -305,6 +305,9 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 .zoom .adjacent.movie{background-color:#111;padding-bottom:var(--video-bar);background-origin:content-box}
 .zoom .adjacent.busy:after{content:"";position:absolute;left:calc(50% - 12px);top:calc(50% - 12px);height:24px;width:24px;border-radius:50%;border:3px solid #aaa8;border-top-color:white;animation:albumWait .8s linear infinite}
 @keyframes albumWait{to{transform:rotate(360deg)}}
+
+/* Keep panel form fields visually stable on hover, focus and press. */
+:is(#settings,#profileEdit,#look,#permanent,#invitation,.memberActions) :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea):is(:hover,:focus,:focus-visible,:active){background:var(--bg)!important;box-shadow:none!important}
 </style>
 <body hidden>
 <main id="welcome">

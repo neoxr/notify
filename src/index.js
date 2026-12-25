@@ -222,7 +222,7 @@ export class ChatRoom {
     }
     check(req.method==='POST',405)
     const len=Number(req.headers.get('Content-Length'))
-    check(len>0&&len<=(path==='/file'?524288:path==='/api/bot/media'?41943040:24576),413)
+    check(len>0&&len<=(path==='/file'?524288:path==='/api/bot/media'?104857600:24576),413)
     if(path==='/file'){
       const bearer=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
       const key=await botKey(bearer||'')

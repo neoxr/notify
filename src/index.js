@@ -13,6 +13,11 @@ async function botKey(token){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
 }
+function bearerToken(req){
+  const auth=req.headers.get('Authorization')||''
+  const match=auth.match(/^Bearer\s+(.+)$/i)
+  return match?match[1].trim():''
+}
 
 function notifyButtons(){return [{id:'start',label:'Mulai'},{id:'help',label:'Bantuan'},{id:'about',label:'Tentang Notify'}]}
 function notifyReply(action='start'){
@@ -177,7 +182,7 @@ export class ChatRoom {
       }
       
       if(path==='/api/notify/messages'){
-        const token=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')||''
+        const token=bearerToken(req)
         const key=await botKey(token),user=store.get('notify-user',key)
         check(user,401)
         return json({messages:user.messages||[],bot:{name:'Notify Bot',kind:'builtin'}})
@@ -224,7 +229,7 @@ export class ChatRoom {
       return json({token:secret,bot:{name:'Notify Bot',kind:'builtin'}},201)
     }
     if(path==='/api/notify/send'||path==='/api/notify/action'){
-      const bearer=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')||''
+      const bearer=bearerToken(req)
       const key=await botKey(bearer),user=store.get('notify-user',key)
       check(user,401)
       this.rate('notify:'+key,60)

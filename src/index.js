@@ -27,7 +27,7 @@ async function botMedia(server,req,user,data){
   check(bytes.byteLength>0&&bytes.byteLength<=25165824,413)
   const file=typeof data.fileName==='string'?data.fileName.trim():''
   const type=typeof data.mimetype==='string'?data.mimetype:'application/octet-stream'
-  check(file.length>0&&file.length<=180&&/^[\\w .()\[\]-]+$/.test(file),400)
+  check(file.length>0&&file.length<=180&&!file.includes('/')&&!file.includes('\\')&&!/[\x00-\x1f]/.test(file),400)
   const quote=typeof (data.quoted??data.quote)==='string'?(data.quoted??data.quote):''
   const uploadId=uuid().replaceAll('-','')
   for(let offset=0;offset<bytes.length;){

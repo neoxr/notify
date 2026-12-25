@@ -66,10 +66,11 @@ internal fun NotifyBotScreen(){
         try{
             rows=withContext(Dispatchers.IO){
                 require(base.startsWith("https://")){"Atur URL Worker HTTPS di Pengaturan terlebih dahulu."}
-                var token=vault.read("notify-bot")?.optString("token").orEmpty()
+                val saved=vault.read("notify-bot")
+                var token=if(saved?.optString("base")==base)saved.optString("token") else ""
                 if(token.isBlank()){
                     token=NotifyBotApi(base,"").create()
-                    vault.write("notify-bot",JSONObject().put("token",token))
+                    vault.write("notify-bot",JSONObject().put("token",token).put("base",base))
                 }
                 NotifyBotApi(base,token).messages()
             }

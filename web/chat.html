@@ -308,6 +308,17 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 
 /* Keep panel form fields visually stable on hover, focus and press. */
 :is(#settings,#profileEdit,#look,#permanent,#invitation,.memberActions) :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea):is(:hover,:focus,:focus-visible,:active){background:var(--bg)!important;box-shadow:none!important}
+
+#notifyOpen{background:var(--bg);color:var(--ink);flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
+#notifyLog{min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:14px;scrollbar-width:thin;background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.3px);background-size:24px 24px}
+.notifyMessage{max-width:78%;width:fit-content;margin:6px 0 14px;padding:10px;border-radius:19px 19px 19px 5px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.notifyMessage.mine{margin-left:auto;background:var(--action);color:var(--on);border-radius:19px 19px 5px 19px}
+.notifyMessage small{display:block;color:var(--muted);margin-bottom:4px}
+.notifyActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.notifyActions button{padding:8px 12px;border-radius:14px}
+#room.notifyMode #log,#room.notifyMode #pins,#room.notifyMode #batch,#room.notifyMode #earliest,#room.notifyMode #latest{display:none!important}
+#room.notifyMode #notifyLog{display:block!important}
+#room.notifyMode #attach{display:none}
 </style>
 <body hidden>
 <main id="welcome">
@@ -328,6 +339,7 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <div id="pins" hidden><button id="pinnedJump" class="soft"><span class="pinIcon" aria-hidden="true"></span><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
+<div id="notifyLog" role="log" aria-live="polite" hidden></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
@@ -337,8 +349,10 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
+<button id="notifyOpen" class="soft" aria-label="Chat dengan Notify Bot" title="Notify Bot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8v8l4-2h4a8 8 0 1 0 0-14Z"/><path d="M8 10h8M8 14h5"/></svg></button>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
+
 <dialog id="profileEdit">
 <strong></strong>
 <button type="button" class="soft" id="photoButton"></button>
@@ -630,6 +644,7 @@ function previewActive(){
 function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
+  if(notifyMode){$('count').textContent='Chat pribadi';return}
   if(offline){$('count').textContent='Host offline';return}
   $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+' · '+members.filter(p=>p.online!==false).length+tr(' daring',' online')+(latency?' · '+latency+' ms':'')
 }
@@ -2535,8 +2550,61 @@ async function send(){
   }catch(err){if(!current.signal.aborted)toast(failure(err))}
   finally{busy=false;controls()}
 }
-$('send').onclick=()=>send()
-field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
+
+let notifyToken='',notifyBusy=false,notifyMode=false;
+function notifyAuth(){return notifyToken?{Authorization:'Bearer '+notifyToken}:{}}
+async function notifyRequest(path,method='GET',body){
+ const response=await fetch('/api/notify/'+path,{method,headers:{...notifyAuth(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store'});
+ if(!response.ok)throw Error(response.status===401?'Sesi Notify Bot tidak berlaku.':'Gagal menghubungi Notify Bot. Coba lagi.');
+ return response.json();
+}
+function renderNotifyMessages(messages){
+ const log=$('notifyLog');log.replaceChildren();
+ for(const message of messages||[]){
+  const mine=message.sender==='me',bubble=add(log,'div','','notifyMessage'+(mine?' mine':''));
+  if(!mine)add(bubble,'small','Notify Bot');
+  add(bubble,'div',message.text||'');
+  if(message.buttons?.length){const actions=add(bubble,'div','','notifyActions');for(const item of message.buttons){const btn=add(actions,'button',item.label);btn.type='button';btn.onclick=()=>sendNotifyAction(item.id)}}
+ }
+ log.scrollTop=log.scrollHeight;
+}
+function setNotifyMode(enabled){
+ notifyMode=enabled;$('room').classList.toggle('notifyMode',enabled);
+ $('log').hidden=enabled;$('notifyLog').hidden=!enabled;$('attach').hidden=enabled;
+ $('heading').textContent=enabled?'Notify Bot':'LTC Chat';
+ $('count').textContent=enabled?'Chat pribadi':(offline?'Host offline':members.length+tr(' peserta',' in room'));
+ $('notifyOpen').ariaLabel=enabled?'Kembali ke LTC Chat':'Chat dengan Notify Bot';
+ $('notifyOpen').title=enabled?'Kembali ke LTC Chat':'Notify Bot';
+ $('notifyOpen').innerHTML=enabled?'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 12H5m7 7-7-7 7-7"/></svg>':'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a8 8 0 0 0-8 8v8l4-2h4a8 8 0 1 0 0-14Z"/></svg>';
+ $('message').placeholder=enabled?'Tulis pesan ke Notify Bot…':'Tulis pesan…';
+ $('message').setAttribute('aria-label',enabled?'Pesan untuk Notify Bot':'Pesan');
+ $('message').value='';if(enabled)$('message').focus();else controls();
+}
+async function enterNotifyRoom(){
+ setNotifyMode(true);
+ try{
+  try{notifyToken=localStorage.getItem('notify.bot.token')||''}catch{}
+  if(notifyToken){try{const history=await notifyRequest('messages');renderNotifyMessages(history.messages);return}catch{notifyToken='';try{localStorage.removeItem('notify.bot.token')}catch{}}}
+  const session=await notifyRequest('session','POST',{});notifyToken=session.token;
+  try{localStorage.setItem('notify.bot.token',notifyToken)}catch{}
+  const history=await notifyRequest('messages');renderNotifyMessages(history.messages);
+ }catch(error){toast(error.message)}
+}
+async function sendNotifyAction(action){
+ if(notifyBusy)return;notifyBusy=true;$('send').disabled=true;
+ try{const data=await notifyRequest('action','POST',{action});renderNotifyMessages(data.messages)}catch(error){toast(error.message)}
+ finally{notifyBusy=false;$('send').disabled=false}
+}
+async function sendNotifyMessage(){
+ const input=$('message'),text=input.value.trim();if(!text||notifyBusy)return;
+ notifyBusy=true;$('send').disabled=true;
+ try{const data=await notifyRequest('send','POST',{text});input.value='';input.style.height='auto';renderNotifyMessages(data.messages)}
+ catch(error){toast(error.message)}
+ finally{notifyBusy=false;$('send').disabled=false;input.focus()}
+}
+$('notifyOpen').onclick=()=>notifyMode?setNotifyMode(false):enterNotifyRoom();
+$('send').onclick=()=>notifyMode?sendNotifyMessage():send()
+field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();notifyMode?sendNotifyMessage():send()}}
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')

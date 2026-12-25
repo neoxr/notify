@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -143,24 +142,12 @@ private fun transfer(c:Context,client:RoomClient,uri:Uri,allow:Boolean,caption:S
 @Composable
 internal fun LanChat() {
     val slot by LanSession.selected.collectAsStateWithLifecycle()
-    var showBot by rememberSaveable { mutableStateOf(false) }
-    val target = if (showBot) 3 else slot
-    AnimatedContent(targetState=target,transitionSpec={pageSlide(targetState>initialState)},label="chat mode"){ mode ->
-        if (mode == 3) {
-            NotifyBotScreen(onSelectMode = { next ->
-                if (next == 3) showBot = true
-                else {
-                    showBot = false
-                    LanSession.selected.value = next
-                }
-            })
-        } else {
-            RoomPage(LanSession.rooms[mode], onOpenBot = { showBot = true })
-        }
+    AnimatedContent(targetState=slot,transitionSpec={pageSlide(targetState>initialState)},label="chat mode"){
+        RoomPage(LanSession.rooms[it])
     }
 }
 
-@Composable private fun RoomPage(session:ChatSession, onOpenBot:()->Unit={}) {
+@Composable private fun RoomPage(session:ChatSession) {
     val cloud=session.slot==2
     val tunnel=session.slot==1
     val t=LocalStrings.current
@@ -248,8 +235,8 @@ internal fun LanChat() {
     val page=if(lobby)Modifier.padding(horizontal=20.dp) else Modifier.padding(horizontal=18.dp,vertical=10.dp)
     Column(Modifier.fillMaxSize().then(page),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         if(lobby) Text(Channel.Chat.title(t),Modifier.padding(top=16.dp),style=MaterialTheme.typography.headlineMedium)
-        val tabs=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud","Bot")
-        if(lobby)Chips(tabs,tabs[session.slot]){if(!busy){val idx=tabs.indexOf(it);if(idx==3)onOpenBot() else LanSession.selected.value=idx}}
+        val tabs=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud")
+        if(lobby)Chips(tabs,tabs[session.slot]){if(!busy)LanSession.selected.value=tabs.indexOf(it)}
         if(status.isNotEmpty()) Text(status,color=MaterialTheme.colorScheme.error)
         if(busy && client==null) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
         val active=client
@@ -376,7 +363,7 @@ internal fun LanChat() {
                 }
             }
         } else key(active) {
-            ChatRoom(session,active,busy,inviteDialog,::run,onOpenBot)
+            ChatRoom(session,active,busy,inviteDialog,::run)
         }
     }
 }
@@ -403,7 +390,7 @@ internal fun shouldFollowTail(
 @OptIn(ExperimentalFoundationApi::class,ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
-private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit,onOpenBot:()->Unit={}) {
+private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Boolean,inviteDialog:MutableState<Boolean>,execute:(()->Unit)->Unit) {
     val c=LocalContext.current.applicationContext
     val t=LocalStrings.current
     val host=client.id=="host"
@@ -888,9 +875,7 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 }
             }
         }
-        if(!selecting)ModeSwitch(session.slot,busy,Modifier.align(Alignment.BottomEnd).padding(10.dp),onSelectMode={next->
-            if(next==3)onOpenBot() else LanSession.selected.value=next
-        }){
+        if(!selecting)ModeSwitch(session.slot,busy,Modifier.align(Alignment.BottomEnd).padding(10.dp)){
             ScrollControl(true,list.canScrollBackward && !startingFollow && !following){
                 jumpJob?.cancel()
                 jumpJob=scope.launch {list.animateScrollToItem(0)}
@@ -1295,7 +1280,7 @@ private fun MessageBubble(
     }
 }
 
-@Composable internal fun RoomDots(modifier:Modifier,active:Boolean){
+@Composable private fun RoomDots(modifier:Modifier,active:Boolean){
     val baseInk=MaterialTheme.colorScheme.onSurface
     val keyboard=androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)>0
     val pitch=24.dp
@@ -1393,7 +1378,7 @@ internal fun quotePreview(source:JSONObject):String {
 }
 
 // Fade only the viewport edges. Padding keeps resting cards fully opaque.
-internal fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
+private fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.Offscreen
 ).drawWithCache {
     val f=(depth.dp.toPx()/size.height.coerceAtLeast(1f)).coerceAtMost(.45f)
@@ -1436,11 +1421,11 @@ internal fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
     }
 }
 
-@Composable internal fun ModeSwitch(slot:Int,busy:Boolean,modifier:Modifier,onSelectMode:(Int)->Unit={LanSession.selected.value=it},navigation:@Composable ()->Unit){
+@Composable private fun ModeSwitch(slot:Int,busy:Boolean,modifier:Modifier,navigation:@Composable ()->Unit){
     var open by remember {mutableStateOf(false)}
     val t=LocalStrings.current
-    val labels=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud","Notify Bot")
-    val icons=listOf(R.drawable.line_wifi,R.drawable.line_code,R.drawable.line_cloud,R.drawable.chat_bot)
+    val labels=listOf(t.tr("Local","Lokal"),"Tunnel","Cloud")
+    val icons=listOf(R.drawable.line_wifi,R.drawable.line_code,R.drawable.line_cloud)
     androidx.activity.compose.BackHandler(open){open=false}
     val colors=MaterialTheme.colorScheme
     Column(modifier,horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -1459,20 +1444,19 @@ internal fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
                         AnimatedVisibility(open,
                             enter=slideInHorizontally(tween(190,delay)){it/2}+fadeIn(tween(150,delay))+scaleIn(tween(190,delay),.76f),
                             exit=fadeOut(tween(95))+scaleOut(tween(120),.8f)){
-                            val room=LanSession.rooms.getOrNull(idx)
-                            val count=if(room!=null)room.unread.collectAsStateWithLifecycle().value else 0
+                            val count by LanSession.rooms[idx].unread.collectAsStateWithLifecycle()
                             val active=idx==slot
                             Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){
                                 FilledTonalIconToggleButton(checked=active,onCheckedChange={
                                     open=false
-                                    onSelectMode(idx)
+                                    LanSession.selected.value=idx
                                 },enabled=!busy,modifier=Modifier.size(42.dp),
                                     colors=IconButtonDefaults.filledTonalIconToggleButtonColors(
                                         containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer,
                                         checkedContainerColor=colors.tertiary,checkedContentColor=colors.onTertiary)){
                                     Icon(painterResource(icons[idx]),label,Modifier.size(20.dp))
                                 }
-                                if(count>0)ChatCount(count)
+                                ChatCount(count)
                             }
                         }
                     }
@@ -1484,7 +1468,7 @@ internal fun Modifier.smokeEdges(depth:Int)=graphicsLayer(
                 val opacity by animateFloatAsState(if(open||pressed)1f else .65f,tween(150),label="Switch opacity")
                 FilledTonalIconButton({open=!open},Modifier.size(42.dp).graphicsLayer {alpha=opacity},enabled=!busy,interactionSource=interaction){
                     Icon(painterResource(if(open)R.drawable.chat_cancel else R.drawable.chat_switch),
-                        t.tr("Switch mode","Ganti mode")+" · "+labels.getOrElse(slot){labels.first()},Modifier.size(20.dp))
+                        t.tr("Switch mode","Ganti mode")+" · "+labels[slot],Modifier.size(20.dp))
                 }
             }
         }

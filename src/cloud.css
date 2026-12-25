@@ -166,3 +166,13 @@ dialog::backdrop{background:rgb(4 7 14 / var(--overlay,40%))}
   @starting-style{#room :is(#earliest,#latest):not([hidden]){opacity:0;scale:.85}}
 }
 @media(max-width:600px){.roomStatus #count{font-size:11px}}
+
+/* Keep panel form fields visually stable on hover/focus, matching the Cloud UI. */
+:is(#welcome,#settings,#actions,#profileEdit,#look,#batch,#permanent,#batchConfirm,#uploadPanel,#invitation) :is(input:not([type=range],[type=color],[type=checkbox]),select,textarea):is(:hover,:focus,:focus-visible){
+  background:var(--bg);
+  box-shadow:none;
+}
+:is(#welcome,#settings,#actions,#profileEdit,#look,#batch,#permanent,#batchConfirm,#uploadPanel,#invitation) :is(input,select,textarea):focus-visible{
+  outline:2px solid var(--muted);
+  outline-offset:2px;
+}

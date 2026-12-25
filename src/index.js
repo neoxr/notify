@@ -236,7 +236,7 @@ export class ChatRoom {
       }else{
         text=typeof data.text==='string'?data.text.trim():''
         check(text.length>0&&text.length<=2000,400)
-        action=text.toLowerCase().replace(/^\\//,'')
+        action=text.toLowerCase();if(action.startsWith('/'))action=action.slice(1)
         if(!['start','help','about'].includes(action))action='help'
       }
       const reply=notifyReply(action),now=Date.now(),messages=user.messages||[]

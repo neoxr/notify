@@ -1,0 +1,25 @@
+name: Backend tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - worker/cloud-chat
+      - worker/cloud-chat-node
+      - feature/bot-api-node-esm
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test

@@ -356,15 +356,16 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                 RangeSlider(
                                     value=trimStart.coerceIn(0f,duration)..trimEnd.coerceIn(0f,duration),
                                     onValueChange={range->
+                                        // Keep the opposite handle fixed while enforcing a 5-second selection.
+                                        // Comparing both deltas avoids misidentifying the active handle due to float rounding.
                                         val minLength=5000f
-                                        var start=range.start
-                                        var end=range.endInclusive
-                                        if(end-start<minLength){
-                                            if(start!=trimStart) start=(end-minLength).coerceAtLeast(0f)
-                                            else end=(start+minLength).coerceAtMost(duration)
+                                        val startDelta=kotlin.math.abs(range.start-trimStart)
+                                        val endDelta=kotlin.math.abs(range.endInclusive-trimEnd)
+                                        if(startDelta>=endDelta){
+                                            trimStart=range.start.coerceIn(0f,(trimEnd-minLength).coerceAtLeast(0f))
+                                        } else {
+                                            trimEnd=range.endInclusive.coerceIn((trimStart+minLength).coerceAtMost(duration),duration)
                                         }
-                                        trimStart=start
-                                        trimEnd=end
                                     },
                                     valueRange=0f..duration,
                                     enabled=canTrim && !trimBusy,

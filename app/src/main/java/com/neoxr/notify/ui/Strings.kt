@@ -51,6 +51,7 @@ class AppStrings(val language: String) {
     val unchanged = s("Keep current", "Tetap seperti sekarang")
     val tabHome = s("Home", "Beranda")
     val tabHistory = s("History", "Riwayat")
+    val tabBot = s("Notify Bot", "Notify Bot")
     val tabSettings = s("Settings", "Pengaturan")
     val serverActive = s("Server active", "Server aktif")
     val serverStopped = s("Server stopped", "Server berhenti")

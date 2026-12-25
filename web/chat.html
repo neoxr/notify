@@ -644,6 +644,7 @@ function previewActive(){
 function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
+  if(notifyMode){$('count').textContent='Chat pribadi';return}
   if(offline){$('count').textContent='Host offline';return}
   $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+' · '+members.filter(p=>p.online!==false).length+tr(' daring',' online')+(latency?' · '+latency+' ms':'')
 }

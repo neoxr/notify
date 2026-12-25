@@ -399,12 +399,12 @@ private fun thumbnail(c:Context,item:Recent):Bitmap? {
                                 trimFailed=false
                                 trimScope.launch {
                                     try {
-                                        val trimmed=withContext(Dispatchers.IO){
-                                            trimVideo(context,item.uri,trimStart.toLong(),trimEnd.toLong())
-                                        }
+                                        val trimmed=trimVideo(context,item.uri,trimStart.toLong(),trimEnd.toLong())
                                         preview=null
                                         send(caption.trim(),listOf(trimmed),!viewOnly)
-                                    } catch(_:Exception) {
+                                    } catch(e:Exception) {
+                                        if(e is kotlinx.coroutines.CancellationException) throw e
+                                        android.util.Log.e("VideoTrim","trim failed",e)
                                         trimFailed=true
                                     } finally {trimBusy=false}
                                 }

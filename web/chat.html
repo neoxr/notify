@@ -309,22 +309,16 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 /* Keep panel form fields visually stable on hover, focus and press. */
 :is(#settings,#profileEdit,#look,#permanent,#invitation,.memberActions) :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea):is(:hover,:focus,:focus-visible,:active){background:var(--bg)!important;box-shadow:none!important}
 
-#notifyOpen{background:var(--bg);color:var(--ink)}
-#notifyChat{width:min(760px,96vw);height:min(820px,94dvh);max-height:94dvh;padding:0;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}
-#notifyChat[open]{display:grid}
-#notifyChat header{padding:14px 18px;background:var(--paper)}
-#notifyChat header>div:nth-child(2){flex:1;min-width:0}
-#notifyChatLog{overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.3px);background-size:24px 24px}
-.notifyMessage{max-width:85%;width:fit-content;padding:10px 13px;border-radius:18px 18px 18px 5px;background:var(--bg);overflow-wrap:anywhere;white-space:pre-wrap}
-.notifyMessage.mine{margin-left:auto;border-radius:18px 18px 5px 18px;background:color-mix(in srgb,var(--action) 25%,var(--bg))}
+#notifyOpen{background:var(--bg);color:var(--ink);flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
+#notifyLog{min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:14px;scrollbar-width:thin;background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.3px);background-size:24px 24px}
+.notifyMessage{max-width:78%;width:fit-content;margin:6px 0 14px;padding:10px;border-radius:19px 19px 19px 5px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.notifyMessage.mine{margin-left:auto;background:var(--action);color:var(--on);border-radius:19px 19px 5px 19px}
 .notifyMessage small{display:block;color:var(--muted);margin-bottom:4px}
 .notifyActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
 .notifyActions button{padding:8px 12px;border-radius:14px}
-#notifyChat footer{padding:10px 14px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-#notifyChat .composer{background:var(--bg)}
-#notifyMessage{flex:1;min-width:0;resize:none;max-height:110px;padding:9px 4px;background:transparent}
-#notifySend{flex:none;width:var(--send-size);height:var(--send-size);padding:0;border-radius:50%;display:grid;place-items:center}
-@media(max-width:600px){#notifyChat{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}#notifyChat header{padding:12px}}
+#room.notifyMode #log,#room.notifyMode #pins,#room.notifyMode #batch,#room.notifyMode #earliest,#room.notifyMode #latest{display:none!important}
+#room.notifyMode #notifyLog{display:block!important}
+#room.notifyMode #attach{display:none}
 </style>
 <body hidden>
 <main id="welcome">
@@ -345,6 +339,7 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <div id="pins" hidden><button id="pinnedJump" class="soft"><span class="pinIcon" aria-hidden="true"></span><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
+<div id="notifyLog" role="log" aria-live="polite" hidden></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
@@ -357,11 +352,7 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <button id="notifyOpen" class="soft" aria-label="Chat dengan Notify Bot" title="Notify Bot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a8 8 0 0 0-8 8v8l4-2h4a8 8 0 1 0 0-14Z"/><path d="M8 10h8M8 14h5"/></svg></button>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
-<dialog id="notifyChat" aria-label="Notify Bot">
-<header><div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a8 8 0 0 0-8 8v8l4-2h4a8 8 0 1 0 0-14Z"/></svg></div><div><strong>Notify Bot</strong><div class="roomStatus"><small>Chat pribadi</small></div></div><button id="notifyClose" class="soft" aria-label="Tutup">✕</button></header>
-<div id="notifyChatLog" role="log" aria-live="polite"></div>
-<footer><div class="composer"><textarea id="notifyMessage" rows="1" maxlength="2000" placeholder="Tulis pesan…" aria-label="Pesan untuk Notify Bot"></textarea><button id="notifySend" aria-label="Kirim"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
-</dialog>
+
 <dialog id="profileEdit">
 <strong></strong>
 <button type="button" class="soft" id="photoButton"></button>
@@ -2559,58 +2550,60 @@ async function send(){
   finally{busy=false;controls()}
 }
 
-let notifyToken='',notifyBusy=false;
+let notifyToken='',notifyBusy=false,notifyMode=false;
 function notifyAuth(){return notifyToken?{Authorization:'Bearer '+notifyToken}:{}}
 async function notifyRequest(path,method='GET',body){
-  const response=await fetch('/api/notify/'+path,{method,headers:{...notifyAuth(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store'});
-  if(!response.ok)throw Error(response.status===401?'Sesi Notify Bot tidak berlaku. Buka ulang chat.':'Gagal menghubungi Notify Bot. Coba lagi.');
-  return response.json();
+ const response=await fetch('/api/notify/'+path,{method,headers:{...notifyAuth(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store'});
+ if(!response.ok)throw Error(response.status===401?'Sesi Notify Bot tidak berlaku.':'Gagal menghubungi Notify Bot. Coba lagi.');
+ return response.json();
 }
 function renderNotifyMessages(messages){
-  const log=$('notifyChatLog');log.replaceChildren();
-  for(const message of messages||[]){
-    const mine=message.sender==='me';
-    const bubble=add(log,'div','','notifyMessage'+(mine?' mine':''));
-    if(!mine)add(bubble,'small','Notify Bot');
-    add(bubble,'div',message.text||'');
-    if(message.buttons?.length){
-      const actions=add(bubble,'div','','notifyActions');
-      for(const item of message.buttons){const btn=add(actions,'button',item.label);btn.type='button';btn.onclick=()=>sendNotifyAction(item.id)}
-    }
-  }
-  log.scrollTop=log.scrollHeight;
+ const log=$('notifyLog');log.replaceChildren();
+ for(const message of messages||[]){
+  const mine=message.sender==='me',bubble=add(log,'div','','notifyMessage'+(mine?' mine':''));
+  if(!mine)add(bubble,'small','Notify Bot');
+  add(bubble,'div',message.text||'');
+  if(message.buttons?.length){const actions=add(bubble,'div','','notifyActions');for(const item of message.buttons){const btn=add(actions,'button',item.label);btn.type='button';btn.onclick=()=>sendNotifyAction(item.id)}}
+ }
+ log.scrollTop=log.scrollHeight;
 }
-async function openNotifyChat(){
-  $('notifyChat').showModal();
-  $('notifyMessage').focus();
-  if(notifyToken){try{const data=await notifyRequest('messages');renderNotifyMessages(data.messages);return}catch{notifyToken='';try{localStorage.removeItem('notify.bot.token')}catch{}}}
+function setNotifyMode(enabled){
+ notifyMode=enabled;$('room').classList.toggle('notifyMode',enabled);
+ $('log').hidden=enabled;$('notifyLog').hidden=!enabled;$('attach').hidden=enabled;
+ $('heading').textContent=enabled?'Notify Bot':'LTC Chat';
+ $('count').textContent=enabled?'Chat pribadi':(offline?'Host offline':members.length+tr(' peserta',' in room'));
+ $('notifyOpen').ariaLabel=enabled?'Kembali ke LTC Chat':'Chat dengan Notify Bot';
+ $('notifyOpen').title=enabled?'Kembali ke LTC Chat':'Notify Bot';
+ $('notifyOpen').innerHTML=enabled?'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 12H5m7 7-7-7 7-7"/></svg>':'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a8 8 0 0 0-8 8v8l4-2h4a8 8 0 1 0 0-14Z"/></svg>';
+ $('message').placeholder=enabled?'Tulis pesan ke Notify Bot…':'Tulis pesan…';
+ $('message').setAttribute('aria-label',enabled?'Pesan untuk Notify Bot':'Pesan');
+ $('message').value='';if(enabled)$('message').focus();else controls();
+}
+async function enterNotifyRoom(){
+ setNotifyMode(true);
+ try{
   try{notifyToken=localStorage.getItem('notify.bot.token')||''}catch{}
-  try{
-    if(notifyToken){const data=await notifyRequest('messages');renderNotifyMessages(data.messages);return}
-    const data=await notifyRequest('session','POST',{});notifyToken=data.token;
-    try{localStorage.setItem('notify.bot.token',notifyToken)}catch{}
-    const history=await notifyRequest('messages');renderNotifyMessages(history.messages);
-  }catch(error){toast(error.message)}
+  if(notifyToken){try{const history=await notifyRequest('messages');renderNotifyMessages(history.messages);return}catch{notifyToken='';try{localStorage.removeItem('notify.bot.token')}catch{}}}
+  const session=await notifyRequest('session','POST',{});notifyToken=session.token;
+  try{localStorage.setItem('notify.bot.token',notifyToken)}catch{}
+  const history=await notifyRequest('messages');renderNotifyMessages(history.messages);
+ }catch(error){toast(error.message)}
 }
 async function sendNotifyAction(action){
-  if(notifyBusy)return;notifyBusy=true;$('notifySend').disabled=true;
-  try{const data=await notifyRequest('action','POST',{action});renderNotifyMessages(data.messages)}catch(error){toast(error.message)}
-  finally{notifyBusy=false;$('notifySend').disabled=false}
+ if(notifyBusy)return;notifyBusy=true;$('send').disabled=true;
+ try{const data=await notifyRequest('action','POST',{action});renderNotifyMessages(data.messages)}catch(error){toast(error.message)}
+ finally{notifyBusy=false;$('send').disabled=false}
 }
 async function sendNotifyMessage(){
-  const input=$('notifyMessage'),text=input.value.trim();if(!text||notifyBusy)return;
-  notifyBusy=true;$('notifySend').disabled=true;
-  try{const data=await notifyRequest('send','POST',{text});input.value='';input.style.height='auto';renderNotifyMessages(data.messages)}catch(error){toast(error.message)}
-  finally{notifyBusy=false;$('notifySend').disabled=false;input.focus()}
+ const input=$('message'),text=input.value.trim();if(!text||notifyBusy)return;
+ notifyBusy=true;$('send').disabled=true;
+ try{const data=await notifyRequest('send','POST',{text});input.value='';input.style.height='auto';renderNotifyMessages(data.messages)}
+ catch(error){toast(error.message)}
+ finally{notifyBusy=false;$('send').disabled=false;input.focus()}
 }
-$('notifyOpen').onclick=openNotifyChat;
-$('notifyClose').onclick=()=>$('notifyChat').close();
-$('notifySend').onclick=sendNotifyMessage;
-$('notifyMessage').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendNotifyMessage()}};
-$('notifyMessage').oninput=()=>{$('notifyMessage').style.height='auto';$('notifyMessage').style.height=Math.min($('notifyMessage').scrollHeight,110)+'px'};
-
-$('send').onclick=()=>send()
-field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
+$('notifyOpen').onclick=()=>notifyMode?setNotifyMode(false):enterNotifyRoom();
+$('send').onclick=()=>notifyMode?sendNotifyMessage():send()
+field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();notifyMode?sendNotifyMessage():send()}}
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')

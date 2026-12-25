@@ -308,24 +308,6 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 
 /* Keep panel form fields visually stable on hover, focus and press. */
 :is(#settings,#profileEdit,#look,#permanent,#invitation,.memberActions) :is(input:not([type=range],[type=checkbox],[type=color]),select,textarea):is(:hover,:focus,:focus-visible,:active){background:var(--bg)!important;box-shadow:none!important}
-
-#notifyOpen{background:var(--action);color:var(--on);flex:none;width:var(--send-size);height:var(--send-size);display:grid;place-items:center;padding:0;border-radius:50%}
-#notifyOpen:hover:enabled{background:color-mix(in srgb,var(--action) 88%,var(--ink))}
-#notifyOpen:disabled{background:color-mix(in srgb,var(--ink) 12%,transparent);color:color-mix(in srgb,var(--ink) 38%,transparent);opacity:1}
-.botHeading{display:flex;align-items:center;gap:6px;min-width:0}
-.botBadge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--action);color:var(--on);line-height:1.4;flex:none}
-.botBadgeInline{display:inline-flex;align-items:center;padding:0 5px;border-radius:999px;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:color-mix(in srgb,var(--action) 16%,transparent);color:var(--action);line-height:1.5;vertical-align:middle;margin-inline:2px}
-#notifyLog{background-image:radial-gradient(circle,var(--dots) 1px,transparent 1.3px);background-size:24px 24px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none;padding-block:14px;scrollbar-width:thin;min-height:0}
-@media(prefers-reduced-motion:no-preference){#notifyLog{animation:roomDots 12s linear infinite}}
-#notifyLog>:last-child{margin-bottom:0}
-.notifyActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
-.notifyActions button{padding:7px 12px;border-radius:14px;font-size:13px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
-.notifyActions button:hover:enabled{background:var(--hover)}
-#room.notifyMode #log,#room.notifyMode #pins,#room.notifyMode #batch,#room.notifyMode #earliest,#room.notifyMode #latest,#room.notifyMode #readonly,#room.notifyMode #editbar,#room.notifyMode #transfers,#room.notifyMode #options,#room.notifyMode #attach{display:none!important}
-#room.notifyMode #notifyLog{display:block!important}
-#room.notifyMode #message{display:block!important;padding-left:14px}
-#room.notifyMode #send{display:grid!important}
-@media(max-width:600px){#notifyLog{padding:12px}}
 </style>
 <body hidden>
 <main id="welcome">
@@ -340,13 +322,12 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <p>Gunakan Wi-Fi tepercaya. Koneksi HTTP lokal tidak terenkripsi. Semua peserta bisa membaca riwayat dan mengunduh file.</p>
 </main>
 <main id="room" hidden>
-<header><div class="logo"></div><div><div class="botHeading"><strong id="heading">LTC Chat</strong><span id="notifyBadge" class="botBadge" hidden>BOT</span></div><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
+<header><div class="logo"></div><div><strong id="heading">LTC Chat</strong><div class="roomStatus"><div id="count">Menghubungkan…</div><div id="typing"></div></div></div>
 <div class="tools"><button id="options" class="soft" aria-label="Opsi ruang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 <button id="leave" class="soft">Keluar</button></div></header>
 <div id="pins" hidden><button id="pinnedJump" class="soft"><span class="pinIcon" aria-hidden="true"></span><span><strong></strong><span></span></span></button><button id="unpin" class="soft"></button></div>
 <div id="batch" hidden><button id="batchCancel" class="soft"></button><b id="picked"></b><button class="soft" id="pickAll"></button><button id="batchDelete"></button></div>
 <div id="log" role="log" aria-live="polite"></div>
-<div id="notifyLog" role="log" aria-live="polite" hidden></div>
 <button id="earliest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
 <button id="latest" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span hidden></span></button>
 
@@ -356,10 +337,8 @@ article.marked{outline:none;background:color-mix(in srgb,var(--action) 22%,trans
 <footer><div class="composer"><div id="readonly" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><span></span></div><input id="pick" type="file" multiple hidden>
 <button id="attach" class="soft" aria-label="Lampirkan file"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M20.5 11.5L12 20a6 6 0 0 1 -8.5 -8.5L13 2a4 4 0 0 1 5.66 5.66l-9.5 9.5a2 2 0 0 1 -2.83 -2.83L15 5.66"/></svg></button>
 <textarea rows="1" maxlength="4000" id="message" placeholder="Tulis pesan…" aria-label="Pesan"></textarea>
-<button id="notifyOpen" aria-label="Chat dengan Notify Bot" title="Notify Bot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m-3 0h6a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4Z"/><circle cx="9.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M9.5 16h5M3 12h2m14 0h2"/></svg></button>
 <button id="send" aria-label="Kirim" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3L14 21L10 14L3 10Z M10 14L21 3"/></svg></button></div></footer>
 </main>
-
 <dialog id="profileEdit">
 <strong></strong>
 <button type="button" class="soft" id="photoButton"></button>
@@ -651,7 +630,6 @@ function previewActive(){
 function count(){
   // A latency change can wrap the header and move the chat under the modal.
   if(previewActive())return
-  if(notifyMode){$('count').textContent=tr('Robot bawaan · seperti BotFather · chat pribadi','Built-in robot · like BotFather · private chat');return}
   if(offline){$('count').textContent='Host offline';return}
   $('count').textContent=(me()?.admin?'Admin · ':'')+members.length+tr(' peserta',' in room')+' · '+members.filter(p=>p.online!==false).length+tr(' daring',' online')+(latency?' · '+latency+' ms':'')
 }
@@ -2525,14 +2503,9 @@ function canSubmit(text){
 }
 function controls(){
   for(const button of $('transfers').querySelectorAll('.retry'))button.disabled=busy||!writable
-  if(notifyMode){
-    $('send').disabled=notifyBusy||!field.value.trim()
-    $('attach').disabled=true
-  }else{
-    $('send').disabled=!writable||busy||!canSubmit(field.value)
-    $('attach').disabled=!writable||busy||!!editing
-    $('attach').ariaLabel=tr('Lampirkan file','Attach file')
-  }
+  $('send').disabled=!writable||busy||!canSubmit(field.value)
+  $('attach').disabled=!writable||busy||!!editing
+  $('attach').ariaLabel=tr('Lampirkan file','Attach file')
   if(!field.clientWidth){field.measured=null;return}
   if(field.measured===field.value&&field.widthSeen===field.clientWidth)return
   field.widthSeen=field.clientWidth
@@ -2544,7 +2517,6 @@ new ResizeObserver(controls).observe(field)
 document.fonts.ready.then(()=>{field.measured=null;controls()})
 field.oninput=()=>{
   controls()
-  if(notifyMode)return
   const active=!!field.value.trim()
   if(!active||Date.now()-last>1800){
     last=active?Date.now():0
@@ -2563,87 +2535,8 @@ async function send(){
   }catch(err){if(!current.signal.aborted)toast(failure(err))}
   finally{busy=false;controls()}
 }
-
-let notifyToken='',notifyBusy=false,notifyMode=false;
-const notifyRobotIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m-3 0h6a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4Z"/><circle cx="9.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M9.5 16h5M3 12h2m14 0h2"/></svg>';
-const notifyBackIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7 7-7-7 7-7"/></svg>';
-function notifyAuth(){return notifyToken?{Authorization:'Bearer '+notifyToken}:{}}
-async function notifyRequest(path,method='GET',body){
- const response=await fetch('/api/notify/'+path,{method,headers:{...notifyAuth(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store'});
- if(!response.ok)throw Error(response.status===401?tr('Sesi Notify Bot tidak berlaku.','Notify Bot session expired.'):tr('Gagal menghubungi Notify Bot. Coba lagi.','Could not reach Notify Bot. Please retry.'));
- return response.json();
-}
-function notifyTime(at){
- const date=new Date(at||Date.now());
- return isNaN(date.getTime())?'':date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-}
-function renderNotifyMessages(messages){
- const log=$('notifyLog');log.replaceChildren();
- for(const message of messages||[]){
-  const mine=message.sender==='me';
-  const article=add(log,'article','',mine?'mine':'');
-  if(!mine){
-   add(article,'small','Notify Bot');
-   add(article,'span','BOT','botBadgeInline');
-  }
-  const time=notifyTime(message.at);
-  if(time)add(article,'span',time,'meta');
-  add(article,'div',message.text||'','bubble');
-  if(message.buttons?.length){
-   const actions=add(article,'div','','notifyActions');
-   for(const item of message.buttons){
-    const btn=add(actions,'button',item.label);
-    btn.type='button';
-    btn.onclick=()=>sendNotifyAction(item.id);
-   }
-  }
- }
- log.scrollTop=log.scrollHeight;
-}
-function setNotifyMode(enabled){
- notifyMode=enabled;
- $('room').classList.toggle('notifyMode',enabled);
- $('log').hidden=enabled;
- $('notifyLog').hidden=!enabled;
- $('attach').hidden=enabled;
- $('notifyBadge').hidden=!enabled;
- $('heading').textContent=enabled?'Notify Bot':'LTC Chat';
- count();
- $('notifyOpen').ariaLabel=enabled?tr('Kembali ke LTC Chat','Back to LTC Chat'):tr('Chat dengan Notify Bot','Chat with Notify Bot');
- $('notifyOpen').title=enabled?tr('Kembali ke LTC Chat','Back to LTC Chat'):'Notify Bot';
- $('notifyOpen').innerHTML=enabled?notifyBackIcon:notifyRobotIcon;
- $('message').placeholder=enabled?tr('Tulis pesan ke Notify Bot…','Write a message to Notify Bot…'):tr('Tulis pesan…','Write a message…');
- $('message').setAttribute('aria-label',enabled?tr('Pesan untuk Notify Bot','Message for Notify Bot'):tr('Pesan','Message'));
- $('message').value='';
- field.measured=null;
- controls();
- if(enabled)$('message').focus();
-}
-async function enterNotifyRoom(){
- setNotifyMode(true);
- try{
-  try{notifyToken=localStorage.getItem('notify.bot.token')||''}catch{}
-  if(notifyToken){try{const history=await notifyRequest('messages');renderNotifyMessages(history.messages);return}catch{notifyToken='';try{localStorage.removeItem('notify.bot.token')}catch{}}}
-  const session=await notifyRequest('session','POST',{});notifyToken=session.token;
-  try{localStorage.setItem('notify.bot.token',notifyToken)}catch{}
-  const history=await notifyRequest('messages');renderNotifyMessages(history.messages);
- }catch(error){toast(error.message)}
-}
-async function sendNotifyAction(action){
- if(notifyBusy)return;notifyBusy=true;controls();
- try{const data=await notifyRequest('action','POST',{action});renderNotifyMessages(data.messages)}catch(error){toast(error.message)}
- finally{notifyBusy=false;controls()}
-}
-async function sendNotifyMessage(){
- const input=$('message'),text=input.value.trim();if(!text||notifyBusy)return;
- notifyBusy=true;controls();
- try{const data=await notifyRequest('send','POST',{text});input.value='';input.style.height='auto';renderNotifyMessages(data.messages)}
- catch(error){toast(error.message)}
- finally{notifyBusy=false;controls();input.focus()}
-}
-$('notifyOpen').onclick=()=>notifyMode?setNotifyMode(false):enterNotifyRoom();
-$('send').onclick=()=>notifyMode?sendNotifyMessage():send()
-field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();notifyMode?sendNotifyMessage():send()}}
+$('send').onclick=()=>send()
+field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
 $('attach').onclick=()=>$('pick').click()
 function transferRow(file){
   const row=add($('transfers'),'div','')

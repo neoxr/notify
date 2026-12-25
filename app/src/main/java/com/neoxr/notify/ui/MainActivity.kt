@@ -174,7 +174,6 @@ private enum class Tab {
     Home,
     History,
     Chat,
-    Bot,
     Backup,
     Settings
 }
@@ -216,7 +215,7 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         bottomBar = {
             Column {
                 AudioMiniPlayer()
-                if (!keyboard) TabBar(listOf(t.tabHome, t.tabHistory, Channel.Chat.title(t), t.tabBot, t.tabBackup, t.tabSettings), current.ordinal) {
+                if (!keyboard) TabBar(listOf(t.tabHome, t.tabHistory, Channel.Chat.title(t), t.tabBackup, t.tabSettings), current.ordinal) {
                     if (it == Tab.Home.ordinal) channel = null
                     if (it != Tab.History.ordinal) selectedEntry = null
                     tab = Tab.entries[it].name
@@ -236,7 +235,6 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
                         if(it==Channel.Chat) { channel=null; tab=Tab.Chat.name } else channel=it
                     }
                     Tab.Chat -> LanChat()
-                    Tab.Bot -> NotifyBotScreen()
                     Tab.History -> HistoryScreen(selectedEntry) { selectedEntry = null }
                     Tab.Backup -> Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -274,7 +272,7 @@ internal fun Glyph(id: Int, size: Int = 20, color: Color = LocalContentColor.cur
 @Composable
 private fun TabBar(tabs: List<String>, current: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.chat_line, R.drawable.ic_notify_bell, R.drawable.line_backup, R.drawable.line_settings)
+    val icons = listOf(R.drawable.line_home, R.drawable.line_logs, R.drawable.chat_line, R.drawable.line_backup, R.drawable.line_settings)
     Column {
         HorizontalDivider(color = palette.outlineVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {

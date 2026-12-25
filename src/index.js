@@ -13,6 +13,14 @@ async function botKey(token){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
 }
+
+function notifyButtons(){return [{id:'start',label:'Mulai'},{id:'help',label:'Bantuan'},{id:'about',label:'Tentang Notify'}]}
+function notifyReply(action='start'){
+  if(action==='help')return {text:'Pilih tombol di bawah untuk melihat panduan. Notify Bot adalah chat bantuan bawaan aplikasi.',buttons:notifyButtons()}
+  if(action==='about')return {text:'Notify Bot berjalan di backend Notify. Percakapan ini pribadi dan terpisah dari daftar anggota room.',buttons:notifyButtons()}
+  return {text:'Halo! Saya Notify Bot. Saya bisa membantu menjelajahi fitur Notify.',buttons:notifyButtons()}
+}
+
 export default {
   async fetch(req,env){
     const url=new URL(req.url)
@@ -180,6 +188,14 @@ export class ChatRoom {
         const cursor=messages.length?messages[messages.length-1].seq:(this.room?.seq||after)
         return json({events:messages.map(message=>({type:'message.new',message})),cursor})
       }
+      
+      if(path==='/api/notify/messages'){
+        const token=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')||''
+        const key=await botKey(token),user=store.get('notify-user',key)
+        check(user,401)
+        return json({messages:user.messages||[],bot:{name:'Notify Bot',kind:'builtin'}})
+      }
+
       const match=path.match(/^\/(file|preview|thumb|stream)\/([a-f0-9-]{36})$/)
       check(match,404)
       let [,mode,id]=match
@@ -213,6 +229,36 @@ export class ChatRoom {
       store.expire()
       this.cleanupAt=Date.now()+60000
     }
+    
+    if(path==='/api/notify/session'){
+      this.rate('notify-session:'+ip,12)
+      const secret=uuid()+uuid().replaceAll('-',''),key=await botKey(secret),reply=notifyReply('start'),now=Date.now()
+      store.set('notify-user',key,{created:now,messages:[{id:uuid(),sender:'notify',text:reply.text,at:now,buttons:reply.buttons}]})
+      return json({token:secret,bot:{name:'Notify Bot',kind:'builtin'}},201)
+    }
+    if(path==='/api/notify/send'||path==='/api/notify/action'){
+      const bearer=req.headers.get('Authorization')?.replace(/^Bearer\\s+/i,'')||''
+      const key=await botKey(bearer),user=store.get('notify-user',key)
+      check(user,401)
+      this.rate('notify:'+key,60)
+      let text='',action=''
+      if(path==='/api/notify/action'){
+        action=typeof data.action==='string'?data.action:''
+        check(['start','help','about'].includes(action),400)
+        text=action
+      }else{
+        text=typeof data.text==='string'?data.text.trim():''
+        check(text.length>0&&text.length<=2000,400)
+        action=text.toLowerCase().replace(/^\\//,'')
+        if(!['start','help','about'].includes(action))action='help'
+      }
+      const reply=notifyReply(action),now=Date.now(),messages=user.messages||[]
+      messages.push({id:uuid(),sender:'me',text,at:now},{id:uuid(),sender:'notify',text:reply.text,at:now+1,buttons:reply.buttons})
+      user.messages=messages.slice(-200)
+      store.set('notify-user',key,user)
+      return json({messages:user.messages},201)
+    }
+
     const room=this.room
     if(path==='/connect'){
       check(req.headers.get('Origin')===url.origin,403)

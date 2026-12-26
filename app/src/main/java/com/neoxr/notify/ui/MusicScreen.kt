@@ -1312,7 +1312,7 @@ private fun WaveformSeekbar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(58.dp)
                 .then(seekModifier)
         ) {
             val inset = 4.dp.toPx()
@@ -1320,16 +1320,19 @@ private fun WaveformSeekbar(
             val step = span / (bars.size - 1).coerceAtLeast(1)
             val headX = inset + span * displayRatio
             val stroke = 2.6.dp.toPx()
+            val bassEnergy = if (playing && fftLevels.isNotEmpty()) {
+                fftLevels.take(6).average().toFloat()
+            } else 0f
 
             bars.forEachIndexed { i, amp ->
                 val x = inset + i * step
                 val fftAmp = if (playing && i < fftLevels.size) fftLevels[i] else 0f
                 val dynamicAmp = if (playing && fftLevels.isNotEmpty()) {
-                    (amp * 0.42f + fftAmp * 0.78f).coerceIn(0.12f, 1.0f)
+                    (0.08f + amp * 0.18f + fftAmp * 0.88f + bassEnergy * 0.12f).coerceIn(0.08f, 1.0f)
                 } else {
                     amp
                 }
-                val h = (size.height * 0.44f * dynamicAmp).coerceIn(3.dp.toPx(), size.height * 0.46f)
+                val h = (size.height * 0.46f * dynamicAmp).coerceIn(2.5.dp.toPx(), size.height * 0.48f)
                 val active = x <= headX
                 drawLine(
                     color = if (active) palette.primary else palette.onSurfaceVariant.copy(alpha = 0.28f),
@@ -1570,6 +1573,18 @@ private fun AudioFxBottomSheet(
                     value = fx.virtualizerStrength.toFloat(),
                     onValueChange = { MusicPlayer.setVirtualizerStrength(it.roundToInt()) },
                     valueRange = 0f..1000f,
+                    enabled = fx.eqEnabled,
+                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
+                )
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(t.tr("Loudness Boost", "Penguat Suara (Preamp)"), style = MaterialTheme.typography.titleSmall)
+                    Text("+%.1f dB".format(fx.loudnessGainMb / 100f), style = MaterialTheme.typography.labelLarge, color = palette.primary)
+                }
+                Slider(
+                    value = fx.loudnessGainMb.toFloat(),
+                    onValueChange = { MusicPlayer.setLoudnessGain(it.roundToInt()) },
+                    valueRange = 0f..1500f,
                     enabled = fx.eqEnabled,
                     colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
                 )

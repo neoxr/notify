@@ -77,12 +77,12 @@ class MusicPlayerTest {
         val names = soundEffectPresets.map { it.name }.toSet()
         assertTrue("Normal" in names)
         assertTrue("Nightcore" in names)
-        assertTrue("Male" in names)
-        assertTrue("Female" in names)
         assertTrue("Slowed" in names)
         assertTrue("Cave" in names)
-        assertTrue("Car Cabin" in names)
         assertTrue("Chipmunk" in names)
+        assertTrue("Male" !in names)
+        assertTrue("Female" !in names)
+        assertTrue("Car Cabin" !in names)
         assertTrue(soundEffectPresets.all { it.speed in 0.5f..2.0f && it.pitch in 0.5f..2.0f })
     }
 }

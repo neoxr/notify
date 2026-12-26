@@ -20,6 +20,7 @@ import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.media.audiofx.Visualizer
@@ -103,20 +104,18 @@ data class SoundEffectPreset(
     val eqPreset: String,
     val bassStrength: Int,
     val virtualizerStrength: Int,
-    val reverbPreset: Short
+    val reverbPreset: Short,
+    val loudnessGainMb: Int = 0
 )
 
 val soundEffectPresets = listOf(
-    SoundEffectPreset("Normal", "Normal", "Normal", 1.0f, 1.0f, "Normal", 0, 0, PresetReverb.PRESET_NONE),
-    SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 200, 150, PresetReverb.PRESET_NONE),
-    SoundEffectPreset("Male", "Male", "Pria", 1.0f, 0.78f, "Bass Boost", 300, 0, PresetReverb.PRESET_NONE),
-    SoundEffectPreset("Female", "Female", "Wanita", 1.0f, 1.26f, "Vocal", 0, 100, PresetReverb.PRESET_NONE),
-    SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 350, 450, PresetReverb.PRESET_LARGEHALL),
-    SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 400, 600, PresetReverb.PRESET_LARGEHALL),
-    SoundEffectPreset("Car Cabin", "Car Cabin", "Kabin Mobil", 1.0f, 1.0f, "Bass Boost", 650, 500, PresetReverb.PRESET_SMALLROOM),
-    SoundEffectPreset("Chipmunk", "Chipmunk", "Chipmunk", 1.15f, 1.55f, "Pop", 0, 0, PresetReverb.PRESET_NONE),
-    SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 250, 750, PresetReverb.PRESET_MEDIUMHALL),
-    SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 200, 1000, PresetReverb.PRESET_MEDIUMROOM)
+    SoundEffectPreset("Normal", "Normal", "Normal", 1.0f, 1.0f, "Normal", 0, 0, PresetReverb.PRESET_NONE, 0),
+    SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 350, 200, PresetReverb.PRESET_NONE, 450),
+    SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 500, 500, PresetReverb.PRESET_LARGEHALL, 350),
+    SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 550, 650, PresetReverb.PRESET_LARGEHALL, 400),
+    SoundEffectPreset("Chipmunk", "Chipmunk", "Chipmunk", 1.15f, 1.60f, "Vocal", 0, 0, PresetReverb.PRESET_NONE, 0),
+    SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 350, 800, PresetReverb.PRESET_MEDIUMHALL, 450),
+    SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 400, 1000, PresetReverb.PRESET_MEDIUMROOM, 550)
 )
 
 val reverbOptions = listOf(
@@ -145,6 +144,7 @@ data class MusicFxState(
     val eqEnabled: Boolean = true,
     val bassStrength: Int = 0, // 0..1000
     val virtualizerStrength: Int = 0, // 0..1000
+    val loudnessGainMb: Int = 0, // 0..1500 mB
     val reverbPreset: Short = PresetReverb.PRESET_NONE,
     val eqPreset: String = "Normal",
     val bands: List<EqBand> = defaultEqBands(),
@@ -178,13 +178,13 @@ internal fun defaultEqBands(): List<EqBand> {
 }
 
 internal fun presetBandWeights(preset: String): List<Float> = when (preset) {
-    "Bass Boost" -> listOf(0.85f, 0.55f, 0.05f, 0.0f, 0.1f)
-    "Pop" -> listOf(-0.1f, 0.3f, 0.5f, 0.35f, -0.1f)
-    "Rock" -> listOf(0.55f, 0.25f, -0.15f, 0.35f, 0.6f)
-    "Jazz" -> listOf(0.35f, 0.15f, -0.2f, 0.25f, 0.45f)
-    "Classical" -> listOf(0.45f, 0.2f, -0.1f, 0.3f, 0.5f)
-    "Vocal" -> listOf(-0.35f, -0.1f, 0.6f, 0.55f, 0.15f)
-    "Electronic" -> listOf(0.7f, 0.35f, -0.1f, 0.3f, 0.65f)
+    "Bass Boost" -> listOf(1.0f, 0.72f, -0.1f, 0.15f, 0.35f)
+    "Pop" -> listOf(0.15f, 0.45f, 0.65f, 0.5f, 0.15f)
+    "Rock" -> listOf(0.8f, 0.35f, -0.25f, 0.5f, 0.85f)
+    "Jazz" -> listOf(0.55f, 0.25f, -0.2f, 0.4f, 0.65f)
+    "Classical" -> listOf(0.6f, 0.3f, -0.1f, 0.45f, 0.7f)
+    "Vocal" -> listOf(-0.35f, -0.05f, 0.8f, 0.75f, 0.25f)
+    "Electronic" -> listOf(0.95f, 0.5f, -0.15f, 0.45f, 0.85f)
     else -> listOf(0f, 0f, 0f, 0f, 0f)
 }
 
@@ -234,6 +234,7 @@ object MusicPlayer {
     private const val KEY_EQ_ENABLED = "eq_enabled"
     private const val KEY_BASS = "bass_strength"
     private const val KEY_VIRTUALIZER = "virtualizer_strength"
+    private const val KEY_LOUDNESS = "loudness_gain_mb"
     private const val KEY_REVERB = "reverb_preset"
     private const val KEY_EQ_PRESET = "eq_preset"
     private const val KEY_EQ_BANDS = "eq_bands"
@@ -258,6 +259,7 @@ object MusicPlayer {
     private var bassBoost: BassBoost? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var visualizer: Visualizer? = null
     private var progressJob: Job? = null
     private var scanJob: Job? = null
@@ -342,6 +344,7 @@ object MusicPlayer {
         val eqEnabled = prefs.getBoolean(KEY_EQ_ENABLED, true)
         val bass = prefs.getInt(KEY_BASS, 0).coerceIn(0, 1000)
         val virt = prefs.getInt(KEY_VIRTUALIZER, 0).coerceIn(0, 1000)
+        val loudness = prefs.getInt(KEY_LOUDNESS, 0).coerceIn(0, 1500)
         val reverb = prefs.getInt(KEY_REVERB, PresetReverb.PRESET_NONE.toInt()).toShort()
         val eqPreset = prefs.getString(KEY_EQ_PRESET, "Normal") ?: "Normal"
         val speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
@@ -368,6 +371,7 @@ object MusicPlayer {
             eqEnabled = eqEnabled,
             bassStrength = bass,
             virtualizerStrength = virt,
+            loudnessGainMb = loudness,
             reverbPreset = reverb,
             eqPreset = eqPreset,
             bands = bands,
@@ -390,6 +394,7 @@ object MusicPlayer {
             .putBoolean(KEY_EQ_ENABLED, f.eqEnabled)
             .putInt(KEY_BASS, f.bassStrength)
             .putInt(KEY_VIRTUALIZER, f.virtualizerStrength)
+            .putInt(KEY_LOUDNESS, f.loudnessGainMb)
             .putInt(KEY_REVERB, f.reverbPreset.toInt())
             .putString(KEY_EQ_PRESET, f.eqPreset)
             .putString(KEY_EQ_BANDS, f.bands.joinToString(",") { it.level.toString() })
@@ -997,6 +1002,7 @@ object MusicPlayer {
             equalizer?.enabled = enabled
             bassBoost?.enabled = enabled && _fx.value.bassStrength > 0
             virtualizer?.enabled = enabled && _fx.value.virtualizerStrength > 0
+            loudnessEnhancer?.enabled = enabled && _fx.value.loudnessGainMb > 0
             presetReverb?.enabled = enabled && _fx.value.reverbPreset != PresetReverb.PRESET_NONE
         }
         savePrefs()
@@ -1021,6 +1027,18 @@ object MusicPlayer {
             virtualizer?.let { virt ->
                 virt.enabled = _fx.value.eqEnabled && clamped > 0
                 if (virt.strengthSupported) virt.setStrength(clamped.toShort())
+            }
+        }
+        savePrefs()
+    }
+
+    fun setLoudnessGain(gainMb: Int) {
+        val clamped = gainMb.coerceIn(0, 1500)
+        _fx.update { it.copy(loudnessGainMb = clamped, soundEffect = "Custom") }
+        runCatching {
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(clamped)
+                le.enabled = _fx.value.eqEnabled && clamped > 0
             }
         }
         savePrefs()
@@ -1084,6 +1102,7 @@ object MusicPlayer {
                 bands = updatedBands,
                 bassStrength = preset.bassStrength,
                 virtualizerStrength = preset.virtualizerStrength,
+                loudnessGainMb = preset.loudnessGainMb,
                 reverbPreset = preset.reverbPreset
             )
         }
@@ -1096,6 +1115,10 @@ object MusicPlayer {
             virtualizer?.let { virt ->
                 virt.enabled = preset.virtualizerStrength > 0
                 if (virt.strengthSupported) virt.setStrength(preset.virtualizerStrength.toShort())
+            }
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(preset.loudnessGainMb)
+                le.enabled = preset.loudnessGainMb > 0
             }
             presetReverb?.let { rev ->
                 rev.preset = preset.reverbPreset
@@ -1167,12 +1190,13 @@ object MusicPlayer {
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
                         if (fft == null || fft.size < 4 || !_state.value.playing) return
                         val n = fft.size / 2
+                        val maxBin = (n * 0.65f).toInt().coerceIn(2, n - 1)
                         val out = FloatArray(FFT_BARS)
                         for (bar in 0 until FFT_BARS) {
                             val t0 = bar.toFloat() / FFT_BARS
                             val t1 = (bar + 1).toFloat() / FFT_BARS
-                            val startBin = (1 + (n - 2) * t0.pow(1.6f)).toInt().coerceIn(1, n - 1)
-                            val endBin = (1 + (n - 2) * t1.pow(1.6f)).toInt().coerceIn(startBin, n - 1)
+                            val startBin = (1 + (maxBin - 1) * t0.pow(1.25f)).toInt().coerceIn(1, maxBin)
+                            val endBin = (1 + (maxBin - 1) * t1.pow(1.25f)).toInt().coerceIn(startBin, maxBin)
                             var maxMag = 0f
                             for (k in startBin..endBin) {
                                 val re = fft[2 * k].toFloat()
@@ -1180,16 +1204,17 @@ object MusicPlayer {
                                 val mag = hypot(re, im)
                                 if (mag > maxMag) maxMag = mag
                             }
-                            val dbNorm = (ln(1f + maxMag) / ln(180f)).coerceIn(0f, 1f)
+                            val boosted = (ln(1f + maxMag * 1.8f) / ln(95f)).coerceIn(0f, 1f)
+                            val shaped = boosted.pow(1.35f)
                             val prev = smoothedFft[bar]
-                            val next = if (dbNorm > prev) prev * 0.35f + dbNorm * 0.65f else prev * 0.72f + dbNorm * 0.28f
+                            val next = if (shaped > prev) prev * 0.15f + shaped * 0.85f else prev * 0.60f + shaped * 0.40f
                             smoothedFft[bar] = next
                             out[bar] = next
                         }
                         _fftLevels.value = out.toList()
                     }
                 },
-                Visualizer.getMaxCaptureRate() / 2,
+                Visualizer.getMaxCaptureRate(),
                 false,
                 true
             )
@@ -1243,6 +1268,12 @@ object MusicPlayer {
             virt.enabled = f.eqEnabled && f.virtualizerStrength > 0
         }
         runCatching {
+            val le = LoudnessEnhancer(sessionId)
+            loudnessEnhancer = le
+            le.setTargetGain(f.loudnessGainMb)
+            le.enabled = f.eqEnabled && f.loudnessGainMb > 0
+        }
+        runCatching {
             val rev = PresetReverb(0, sessionId)
             presetReverb = rev
             rev.preset = f.reverbPreset
@@ -1267,10 +1298,12 @@ object MusicPlayer {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { virtualizer?.release() }
+        runCatching { loudnessEnhancer?.release() }
         runCatching { presetReverb?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
+        loudnessEnhancer = null
         presetReverb = null
     }
 

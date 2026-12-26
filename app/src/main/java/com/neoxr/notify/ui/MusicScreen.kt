@@ -73,7 +73,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -1176,8 +1175,9 @@ private fun TrackArtwork(
 ) {
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
-    val art by produceState<ImageBitmap?>(initialValue = null, track?.id) {
-        value = track?.let { MusicPlayer.loadAlbumArt(context, it) }
+    var art by remember(track?.id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(track?.id) {
+        art = track?.let { MusicPlayer.loadAlbumArt(context, it) }
     }
     val infinite = rememberInfiniteTransition(label = "disc_spin")
     val angle by infinite.animateFloat(

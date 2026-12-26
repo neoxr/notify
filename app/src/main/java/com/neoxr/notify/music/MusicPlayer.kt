@@ -1,9 +1,11 @@
 package com.neoxr.notify.music
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
@@ -239,6 +241,14 @@ object MusicPlayer {
     fun hasAudioPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, requiredAudioPermission()) == PackageManager.PERMISSION_GRANTED
 
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                pause()
+            }
+        }
+    }
+
     fun init(context: Context) {
         val app = context.applicationContext
         appContext = app
@@ -248,6 +258,14 @@ object MusicPlayer {
         val granted = hasAudioPermission(app)
         if (!initialized) {
             initialized = true
+            runCatching {
+                ContextCompat.registerReceiver(
+                    app,
+                    noisyReceiver,
+                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+            }
             restorePrefs(app)
             _state.update { it.copy(hasPermission = granted) }
             refreshLibrary(app)

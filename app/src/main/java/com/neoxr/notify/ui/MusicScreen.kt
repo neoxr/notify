@@ -285,20 +285,40 @@ private fun LibraryView(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(t.tabMusic, style = MaterialTheme.typography.headlineMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = {
+                            if (state.hasPermission) MusicPlayer.refreshLibrary(context)
+                            else onRequestPermission()
+                        }) {
+                            val spin = rememberInfiniteTransition(label = "rescan")
+                            val deg by spin.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+                                label = "rescan_deg"
+                            )
+                            Icon(
+                                painterResource(R.drawable.music_refresh),
+                                contentDescription = t.tr("Rescan", "Scan ulang"),
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .rotate(if (state.scanning) deg else 0f),
+                                tint = palette.onBackground
+                            )
+                        }
                         IconButton(onClick = onToggleSearch) {
                             Icon(
                                 painterResource(R.drawable.music_search),
                                 contentDescription = t.tr("Search", "Cari"),
-                                modifier = Modifier.size(22.dp),
-                                tint = if (searchOpen) palette.tertiary else palette.onBackground
+                                modifier = Modifier.size(21.dp),
+                                tint = if (searchOpen) palette.primary else palette.onBackground.copy(alpha = 0.78f)
                             )
                         }
                         IconButton(onClick = onOpenSort) {
                             Icon(
                                 painterResource(R.drawable.music_sort),
                                 contentDescription = t.tr("Sort", "Urutkan"),
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                                 tint = palette.onBackground
                             )
                         }
@@ -586,18 +606,13 @@ private fun HeroIconAction(
     onClick: () -> Unit
 ) {
     val palette = MaterialTheme.colorScheme
-    val bg = if (active) palette.tertiary.copy(alpha = 0.2f) else palette.surfaceVariant.copy(alpha = 0.7f)
-    val tint = if (active) palette.onBackground else palette.onSurface
+    val bg = if (active) palette.primary else palette.surfaceVariant.copy(alpha = 0.7f)
+    val tint = if (active) palette.onPrimary else palette.onSurface
     Box(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
             .background(bg)
-            .border(
-                width = if (active) 1.dp else 0.dp,
-                color = if (active) palette.tertiary else Color.Transparent,
-                shape = CircleShape
-            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -678,7 +693,7 @@ private fun TrackListItem(
                     painterResource(R.drawable.music_heart_filled),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = palette.tertiary
+                    tint = palette.primary
                 )
             }
 
@@ -791,7 +806,7 @@ private fun FloatingMiniPlayer(
                         painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
-                        tint = if (isFavorite) palette.tertiary else palette.onPrimary.copy(alpha = 0.85f)
+                        tint = if (isFavorite) palette.onPrimary else palette.onPrimary.copy(alpha = 0.65f)
                     )
                 }
                 Box(
@@ -820,7 +835,7 @@ private fun FloatingMiniPlayer(
                     modifier = Modifier
                         .fillMaxWidth(animProgress)
                         .height(2.5.dp)
-                        .background(palette.tertiary)
+                        .background(palette.onPrimary)
                 )
             }
         }
@@ -879,12 +894,12 @@ private fun NowPlayingView(
                 fontWeight = FontWeight.SemiBold
             )
             IconButton(onClick = onOpenFx) {
+                val fxActive = fx.eqEnabled && (fx.bassStrength > 0 || fx.reverbPreset != 0.toShort() || fx.eqPreset != "Normal")
                 Icon(
                     painterResource(R.drawable.music_eq),
                     contentDescription = "Equalizer & FX",
                     modifier = Modifier.size(22.dp),
-                    tint = if (fx.eqEnabled && (fx.bassStrength > 0 || fx.reverbPreset != 0.toShort() || fx.eqPreset != "Normal"))
-                        palette.tertiary else palette.onBackground
+                    tint = if (fxActive) palette.primary else palette.onSurfaceVariant
                 )
             }
         }
@@ -921,7 +936,7 @@ private fun NowPlayingView(
                     painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
                     contentDescription = t.tr("Favorite", "Favorit"),
                     modifier = Modifier.size(22.dp),
-                    tint = if (isFavorite) palette.tertiary else palette.onSurfaceVariant
+                    tint = if (isFavorite) palette.primary else palette.onSurfaceVariant
                 )
             }
 
@@ -979,12 +994,17 @@ private fun NowPlayingView(
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             IconButton(onClick = MusicPlayer::toggleShuffle) {
-                Icon(
-                    painterResource(R.drawable.music_shuffle),
-                    contentDescription = t.tr("Shuffle", "Acak"),
-                    modifier = Modifier.size(22.dp),
-                    tint = if (state.shuffle) palette.tertiary else palette.onSurfaceVariant
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(
+                        painterResource(R.drawable.music_shuffle),
+                        contentDescription = t.tr("Shuffle", "Acak"),
+                        modifier = Modifier.size(22.dp),
+                        tint = if (state.shuffle) palette.primary else palette.onSurfaceVariant.copy(alpha = 0.55f)
+                    )
+                    if (state.shuffle) {
+                        Box(Modifier.size(4.dp).background(palette.primary, CircleShape))
+                    }
+                }
             }
 
             IconButton(onClick = { MusicPlayer.previous(context) }, modifier = Modifier.size(48.dp)) {
@@ -1024,13 +1044,18 @@ private fun NowPlayingView(
 
             IconButton(onClick = MusicPlayer::cycleRepeat) {
                 val repIcon = if (state.repeat == RepeatMode.ONE) R.drawable.music_repeat_one else R.drawable.music_repeat
-                val repTint = if (state.repeat == RepeatMode.OFF) palette.onSurfaceVariant else palette.tertiary
-                Icon(
-                    painterResource(repIcon),
-                    contentDescription = t.tr("Repeat", "Ulangi"),
-                    modifier = Modifier.size(22.dp),
-                    tint = repTint
-                )
+                val repActive = state.repeat != RepeatMode.OFF
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(
+                        painterResource(repIcon),
+                        contentDescription = t.tr("Repeat", "Ulangi"),
+                        modifier = Modifier.size(22.dp),
+                        tint = if (repActive) palette.primary else palette.onSurfaceVariant.copy(alpha = 0.55f)
+                    )
+                    if (repActive) {
+                        Box(Modifier.size(4.dp).background(palette.primary, CircleShape))
+                    }
+                }
             }
         }
 
@@ -1062,14 +1087,13 @@ private fun FxQuickChip(label: String, active: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = if (active) palette.tertiary.copy(alpha = 0.2f) else palette.surfaceVariant.copy(alpha = 0.65f),
-        border = if (active) androidx.compose.foundation.BorderStroke(1.dp, palette.tertiary) else null
+        color = if (active) palette.primary else palette.surfaceVariant.copy(alpha = 0.65f)
     ) {
         Text(
             text = label,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium,
-            color = palette.onBackground
+            color = if (active) palette.onPrimary else palette.onSurface
         )
     }
 }
@@ -1092,6 +1116,19 @@ private fun WaveformSeekbar(
         label = "waveform_prog"
     )
     val displayRatio = (scrub ?: animated).coerceIn(0f, 1f)
+
+    val infinite = rememberInfiniteTransition(label = "wave_anim")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.2831855f,
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
+        label = "wave_phase"
+    )
+    val motionWeight by animateFloatAsState(
+        targetValue = if (playing) 1f else 0f,
+        animationSpec = tween(250),
+        label = "wave_weight"
+    )
 
     Column(Modifier.fillMaxWidth()) {
         val seekModifier = if (duration > 0) {
@@ -1131,7 +1168,9 @@ private fun WaveformSeekbar(
 
             bars.forEachIndexed { i, amp ->
                 val x = inset + i * step
-                val h = size.height * 0.44f * amp
+                val ripple = 0.72f + 0.28f * kotlin.math.sin(wavePhase + i * 0.48f)
+                val dynamicAmp = amp * (1f - motionWeight * 0.25f + motionWeight * 0.35f * ripple)
+                val h = (size.height * 0.44f * dynamicAmp).coerceIn(3.dp.toPx(), size.height * 0.46f)
                 val active = x <= headX
                 drawLine(
                     color = if (active) palette.primary else palette.onSurfaceVariant.copy(alpha = 0.28f),
@@ -1251,15 +1290,25 @@ private fun AudioFxBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"), style = MaterialTheme.typography.titleLarge)
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        t.tr("Customize bass, reverb, and frequency bands", "Atur bass, reverb, dan pita frekuensi"),
+                        t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        t.tr("Bass, reverb & equalizer", "Bass, reverb & equalizer"),
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.onSurfaceVariant
+                        color = palette.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     TextButton(onClick = MusicPlayer::resetFx) {
                         Text(t.tr("Reset", "Reset"))
                     }
@@ -1268,7 +1317,11 @@ private fun AudioFxBottomSheet(
                         onCheckedChange = MusicPlayer::setEqEnabled,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = palette.onTertiary,
-                            checkedTrackColor = palette.tertiary
+                            checkedTrackColor = palette.tertiary,
+                            checkedBorderColor = palette.tertiary,
+                            uncheckedThumbColor = palette.onSurfaceVariant,
+                            uncheckedTrackColor = palette.background,
+                            uncheckedBorderColor = palette.outline
                         )
                     )
                 }
@@ -1309,7 +1362,7 @@ private fun AudioFxBottomSheet(
                             modifier = Modifier.weight(1f),
                             colors = SliderDefaults.colors(
                                 thumbColor = palette.primary,
-                                activeTrackColor = palette.tertiary
+                                activeTrackColor = palette.primary
                             )
                         )
                         Text(
@@ -1328,26 +1381,26 @@ private fun AudioFxBottomSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(t.tr("Bass Boost", "Penguat Bass"), style = MaterialTheme.typography.titleSmall)
-                    Text("${fx.bassStrength / 10}%", style = MaterialTheme.typography.labelLarge, color = palette.tertiary)
+                    Text("${fx.bassStrength / 10}%", style = MaterialTheme.typography.labelLarge, color = palette.primary)
                 }
                 Slider(
                     value = fx.bassStrength.toFloat(),
                     onValueChange = { MusicPlayer.setBassStrength(it.roundToInt()) },
                     valueRange = 0f..1000f,
                     enabled = fx.eqEnabled,
-                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.tertiary)
+                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
                 )
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(t.tr("3D Virtualizer", "Virtualizer 3D"), style = MaterialTheme.typography.titleSmall)
-                    Text("${fx.virtualizerStrength / 10}%", style = MaterialTheme.typography.labelLarge, color = palette.tertiary)
+                    Text("${fx.virtualizerStrength / 10}%", style = MaterialTheme.typography.labelLarge, color = palette.primary)
                 }
                 Slider(
                     value = fx.virtualizerStrength.toFloat(),
                     onValueChange = { MusicPlayer.setVirtualizerStrength(it.roundToInt()) },
                     valueRange = 0f..1000f,
                     enabled = fx.eqEnabled,
-                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.tertiary)
+                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
                 )
             }
 
@@ -1438,7 +1491,7 @@ private fun SortAndFilterSheet(
                             Text(
                                 if (state.sortAsc) t.tr("Ascending ↑", "Naik ↑") else t.tr("Descending ↓", "Turun ↓"),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.tertiary
+                                color = palette.primary
                             )
                         }
                     }
@@ -1457,6 +1510,32 @@ private fun SortAndFilterSheet(
                 checked = state.favoritesOnly,
                 onCheckedChange = MusicPlayer::setFavoritesOnly
             )
+
+            val context = LocalContext.current
+            Surface(
+                onClick = {
+                    MusicPlayer.refreshLibrary(context)
+                    onDismiss()
+                },
+                shape = MaterialTheme.shapes.medium,
+                color = palette.surfaceVariant.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painterResource(R.drawable.music_refresh),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = palette.onSurface
+                    )
+                    Text(t.tr("Rescan device music", "Scan ulang musik"), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
     }
 }
@@ -1485,7 +1564,7 @@ private fun TrackOptionsSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TrackArtwork(track = track, size = 48.dp, cornerRadius = 12.dp, spinning = false)
@@ -1496,21 +1575,47 @@ private fun TrackOptionsSheet(
             }
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = palette.outlineVariant)
-            TextButton(onClick = onPlayToggle, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (isCurrent && isPlaying) t.tr("Pause", "Jeda") else t.tr("Play", "Putar"),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            TextButton(onClick = onToggleFavorite, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (isFavorite) t.tr("Remove from Favorites", "Hapus dari Favorit") else t.tr("Add to Favorites", "Tambah ke Favorit"),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            TextButton(onClick = onOpenFx, modifier = Modifier.fillMaxWidth()) {
-                Text(t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"), modifier = Modifier.fillMaxWidth())
-            }
+            SheetActionRow(
+                icon = if (isCurrent && isPlaying) R.drawable.music_pause else R.drawable.music_play,
+                label = if (isCurrent && isPlaying) t.tr("Pause", "Jeda") else t.tr("Play", "Putar"),
+                onClick = onPlayToggle
+            )
+            SheetActionRow(
+                icon = if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart,
+                label = if (isFavorite) t.tr("Remove from Favorites", "Hapus dari Favorit") else t.tr("Add to Favorites", "Tambah ke Favorit"),
+                onClick = onToggleFavorite
+            )
+            SheetActionRow(
+                icon = R.drawable.music_eq,
+                label = t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"),
+                onClick = onOpenFx
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetActionRow(icon: Int, label: String, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = palette.onSurface
+            )
+            Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

@@ -218,10 +218,14 @@ tap kept "Clear all"
 screen delete "Moved to Trash"
 tap delete Delete
 screen empty "No webhooks yet"
-tap empty Backup
+tap empty Music
+screen music "My Music"
+tap music Settings
+screen settings-backup "Backup" scroll
+tap settings-backup "Backup"
 screen backup "Export configuration"
 screen restore "Import configuration"
-tap restore Settings
+adb shell input keyevent 4
 screen settings "Notification"
 tap settings "Notification"
 screen general "Preset"

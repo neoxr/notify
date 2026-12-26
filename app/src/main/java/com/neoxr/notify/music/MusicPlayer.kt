@@ -110,12 +110,13 @@ data class SoundEffectPreset(
 
 val soundEffectPresets = listOf(
     SoundEffectPreset("Normal", "Normal", "Normal", 1.0f, 1.0f, "Normal", 0, 0, PresetReverb.PRESET_NONE, 0),
-    SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 350, 200, PresetReverb.PRESET_NONE, 450),
-    SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 500, 500, PresetReverb.PRESET_LARGEHALL, 350),
-    SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 550, 650, PresetReverb.PRESET_LARGEHALL, 400),
+    SoundEffectPreset("Clean Bass", "Clean Bass", "Clean Bass", 1.0f, 1.0f, "Bass Boost", 450, 100, PresetReverb.PRESET_NONE, 0),
+    SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 200, 150, PresetReverb.PRESET_NONE, 0),
+    SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 350, 450, PresetReverb.PRESET_LARGEHALL, 0),
+    SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 400, 600, PresetReverb.PRESET_LARGEHALL, 0),
     SoundEffectPreset("Chipmunk", "Chipmunk", "Chipmunk", 1.15f, 1.60f, "Vocal", 0, 0, PresetReverb.PRESET_NONE, 0),
-    SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 350, 800, PresetReverb.PRESET_MEDIUMHALL, 450),
-    SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 400, 1000, PresetReverb.PRESET_MEDIUMROOM, 550)
+    SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 250, 750, PresetReverb.PRESET_MEDIUMHALL, 0),
+    SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 200, 1000, PresetReverb.PRESET_MEDIUMROOM, 0)
 )
 
 val reverbOptions = listOf(
@@ -178,13 +179,13 @@ internal fun defaultEqBands(): List<EqBand> {
 }
 
 internal fun presetBandWeights(preset: String): List<Float> = when (preset) {
-    "Bass Boost" -> listOf(1.0f, 0.72f, -0.1f, 0.15f, 0.35f)
-    "Pop" -> listOf(0.15f, 0.45f, 0.65f, 0.5f, 0.15f)
-    "Rock" -> listOf(0.8f, 0.35f, -0.25f, 0.5f, 0.85f)
-    "Jazz" -> listOf(0.55f, 0.25f, -0.2f, 0.4f, 0.65f)
-    "Classical" -> listOf(0.6f, 0.3f, -0.1f, 0.45f, 0.7f)
+    "Bass Boost" -> listOf(0.85f, 0.25f, -0.1f, 0.2f, 0.35f)
+    "Pop" -> listOf(-0.1f, 0.3f, 0.5f, 0.35f, -0.1f)
+    "Rock" -> listOf(0.55f, 0.2f, -0.15f, 0.35f, 0.6f)
+    "Jazz" -> listOf(0.35f, 0.15f, -0.2f, 0.25f, 0.45f)
+    "Classical" -> listOf(0.45f, 0.2f, -0.1f, 0.3f, 0.5f)
     "Vocal" -> listOf(-0.35f, -0.05f, 0.8f, 0.75f, 0.25f)
-    "Electronic" -> listOf(0.95f, 0.5f, -0.15f, 0.45f, 0.85f)
+    "Electronic" -> listOf(0.7f, 0.25f, -0.1f, 0.3f, 0.65f)
     else -> listOf(0f, 0f, 0f, 0f, 0f)
 }
 

@@ -66,4 +66,23 @@ class MusicPlayerTest {
         assertEquals(5, bassWeights.size)
         assertTrue(bassWeights[0] > bassWeights[2])
     }
+
+    @Test
+    fun soundEffectPresetsAndFxDefaultsAreValid() {
+        val fx = MusicFxState()
+        assertEquals(1.0f, fx.speed, 0.001f)
+        assertEquals(1.0f, fx.pitch, 0.001f)
+        assertEquals("Normal", fx.soundEffect)
+
+        val names = soundEffectPresets.map { it.name }.toSet()
+        assertTrue("Normal" in names)
+        assertTrue("Nightcore" in names)
+        assertTrue("Male" in names)
+        assertTrue("Female" in names)
+        assertTrue("Slowed" in names)
+        assertTrue("Cave" in names)
+        assertTrue("Car Cabin" in names)
+        assertTrue("Chipmunk" in names)
+        assertTrue(soundEffectPresets.all { it.speed in 0.5f..2.0f && it.pitch in 0.5f..2.0f })
+    }
 }

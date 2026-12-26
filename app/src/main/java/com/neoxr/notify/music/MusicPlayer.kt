@@ -7,10 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.PlaybackParams
@@ -18,6 +22,7 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
+import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -37,9 +42,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.nio.ByteOrder
+import java.util.Collections
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class SortBy {
     TITLE,
@@ -83,6 +94,31 @@ data class ReverbOption(
     val labelId: String
 )
 
+data class SoundEffectPreset(
+    val name: String,
+    val labelEn: String,
+    val labelId: String,
+    val speed: Float,
+    val pitch: Float,
+    val eqPreset: String,
+    val bassStrength: Int,
+    val virtualizerStrength: Int,
+    val reverbPreset: Short
+)
+
+val soundEffectPresets = listOf(
+    SoundEffectPreset("Normal", "Normal", "Normal", 1.0f, 1.0f, "Normal", 0, 0, PresetReverb.PRESET_NONE),
+    SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 200, 150, PresetReverb.PRESET_NONE),
+    SoundEffectPreset("Male", "Male", "Pria", 1.0f, 0.78f, "Bass Boost", 300, 0, PresetReverb.PRESET_NONE),
+    SoundEffectPreset("Female", "Female", "Wanita", 1.0f, 1.26f, "Vocal", 0, 100, PresetReverb.PRESET_NONE),
+    SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 350, 450, PresetReverb.PRESET_LARGEHALL),
+    SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 400, 600, PresetReverb.PRESET_LARGEHALL),
+    SoundEffectPreset("Car Cabin", "Car Cabin", "Kabin Mobil", 1.0f, 1.0f, "Bass Boost", 650, 500, PresetReverb.PRESET_SMALLROOM),
+    SoundEffectPreset("Chipmunk", "Chipmunk", "Chipmunk", 1.15f, 1.55f, "Pop", 0, 0, PresetReverb.PRESET_NONE),
+    SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 250, 750, PresetReverb.PRESET_MEDIUMHALL),
+    SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 200, 1000, PresetReverb.PRESET_MEDIUMROOM)
+)
+
 val reverbOptions = listOf(
     ReverbOption(PresetReverb.PRESET_NONE, "None", "Mati"),
     ReverbOption(PresetReverb.PRESET_SMALLROOM, "Small Room", "Ruang Kecil"),
@@ -112,7 +148,9 @@ data class MusicFxState(
     val reverbPreset: Short = PresetReverb.PRESET_NONE,
     val eqPreset: String = "Normal",
     val bands: List<EqBand> = defaultEqBands(),
-    val speed: Float = 1.0f
+    val speed: Float = 1.0f,
+    val pitch: Float = 1.0f,
+    val soundEffect: String = "Normal"
 )
 
 data class MusicPlaybackState(
@@ -200,6 +238,10 @@ object MusicPlayer {
     private const val KEY_EQ_PRESET = "eq_preset"
     private const val KEY_EQ_BANDS = "eq_bands"
     private const val KEY_SPEED = "playback_speed"
+    private const val KEY_PITCH = "playback_pitch"
+    private const val KEY_SOUND_EFFECT = "sound_effect"
+    private const val DEFAULT_ARTIST = "Neoxr Music"
+    private const val FFT_BARS = 52
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(MusicPlaybackState())
@@ -208,17 +250,26 @@ object MusicPlayer {
     private val _fx = MutableStateFlow(MusicFxState())
     val fx = _fx.asStateFlow()
 
+    private val _fftLevels = MutableStateFlow<List<Float>>(emptyList())
+    val fftLevels = _fftLevels.asStateFlow()
+
     private var player: MediaPlayer? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
+    private var visualizer: Visualizer? = null
     private var progressJob: Job? = null
+    private var scanJob: Job? = null
     private var audioManager: AudioManager? = null
     private var appContext: Context? = null
     private var initialized = false
 
-    private val artCache = LruCache<String, ImageBitmap>(24)
+    // Cache album art & waveforms keyed uniquely per file URI
+    private val artCache = LruCache<String, Bitmap>(24)
+    private val noArtUris = Collections.synchronizedSet(mutableSetOf<String>())
+    private val waveformCache = LruCache<String, List<Float>>(32)
+    private var smoothedFft = FloatArray(FFT_BARS)
 
     private val audioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -240,6 +291,9 @@ object MusicPlayer {
 
     fun hasAudioPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, requiredAudioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    fun hasRecordAudioPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -291,6 +345,8 @@ object MusicPlayer {
         val reverb = prefs.getInt(KEY_REVERB, PresetReverb.PRESET_NONE.toInt()).toShort()
         val eqPreset = prefs.getString(KEY_EQ_PRESET, "Normal") ?: "Normal"
         val speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+        val pitch = prefs.getFloat(KEY_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
+        val soundEffect = prefs.getString(KEY_SOUND_EFFECT, "Normal") ?: "Normal"
         val savedLevels = prefs.getString(KEY_EQ_BANDS, null)
             ?.split(",")
             ?.mapNotNull { it.toShortOrNull() }
@@ -315,7 +371,9 @@ object MusicPlayer {
             reverbPreset = reverb,
             eqPreset = eqPreset,
             bands = bands,
-            speed = speed
+            speed = speed,
+            pitch = pitch,
+            soundEffect = soundEffect
         )
     }
 
@@ -336,14 +394,17 @@ object MusicPlayer {
             .putString(KEY_EQ_PRESET, f.eqPreset)
             .putString(KEY_EQ_BANDS, f.bands.joinToString(",") { it.level.toString() })
             .putFloat(KEY_SPEED, f.speed)
+            .putFloat(KEY_PITCH, f.pitch)
+            .putString(KEY_SOUND_EFFECT, f.soundEffect)
             .apply()
     }
 
     fun refreshLibrary(context: Context) {
         val app = context.applicationContext
         val granted = hasAudioPermission(app)
+        if (scanJob?.isActive == true) return
         _state.update { it.copy(scanning = true, hasPermission = granted) }
-        scope.launch {
+        scanJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val list = mutableListOf<MusicTrack>()
                 if (granted) {
@@ -372,8 +433,7 @@ object MusicPlayer {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.ALBUM_ID
+            MediaStore.Audio.Media.DATE_ADDED
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000"
         runCatching {
@@ -390,21 +450,15 @@ object MusicPlayer {
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-                val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val duration = cursor.getInt(durCol).coerceAtLeast(0)
                     if (duration < 3000) continue
                     val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                    val albumId = cursor.getLong(albumIdCol)
-                    val artUri = ContentUris.withAppendedId(
-                        Uri.parse("content://media/external/audio/albumart"),
-                        albumId
-                    )
                     val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Unknown Track"
                     val rawArtist = cursor.getString(artistCol)
-                    val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Unknown Artist" else rawArtist
+                    val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") DEFAULT_ARTIST else rawArtist
                     val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Music"
                     val dateAdded = cursor.getLong(dateCol)
                     tracks += MusicTrack(
@@ -415,7 +469,7 @@ object MusicPlayer {
                         album = album,
                         duration = duration,
                         dateAdded = dateAdded,
-                        artUriString = artUri.toString(),
+                        artUriString = null,
                         isCustom = false
                     )
                 }
@@ -441,10 +495,10 @@ object MusicPlayer {
                 ?: queryDisplayName(context, uri)?.substringBeforeLast('.')
                 ?: "Audio Track"
             val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                ?.takeIf { it.isNotBlank() }
-                ?: "Unknown Artist"
+                ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: DEFAULT_ARTIST
             val album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.isNotBlank() && it != "<unknown>" }
                 ?: "Imported"
             val duration = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -511,28 +565,155 @@ object MusicPlayer {
         }
     }
 
-    suspend fun loadAlbumArt(context: Context, track: MusicTrack): ImageBitmap? {
-        artCache.get(track.id)?.let { return it }
+    suspend fun loadAlbumArtBitmap(context: Context, track: MusicTrack): Bitmap? {
+        val cacheKey = track.uriString
+        artCache.get(cacheKey)?.let { return it }
+        if (cacheKey in noArtUris) return null
+
         return withContext(Dispatchers.IO) {
             val bmp = runCatching {
-                val artUri = track.albumArtUri()
-                if (artUri != null) {
-                    context.contentResolver.openInputStream(artUri)?.use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                } else {
-                    val mmr = MediaMetadataRetriever()
-                    try {
-                        mmr.setDataSource(context, track.mediaUri())
-                        mmr.embeddedPicture?.let { bytes ->
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }
-                    } finally {
-                        runCatching { mmr.release() }
-                    }
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, track.mediaUri())
+                    val bytes = mmr.embeddedPicture ?: return@runCatching null
+                    decodeSampledBitmap(bytes, 512)
+                } finally {
+                    runCatching { mmr.release() }
                 }
             }.getOrNull()
-            bmp?.asImageBitmap()?.also { artCache.put(track.id, it) }
+            if (bmp != null) {
+                artCache.put(cacheKey, bmp)
+            } else {
+                noArtUris.add(cacheKey)
+            }
+            bmp
+        }
+    }
+
+    suspend fun loadAlbumArt(context: Context, track: MusicTrack): ImageBitmap? =
+        loadAlbumArtBitmap(context, track)?.asImageBitmap()
+
+    private fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxSide / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    suspend fun loadTrackWaveform(context: Context, track: MusicTrack, bars: Int = FFT_BARS): List<Float> {
+        val cacheKey = "${track.uriString}:$bars"
+        waveformCache.get(cacheKey)?.let { return it }
+
+        val extracted = withContext(Dispatchers.IO) {
+            extractAudioEnvelope(context, track.mediaUri(), bars)
+        }
+        val result = extracted ?: trackWaveform(track.id, bars)
+        waveformCache.put(cacheKey, result)
+        return result
+    }
+
+    private fun extractAudioEnvelope(context: Context, uri: Uri, bars: Int): List<Float>? {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        return try {
+            extractor.setDataSource(context, uri, null)
+            var audioTrackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    format = f
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || format == null) return null
+            extractor.selectTrack(audioTrackIndex)
+
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1L)
+            } else {
+                1L
+            }
+
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            val peaks = FloatArray(bars)
+            val counts = IntArray(bars)
+            val stepUs = (durationUs / bars.coerceAtLeast(1)).coerceAtLeast(1L)
+
+            // Sample across evenly spaced windows so decoding completes quickly on any track length
+            for (barIdx in 0 until bars) {
+                val targetUs = (barIdx * stepUs).coerceAtMost(durationUs - 1)
+                extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                codec.flush()
+
+                var framesDecoded = 0
+                var barEnergy = 0.0
+                var barSamples = 0
+
+                while (framesDecoded < 3) {
+                    val inIdx = codec.dequeueInputBuffer(4000)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        val sampleSize = if (inBuf != null) extractor.readSampleData(inBuf, 0) else -1
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, 4000)
+                    if (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && bufferInfo.size > 0) {
+                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                            val count = shortBuf.remaining()
+                            var i = 0
+                            while (i < count) {
+                                val s = shortBuf.get(i) / 32768f
+                                barEnergy += s * s
+                                barSamples++
+                                i += 4
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        framesDecoded++
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                    } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    }
+                }
+                if (barSamples > 0) {
+                    val rms = sqrt(barEnergy / barSamples).toFloat()
+                    peaks[barIdx] = rms
+                    counts[barIdx] = 1
+                }
+            }
+
+            val maxPeak = peaks.maxOrNull()?.coerceAtLeast(0.02f) ?: return null
+            if (counts.sum() == 0) return null
+            List(bars) { idx ->
+                (0.14f + 0.86f * (peaks[idx] / maxPeak).pow(0.72f)).coerceIn(0.12f, 1.0f)
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
         }
     }
 
@@ -550,6 +731,7 @@ object MusicPlayer {
                 duration = track.duration
             )
         }
+        MusicService.sync(app)
 
         val mp = MediaPlayer()
         player = mp
@@ -559,7 +741,7 @@ object MusicPlayer {
             val dur = ready.duration.coerceAtLeast(track.duration)
             _state.update { it.copy(duration = dur) }
             attachAudioEffects(ready.audioSessionId)
-            applyPlaybackSpeed(ready)
+            applyPlaybackParams(ready)
             startPlayback()
         }
         mp.setOnCompletionListener { finished ->
@@ -568,7 +750,9 @@ object MusicPlayer {
         }
         mp.setOnErrorListener { failed, _, _ ->
             if (failed === player) {
+                disableVisualizer()
                 _state.update { it.copy(playing = false) }
+                appContext?.let { MusicService.sync(it) }
             }
             true
         }
@@ -586,7 +770,9 @@ object MusicPlayer {
         if (!granted) return
         mp.start()
         _state.update { it.copy(playing = true) }
+        attachVisualizer(mp.audioSessionId)
         startProgressTicker()
+        appContext?.let { MusicService.sync(it) }
     }
 
     fun pause() {
@@ -594,8 +780,10 @@ object MusicPlayer {
         if (_state.value.playing) {
             runCatching { mp.pause() }
             progressJob?.cancel()
+            disableVisualizer()
             audioManager?.abandonAudioFocusRequest(focusRequest)
             _state.update { it.copy(playing = false, position = mp.currentPosition) }
+            appContext?.let { MusicService.sync(it) }
         }
     }
 
@@ -630,6 +818,7 @@ object MusicPlayer {
         val clamped = ms.coerceIn(0, dur)
         runCatching { mp.seekTo(clamped) }
         _state.update { it.copy(position = clamped) }
+        appContext?.let { MusicService.sync(it) }
     }
 
     fun next(context: Context) {
@@ -674,8 +863,73 @@ object MusicPlayer {
                 if (st.shuffle || (idx >= 0 && idx + 1 < list.size)) {
                     next(ctx)
                 } else {
+                    disableVisualizer()
                     _state.update { it.copy(playing = false, position = 0) }
                     progressJob?.cancel()
+                    MusicService.sync(ctx)
+                }
+            }
+        }
+    }
+
+    fun removeTrackFromLibrary(context: Context, track: MusicTrack) {
+        val app = context.applicationContext
+        val oldVisible = visibleTracks()
+        val oldIdx = oldVisible.indexOfFirst { it.id == track.id }
+        val wasCurrent = _state.value.current?.id == track.id
+        val wasPlaying = _state.value.playing
+
+        if (track.isCustom) {
+            runCatching {
+                DocumentsContract.deleteDocument(app.contentResolver, track.mediaUri())
+            }
+            val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val existing = prefs.getStringSet(KEY_CUSTOM_URIS, emptySet()).orEmpty().toMutableSet()
+            if (existing.remove(track.uriString)) {
+                prefs.edit().putStringSet(KEY_CUSTOM_URIS, existing).apply()
+            }
+            runCatching {
+                app.contentResolver.releasePersistableUriPermission(
+                    track.mediaUri(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+
+        artCache.remove(track.uriString)
+        noArtUris.remove(track.uriString)
+        waveformCache.remove("${track.uriString}:$FFT_BARS")
+
+        _state.update { st ->
+            st.copy(
+                tracks = st.tracks.filterNot { it.id == track.id },
+                favorites = st.favorites - track.id
+            )
+        }
+        savePrefs(app)
+
+        if (wasCurrent) {
+            val newVisible = visibleTracks()
+            if (newVisible.isEmpty()) {
+                releasePlayerOnly()
+                _state.update { it.copy(current = null, playing = false, position = 0, duration = 0) }
+                MusicService.sync(app)
+            } else {
+                val nextIdx = if (oldIdx in newVisible.indices) oldIdx else 0
+                val nextTrack = newVisible[nextIdx]
+                if (wasPlaying) {
+                    playTrack(app, nextTrack)
+                } else {
+                    releasePlayerOnly()
+                    _state.update {
+                        it.copy(
+                            current = nextTrack,
+                            playing = false,
+                            position = 0,
+                            duration = nextTrack.duration
+                        )
+                    }
+                    MusicService.sync(app)
                 }
             }
         }
@@ -750,7 +1004,7 @@ object MusicPlayer {
 
     fun setBassStrength(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
-        _fx.update { it.copy(bassStrength = clamped) }
+        _fx.update { it.copy(bassStrength = clamped, soundEffect = "Custom") }
         runCatching {
             bassBoost?.let { bb ->
                 bb.enabled = _fx.value.eqEnabled && clamped > 0
@@ -762,7 +1016,7 @@ object MusicPlayer {
 
     fun setVirtualizerStrength(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
-        _fx.update { it.copy(virtualizerStrength = clamped) }
+        _fx.update { it.copy(virtualizerStrength = clamped, soundEffect = "Custom") }
         runCatching {
             virtualizer?.let { virt ->
                 virt.enabled = _fx.value.eqEnabled && clamped > 0
@@ -773,7 +1027,7 @@ object MusicPlayer {
     }
 
     fun setReverbPreset(preset: Short) {
-        _fx.update { it.copy(reverbPreset = preset) }
+        _fx.update { it.copy(reverbPreset = preset, soundEffect = "Custom") }
         runCatching {
             presetReverb?.let { rev ->
                 rev.preset = preset
@@ -792,7 +1046,7 @@ object MusicPlayer {
                     band.copy(level = clamped)
                 } else band
             }
-            st.copy(bands = updated, eqPreset = "Custom")
+            st.copy(bands = updated, eqPreset = "Custom", soundEffect = "Custom")
         }
         savePrefs()
     }
@@ -811,28 +1065,149 @@ object MusicPlayer {
         savePrefs()
     }
 
+    fun applySoundEffect(name: String) {
+        val preset = soundEffectPresets.firstOrNull { it.name == name } ?: return
+        val weights = presetBandWeights(preset.eqPreset)
+        _fx.update { st ->
+            val updatedBands = st.bands.mapIndexed { idx, band ->
+                val w = weights.getOrElse(idx) { 0f }
+                val target = (w * band.maxLevel).toInt().coerceIn(band.minLevel.toInt(), band.maxLevel.toInt()).toShort()
+                runCatching { equalizer?.setBandLevel(band.index, target) }
+                band.copy(level = target)
+            }
+            st.copy(
+                eqEnabled = true,
+                soundEffect = preset.name,
+                speed = preset.speed,
+                pitch = preset.pitch,
+                eqPreset = preset.eqPreset,
+                bands = updatedBands,
+                bassStrength = preset.bassStrength,
+                virtualizerStrength = preset.virtualizerStrength,
+                reverbPreset = preset.reverbPreset
+            )
+        }
+        runCatching {
+            equalizer?.enabled = true
+            bassBoost?.let { bb ->
+                bb.enabled = preset.bassStrength > 0
+                if (bb.strengthSupported) bb.setStrength(preset.bassStrength.toShort())
+            }
+            virtualizer?.let { virt ->
+                virt.enabled = preset.virtualizerStrength > 0
+                if (virt.strengthSupported) virt.setStrength(preset.virtualizerStrength.toShort())
+            }
+            presetReverb?.let { rev ->
+                rev.preset = preset.reverbPreset
+                rev.enabled = preset.reverbPreset != PresetReverb.PRESET_NONE
+            }
+        }
+        player?.let { applyPlaybackParams(it) }
+        appContext?.let { MusicService.sync(it) }
+        savePrefs()
+    }
+
     fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        _fx.update { it.copy(speed = clamped) }
-        player?.let { applyPlaybackSpeed(it) }
+        _fx.update { it.copy(speed = clamped, soundEffect = "Custom") }
+        player?.let { applyPlaybackParams(it) }
+        appContext?.let { MusicService.sync(it) }
+        savePrefs()
+    }
+
+    fun setPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        _fx.update { it.copy(pitch = clamped, soundEffect = "Custom") }
+        player?.let { applyPlaybackParams(it) }
+        savePrefs()
+    }
+
+    fun resetSpeedAndPitch() {
+        _fx.update { it.copy(speed = 1.0f, pitch = 1.0f, soundEffect = if (it.soundEffect == "Custom") "Normal" else it.soundEffect) }
+        player?.let { applyPlaybackParams(it) }
+        appContext?.let { MusicService.sync(it) }
         savePrefs()
     }
 
     fun resetFx() {
         _fx.value = MusicFxState(bands = _fx.value.bands.map { it.copy(level = 0) })
-        applyEqPreset("Normal")
-        setBassStrength(0)
-        setVirtualizerStrength(0)
-        setReverbPreset(PresetReverb.PRESET_NONE)
-        setSpeed(1.0f)
+        applySoundEffect("Normal")
     }
 
-    private fun applyPlaybackSpeed(mp: MediaPlayer) {
+    private fun applyPlaybackParams(mp: MediaPlayer) {
         runCatching {
             val params = mp.playbackParams ?: PlaybackParams()
             params.speed = _fx.value.speed
+            params.pitch = _fx.value.pitch
             mp.playbackParams = params
         }
+    }
+
+    fun refreshVisualizer() {
+        val mp = player ?: return
+        if (_state.value.playing) {
+            attachVisualizer(mp.audioSessionId)
+        }
+    }
+
+    private fun attachVisualizer(sessionId: Int) {
+        val ctx = appContext ?: return
+        if (!hasRecordAudioPermission(ctx)) return
+        if (visualizer != null) {
+            runCatching { visualizer?.enabled = true }
+            return
+        }
+        runCatching {
+            val vis = Visualizer(sessionId)
+            val range = Visualizer.getCaptureSizeRange()
+            vis.captureSize = range[1].coerceAtMost(1024)
+            vis.setDataCaptureListener(
+                object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
+                    override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                        if (fft == null || fft.size < 4 || !_state.value.playing) return
+                        val n = fft.size / 2
+                        val out = FloatArray(FFT_BARS)
+                        for (bar in 0 until FFT_BARS) {
+                            val t0 = bar.toFloat() / FFT_BARS
+                            val t1 = (bar + 1).toFloat() / FFT_BARS
+                            val startBin = (1 + (n - 2) * t0.pow(1.6f)).toInt().coerceIn(1, n - 1)
+                            val endBin = (1 + (n - 2) * t1.pow(1.6f)).toInt().coerceIn(startBin, n - 1)
+                            var maxMag = 0f
+                            for (k in startBin..endBin) {
+                                val re = fft[2 * k].toFloat()
+                                val im = fft[2 * k + 1].toFloat()
+                                val mag = hypot(re, im)
+                                if (mag > maxMag) maxMag = mag
+                            }
+                            val dbNorm = (ln(1f + maxMag) / ln(180f)).coerceIn(0f, 1f)
+                            val prev = smoothedFft[bar]
+                            val next = if (dbNorm > prev) prev * 0.35f + dbNorm * 0.65f else prev * 0.72f + dbNorm * 0.28f
+                            smoothedFft[bar] = next
+                            out[bar] = next
+                        }
+                        _fftLevels.value = out.toList()
+                    }
+                },
+                Visualizer.getMaxCaptureRate() / 2,
+                false,
+                true
+            )
+            vis.enabled = true
+            visualizer = vis
+        }
+    }
+
+    private fun disableVisualizer() {
+        runCatching { visualizer?.enabled = false }
+        smoothedFft.fill(0f)
+        _fftLevels.value = emptyList()
+    }
+
+    private fun releaseVisualizerOnly() {
+        disableVisualizer()
+        runCatching { visualizer?.release() }
+        visualizer = null
     }
 
     private fun attachAudioEffects(sessionId: Int) {
@@ -888,6 +1263,7 @@ object MusicPlayer {
     }
 
     private fun releaseEffectsOnly() {
+        releaseVisualizerOnly()
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { virtualizer?.release() }

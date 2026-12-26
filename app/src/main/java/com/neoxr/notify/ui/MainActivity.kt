@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     private val updates by viewModels<UpdateModel>()
     private var pendingEntry by mutableStateOf<Long?>(null)
+    private var pendingMusic by mutableStateOf(false)
 
     private var link:Pair<String,String>?=null
     private fun route(intent: Intent) {
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
             pendingEntry=Long.MIN_VALUE
             return
         }
+        if (intent.action == "com.neoxr.notify.OPEN_MUSIC") { pendingMusic = true; return }
         if (intent.action == "com.neoxr.notify.OPEN_CHAT") { com.neoxr.notify.server.LanSession.selected.value=intent.getIntExtra("slot",0).coerceIn(0,2); pendingEntry = Long.MIN_VALUE; return }
         if (intent.action != NotificationHelper.OPEN_HISTORY) return
         val uri = intent.data ?: return
@@ -125,13 +127,14 @@ class MainActivity : ComponentActivity() {
                         if (entered) Box(Modifier.fillMaxSize().background(navigationSurface(MaterialTheme.colorScheme.background))
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .background(MaterialTheme.colorScheme.background)) {
-                            NotifyApp(repo, if (lock.locked) null else pendingEntry) {
+                            NotifyApp(repo, if (lock.locked) null else pendingEntry, if (lock.locked) false else pendingMusic) {
                                 link?.let {
                                     com.neoxr.notify.server.LanSession.selected.value=2
                                     com.neoxr.notify.server.LanSession.invitation.value=it
                                     link=null
                                 }
                                 pendingEntry = null
+                                pendingMusic = false
                             }
                         }
                         if (lock.locked) androidx.compose.ui.window.Dialog(onDismissRequest = {},
@@ -179,7 +182,7 @@ private enum class Tab {
 }
 
 @Composable
-fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Unit) {
+fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, pendingMusic: Boolean = false, consumed: () -> Unit) {
     InstallerHost()
     val settings by repo.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Home.name) }
@@ -190,8 +193,12 @@ fun NotifyApp(repo: SettingsRepository, pendingEntry: Long?, consumed: () -> Uni
         selectedEntry = id
         tab = Tab.History.name
     }
-    LaunchedEffect(pendingEntry) {
-        if (pendingEntry != null) {
+    LaunchedEffect(pendingEntry, pendingMusic) {
+        if (pendingMusic) {
+            channel = null
+            tab = Tab.Music.name
+            consumed()
+        } else if (pendingEntry != null) {
             if(pendingEntry == Long.MIN_VALUE) { channel=null; tab=Tab.Chat.name } else openHistory(pendingEntry)
             consumed()
         }

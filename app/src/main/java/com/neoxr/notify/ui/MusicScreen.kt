@@ -1,7 +1,14 @@
 package com.neoxr.notify.ui
 
+import android.Manifest
+import android.app.Activity
+import android.app.RecoverableSecurityException
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -26,6 +33,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -49,6 +57,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +105,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.R
 import com.neoxr.notify.music.MusicFxState
@@ -107,6 +117,7 @@ import com.neoxr.notify.music.SortBy
 import com.neoxr.notify.music.eqPresetNames
 import com.neoxr.notify.music.filterAndSortTracks
 import com.neoxr.notify.music.reverbOptions
+import com.neoxr.notify.music.soundEffectPresets
 import com.neoxr.notify.music.trackWaveform
 import kotlin.math.roundToInt
 
@@ -126,10 +137,12 @@ fun MusicScreen() {
     var showSortSheet by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var deleteTarget by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingDeleteTrack by remember { mutableStateOf<MusicTrack?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    ) { _ ->
         MusicPlayer.refreshLibrary(context)
     }
 
@@ -137,6 +150,77 @@ fun MusicScreen() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) MusicPlayer.addPickedFiles(context, uris)
+    }
+
+    val deleteIntentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val target = pendingDeleteTrack
+        pendingDeleteTrack = null
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                runCatching { context.contentResolver.delete(target.mediaUri(), null, null) }
+            }
+            MusicPlayer.removeTrackFromLibrary(context, target)
+        }
+    }
+
+    val legacyWritePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val target = pendingDeleteTrack
+        pendingDeleteTrack = null
+        if (granted && target != null) {
+            val deleted = runCatching {
+                context.contentResolver.delete(target.mediaUri(), null, null) > 0
+            }.getOrDefault(false)
+            if (deleted) {
+                MusicPlayer.removeTrackFromLibrary(context, target)
+            }
+        }
+    }
+
+    fun executeDelete(track: MusicTrack) {
+        if (track.isCustom) {
+            MusicPlayer.removeTrackFromLibrary(context, track)
+            return
+        }
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                pendingDeleteTrack = track
+                runCatching {
+                    val pi = MediaStore.createDeleteRequest(context.contentResolver, listOf(track.mediaUri()))
+                    deleteIntentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                }.onFailure { pendingDeleteTrack = null }
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                try {
+                    val rows = context.contentResolver.delete(track.mediaUri(), null, null)
+                    if (rows > 0) MusicPlayer.removeTrackFromLibrary(context, track)
+                } catch (sec: RecoverableSecurityException) {
+                    pendingDeleteTrack = track
+                    deleteIntentLauncher.launch(
+                        IntentSenderRequest.Builder(sec.userAction.actionIntent.intentSender).build()
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            else -> {
+                val hasWrite = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasWrite) {
+                    val deleted = runCatching {
+                        context.contentResolver.delete(track.mediaUri(), null, null) > 0
+                    }.getOrDefault(false)
+                    if (deleted) MusicPlayer.removeTrackFromLibrary(context, track)
+                } else {
+                    pendingDeleteTrack = track
+                    legacyWritePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+            }
+        }
     }
 
     BackHandler(showNowPlaying) {
@@ -239,6 +323,41 @@ fun MusicScreen() {
             onOpenFx = {
                 menuTrack = null
                 showFxSheet = true
+            },
+            onDelete = {
+                menuTrack = null
+                deleteTarget = track
+            }
+        )
+    }
+
+    deleteTarget?.let { track ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(t.tr("Delete audio?", "Hapus file audio?")) },
+            text = {
+                Text(
+                    t.tr(
+                        "\"${track.title}\" will be deleted from your device and removed from the library.",
+                        "\"${track.title}\" akan dihapus dari perangkat dan daftar lagu."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        executeDelete(track)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(t.tr("Delete", "Hapus"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(t.tr("Cancel", "Batal"))
+                }
             }
         )
     }
@@ -503,12 +622,6 @@ private fun LibraryView(
                 }
             }
 
-            if (state.scanning) {
-                item {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-
             if (!state.hasPermission && state.tracks.isEmpty()) {
                 item {
                     Panel(t.tr("Access local music", "Akses musik lokal")) {
@@ -571,6 +684,19 @@ private fun LibraryView(
                     )
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = state.scanning,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+            )
         }
 
         // Floating Mini Player docked at bottom (matching right screenshot)
@@ -779,7 +905,8 @@ private fun FloatingMiniPlayer(
                     track = track,
                     size = 44.dp,
                     cornerRadius = 11.dp,
-                    spinning = playing
+                    spinning = playing,
+                    solidPlaceholder = true
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -801,11 +928,11 @@ private fun FloatingMiniPlayer(
                         color = palette.onPrimary.copy(alpha = 0.72f)
                     )
                 }
-                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
                     Icon(
                         painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(24.dp),
                         tint = if (isFavorite) palette.onPrimary else palette.onPrimary.copy(alpha = 0.65f)
                     )
                 }
@@ -855,6 +982,20 @@ private fun NowPlayingView(
     val palette = MaterialTheme.colorScheme
     val track = state.current ?: return
     val isFavorite = track.id in state.favorites
+    val fftLevels by MusicPlayer.fftLevels.collectAsStateWithLifecycle()
+
+    var askedVisualizerPerm by rememberSaveable { mutableStateOf(false) }
+    val visualizerPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) MusicPlayer.refreshVisualizer()
+    }
+    LaunchedEffect(state.playing) {
+        if (state.playing && !MusicPlayer.hasRecordAudioPermission(context) && !askedVisualizerPerm) {
+            askedVisualizerPerm = true
+            visualizerPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val artScale by animateFloatAsState(
         targetValue = if (state.playing) 1.0f else 0.92f,
@@ -894,7 +1035,14 @@ private fun NowPlayingView(
                 fontWeight = FontWeight.SemiBold
             )
             IconButton(onClick = onOpenFx) {
-                val fxActive = fx.eqEnabled && (fx.bassStrength > 0 || fx.reverbPreset != 0.toShort() || fx.eqPreset != "Normal")
+                val fxActive = fx.eqEnabled && (
+                    fx.bassStrength > 0 ||
+                        fx.reverbPreset != 0.toShort() ||
+                        fx.eqPreset != "Normal" ||
+                        fx.soundEffect != "Normal" ||
+                        fx.speed != 1.0f ||
+                        fx.pitch != 1.0f
+                    )
                 Icon(
                     painterResource(R.drawable.music_eq),
                     contentDescription = "Equalizer & FX",
@@ -930,12 +1078,14 @@ private fun NowPlayingView(
         ) {
             IconButton(
                 onClick = { MusicPlayer.toggleFavorite(track.id) },
-                modifier = Modifier.scale(heartScale)
+                modifier = Modifier
+                    .size(48.dp)
+                    .scale(heartScale)
             ) {
                 Icon(
                     painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
                     contentDescription = t.tr("Favorite", "Favorit"),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(26.dp),
                     tint = if (isFavorite) palette.primary else palette.onSurfaceVariant
                 )
             }
@@ -950,8 +1100,13 @@ private fun NowPlayingView(
                     text = track.title,
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1000,
+                        repeatDelayMillis = 1500,
+                        velocity = 36.dp
+                    )
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -964,11 +1119,11 @@ private fun NowPlayingView(
                 )
             }
 
-            IconButton(onClick = onOpenMore) {
+            IconButton(onClick = onOpenMore, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painterResource(R.drawable.music_more),
                     contentDescription = t.tr("More", "Lainnya"),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(24.dp),
                     tint = palette.onSurfaceVariant
                 )
             }
@@ -976,12 +1131,13 @@ private fun NowPlayingView(
 
         Spacer(Modifier.height(18.dp))
 
-        // Interactive Waveform Seekbar
+        // Interactive Waveform Seekbar (real audio waveform + live FFT when playing, still when paused)
         WaveformSeekbar(
-            trackId = track.id,
+            track = track,
             position = state.position,
             duration = state.duration,
             playing = state.playing,
+            fftLevels = fftLevels,
             onSeek = MusicPlayer::seekTo
         )
 
@@ -1068,13 +1224,19 @@ private fun NowPlayingView(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
         ) {
+            FxQuickChip(
+                label = "FX · ${fx.soundEffect}",
+                active = fx.soundEffect != "Normal",
+                onClick = onOpenFx
+            )
             FxQuickChip("EQ · ${fx.eqPreset}", fx.eqEnabled && fx.eqPreset != "Normal", onOpenFx)
             FxQuickChip("Bass · ${fx.bassStrength / 10}%", fx.eqEnabled && fx.bassStrength > 0, onOpenFx)
             val revLabel = reverbOptions.firstOrNull { it.preset == fx.reverbPreset }?.let {
                 t.tr(it.labelEn, it.labelId)
             } ?: "None"
             FxQuickChip("Reverb · $revLabel", fx.eqEnabled && fx.reverbPreset != 0.toShort(), onOpenFx)
-            FxQuickChip("${fx.speed}x", fx.speed != 1.0f, onOpenFx)
+            FxQuickChip("%.2fx".format(fx.speed), fx.speed != 1.0f, onOpenFx)
+            FxQuickChip("Pitch · %.2fx".format(fx.pitch), fx.pitch != 1.0f, onOpenFx)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1100,15 +1262,21 @@ private fun FxQuickChip(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun WaveformSeekbar(
-    trackId: String,
+    track: MusicTrack,
     position: Int,
     duration: Int,
     playing: Boolean,
+    fftLevels: List<Float>,
     onSeek: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
-    val bars = remember(trackId) { trackWaveform(trackId, 52) }
-    var scrub by remember(trackId) { mutableStateOf<Float?>(null) }
+    var bars by remember(track.id, track.uriString) { mutableStateOf(trackWaveform(track.id, 52)) }
+    LaunchedEffect(track.id, track.uriString) {
+        bars = MusicPlayer.loadTrackWaveform(context, track, 52)
+    }
+
+    var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
     val progress = (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     val animated by animateFloatAsState(
         targetValue = progress,
@@ -1117,29 +1285,16 @@ private fun WaveformSeekbar(
     )
     val displayRatio = (scrub ?: animated).coerceIn(0f, 1f)
 
-    val infinite = rememberInfiniteTransition(label = "wave_anim")
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.2831855f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
-        label = "wave_phase"
-    )
-    val motionWeight by animateFloatAsState(
-        targetValue = if (playing) 1f else 0f,
-        animationSpec = tween(250),
-        label = "wave_weight"
-    )
-
     Column(Modifier.fillMaxWidth()) {
         val seekModifier = if (duration > 0) {
             Modifier
-                .pointerInput(trackId, duration) {
+                .pointerInput(track.id, duration) {
                     detectTapGestures { offset ->
                         val ratio = (offset.x / size.width).coerceIn(0f, 1f)
                         onSeek((ratio * duration).toInt())
                     }
                 }
-                .pointerInput(trackId, duration) {
+                .pointerInput(track.id, duration) {
                     detectHorizontalDragGestures(
                         onDragStart = { scrub = (it.x / size.width).coerceIn(0f, 1f) },
                         onDragCancel = { scrub = null },
@@ -1168,8 +1323,12 @@ private fun WaveformSeekbar(
 
             bars.forEachIndexed { i, amp ->
                 val x = inset + i * step
-                val ripple = 0.72f + 0.28f * kotlin.math.sin(wavePhase + i * 0.48f)
-                val dynamicAmp = amp * (1f - motionWeight * 0.25f + motionWeight * 0.35f * ripple)
+                val fftAmp = if (playing && i < fftLevels.size) fftLevels[i] else 0f
+                val dynamicAmp = if (playing && fftLevels.isNotEmpty()) {
+                    (amp * 0.42f + fftAmp * 0.78f).coerceIn(0.12f, 1.0f)
+                } else {
+                    amp
+                }
                 val h = (size.height * 0.44f * dynamicAmp).coerceIn(3.dp.toPx(), size.height * 0.46f)
                 val active = x <= headX
                 drawLine(
@@ -1210,12 +1369,14 @@ private fun TrackArtwork(
     track: MusicTrack?,
     size: Dp,
     cornerRadius: Dp,
-    spinning: Boolean
+    spinning: Boolean,
+    solidPlaceholder: Boolean = false
 ) {
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
-    var art by remember(track?.id) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(track?.id) {
+    var art by remember(track?.id, track?.uriString) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(track?.id, track?.uriString) {
+        art = null
         art = track?.let { MusicPlayer.loadAlbumArt(context, it) }
     }
     val infinite = rememberInfiniteTransition(label = "disc_spin")
@@ -1226,10 +1387,13 @@ private fun TrackArtwork(
         label = "angle"
     )
 
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
+    val shape = RoundedCornerShape(cornerRadius)
+    val bgModifier = if (art == null && solidPlaceholder) {
+        Modifier
+            .background(palette.surfaceVariant)
+            .border(0.75.dp, palette.onPrimary.copy(alpha = 0.22f), shape)
+    } else {
+        Modifier
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -1238,7 +1402,14 @@ private fun TrackArtwork(
                     )
                 )
             )
-            .border(1.dp, palette.outlineVariant, RoundedCornerShape(cornerRadius)),
+            .border(1.dp, palette.outlineVariant, shape)
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .then(bgModifier),
         contentAlignment = Alignment.Center
     ) {
         if (art != null) {
@@ -1422,19 +1593,57 @@ private fun AudioFxBottomSheet(
                 }
             }
 
-            // Playback Speed
-            Text(t.tr("Playback Speed", "Kecepatan Putar"), style = MaterialTheme.typography.titleSmall)
+            // Sound Effects
+            Text(t.tr("Sound Effects", "Efek Suara"), style = MaterialTheme.typography.titleSmall)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                soundEffectPresets.forEach { effect ->
                     FilterChip(
-                        selected = fx.speed == speed,
-                        onClick = { MusicPlayer.setSpeed(speed) },
-                        label = { Text("${speed}x") }
+                        selected = fx.soundEffect == effect.name,
+                        onClick = { MusicPlayer.applySoundEffect(effect.name) },
+                        label = { Text(t.tr(effect.labelEn, effect.labelId)) }
                     )
                 }
+            }
+
+            HorizontalDivider(color = palette.outlineVariant)
+
+            // Speed & Pitch (separate sliders with reset)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(t.tr("Speed & Pitch", "Kecepatan & Pitch"), style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = MusicPlayer::resetSpeedAndPitch) {
+                        Text(t.tr("Reset", "Reset"))
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(t.tr("Speed", "Kecepatan"), style = MaterialTheme.typography.bodyMedium)
+                    Text("%.2fx".format(fx.speed), style = MaterialTheme.typography.labelLarge, color = palette.primary)
+                }
+                Slider(
+                    value = fx.speed,
+                    onValueChange = MusicPlayer::setSpeed,
+                    valueRange = 0.5f..2.0f,
+                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
+                )
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Pitch", style = MaterialTheme.typography.bodyMedium)
+                    Text("%.2fx".format(fx.pitch), style = MaterialTheme.typography.labelLarge, color = palette.primary)
+                }
+                Slider(
+                    value = fx.pitch,
+                    onValueChange = MusicPlayer::setPitch,
+                    valueRange = 0.5f..2.0f,
+                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
+                )
             }
         }
     }
@@ -1550,7 +1759,8 @@ private fun TrackOptionsSheet(
     onDismiss: () -> Unit,
     onPlayToggle: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onOpenFx: () -> Unit
+    onOpenFx: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val t = LocalStrings.current
     val palette = MaterialTheme.colorScheme
@@ -1590,13 +1800,23 @@ private fun TrackOptionsSheet(
                 label = t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"),
                 onClick = onOpenFx
             )
+            SheetActionRow(
+                icon = R.drawable.chat_trash,
+                label = t.tr("Delete audio", "Hapus file audio"),
+                tint = palette.error,
+                onClick = onDelete
+            )
         }
     }
 }
 
 @Composable
-private fun SheetActionRow(icon: Int, label: String, onClick: () -> Unit) {
-    val palette = MaterialTheme.colorScheme
+private fun SheetActionRow(
+    icon: Int,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
@@ -1613,9 +1833,9 @@ private fun SheetActionRow(icon: Int, label: String, onClick: () -> Unit) {
                 painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = palette.onSurface
+                tint = tint
             )
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
         }
     }
 }

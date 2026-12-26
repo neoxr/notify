@@ -67,6 +67,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
         "speech" to "Text to Speech", "appearance" to t.appearance,
         "security" to t.tr("Security & privacy","Keamanan dan privasi"),
         "storage" to t.tr("History & storage","Riwayat dan penyimpanan"),
+        "backup" to t.tabBackup,
         "stats" to t.tr("Statistics","Statistik"), "tools" to t.tr("Developer tools","Alat pengembang"), "about" to t.about)
     androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
     androidx.compose.animation.AnimatedContent(page, transitionSpec = { pageSlide(targetState.isNotEmpty()) },
@@ -298,6 +299,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository) {
             item { StorageControls(settings,repo) }
             item { androidx.compose.foundation.layout.Box(Modifier.padding(top=8.dp)){DownloadFolder()} }
         }
+        if (current == "backup") item { BackupPanel(settings, repo) }
         if (current == "tools") item { DeveloperTools(settings) }
     }
     }

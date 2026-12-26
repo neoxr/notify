@@ -23,6 +23,7 @@ class AppStrings(val language: String) {
 
     val appTitle = "Notify"
     val tabBackup = s("Backup", "Cadangan")
+    val tabMusic = "Music"
     val downloading = s("Downloading and verifying APK", "Mengunduh dan memeriksa APK")
     val installUpdate = s("Install update", "Pasang pembaruan")
     val installPermission = s("Allow installs from Notify, then return here.", "Izinkan pemasangan dari Notify, lalu kembali ke sini.")

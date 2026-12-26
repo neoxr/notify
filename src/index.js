@@ -9,6 +9,44 @@ function json(body={},status=200,headers={}){
     'X-Notify-Length':String(bytes.length),...headers}})
 }
 const session=({id,token,ticket,exit})=>({id,token,ticket,...(id==='host'?{}:{exit})})
+function botBuffer(value){
+  if(typeof value==='string'){
+    const raw=value.replace(/^data:[^,]+;base64,/,'')
+    check(raw.length>0&&raw.length<=33554432&&/^[A-Za-z0-9+/]*={0,2}$/.test(raw),400)
+    const binary=atob(raw)
+    return Uint8Array.from(binary,c=>c.charCodeAt(0))
+  }
+  check(value&&typeof value==='object',400)
+  const data=value.type==='Buffer'?value.data:value.data
+  check(Array.isArray(data)&&data.length>0&&data.length<=25165824&&data.every(n=>Number.isInteger(n)&&n>=0&&n<=255),400)
+  return Uint8Array.from(data)
+}
+async function botMedia(server,req,user,data){
+  check(writable(server.room,user),403)
+  const bytes=botBuffer(data.buffer)
+  check(bytes.byteLength>0&&bytes.byteLength<=25165824,413)
+  const file=typeof data.fileName==='string'?data.fileName.trim():''
+  const type=typeof data.mimetype==='string'?data.mimetype:'application/octet-stream'
+  check(file.length>0&&file.length<=180&&!file.includes('/')&&!file.includes('\\')&&!/[\x00-\x1f]/.test(file),400)
+  const quote=typeof (data.quoted??data.quote)==='string'?(data.quoted??data.quote):''
+  const uploadId=uuid().replaceAll('-','')
+  for(let offset=0;offset<bytes.length;){
+    const chunk=bytes.slice(offset,Math.min(offset+524288,bytes.length))
+    const headers=new Headers({
+      'X-Upload':uploadId,'X-Offset':String(offset),'X-Size':String(bytes.length),
+      'X-File-Name':encodeURIComponent(file),'Content-Type':type,'X-Download':'1'
+    })
+    if(offset+chunk.length===bytes.length){
+      if(quote)headers.set('X-Quote',quote)
+      if(typeof data.caption==='string')headers.set('X-Caption',encodeURIComponent(data.caption.slice(0,512)))
+      if(typeof data.album==='string')headers.set('X-Album',data.album)
+    }
+    await upload(server,{headers},user.token,chunk)
+    offset+=chunk.length
+  }
+  finish(server.room,user,uploadId,server.store,false)
+  return {sent:true,upload:uploadId}
+}
 async function botKey(token){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
@@ -197,7 +235,7 @@ export class ChatRoom {
     }
     check(req.method==='POST',405)
     const len=Number(req.headers.get('Content-Length'))
-    check(len>0&&len<=(path==='/file'?524288:24576),413)
+    check(len>0&&len<=(path==='/file'?524288:path==='/api/bot/media'?104857600:24576),413)
     if(path==='/file'){
       const bearer=req.headers.get('Authorization')?.replace(/^Bearer\s+/i,'')
       const key=await botKey(bearer||'')
@@ -258,7 +296,7 @@ export class ChatRoom {
     const key=await botKey(token||'')
     const u=byToken(room,token)||room?.users.find(member=>member.id===store.get('bot',key))
     check(u,401)
-    if(u.device==='Bot')check(['/api/bot/messages','/api/bot/edit','/api/bot/typing','/api/bot/media/finish','/action'].includes(path),403)
+    if(u.device==='Bot')check(['/api/bot/messages','/api/bot/edit','/api/bot/typing','/api/bot/media/finish','/api/bot/media','/action'].includes(path),403)
     if(path==='/bots'){
       check(u.id==='host',403)
       check(typeof data.name==='string'&&data.name.trim().length>0&&data.name.trim().length<=32,400)
@@ -282,11 +320,18 @@ export class ChatRoom {
       this.save()
       return json({revoked:true})
     }
+    if(path==='/api/bot/media'){
+      check(u.device==='Bot',403)
+      const result=await botMedia(this,req,u,data)
+      this.typing.delete(u.id)
+      this.save()
+      return json(result,201)
+    }
     if(path==='/api/bot/messages'){
       check(u.device==='Bot'&&writable(room,u),403)
       const text=typeof data.text==='string'?data.text.trim():''
       check(text.length>0&&text.length<=4000,400)
-      const row=append(room,u,{text},store)
+      const quote=typeof (data.quoted??data.quote)==='string'?(data.quoted??data.quote):''\n      const quoted=quote&&room.messages.some(message=>message.id===quote&&!message.kind&&visible(u,message))?quote:undefined\n      const row=append(room,u,{text,...(quoted?{quote:quoted}:{})},store)
       this.typing.delete(u.id)
       this.save()
       return json({message:row},201)

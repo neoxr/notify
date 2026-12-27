@@ -564,7 +564,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val decoded=if("transfer-encoding" in h){
             if(!forwarded || method!="POST" || "content-length" in h ||
                 !h["transfer-encoding"].equals("chunked",true))return reply(403)
-            val cap=if(path=="/file" && "x-upload" in h)CHUNK_SIZE else 24576
+            val cap=if(path=="/file" && "x-upload" in h)CHUNK_SIZE else 262144
             runCatching {tunnelBody(input,cap)}.getOrElse {return reply(400)}
         }else null
         if(forwarded && method=="GET" && path=="/tunnel")return reply(200,JSONObject().put("epoch",epoch).toString())
@@ -596,7 +596,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         val length=decoded?.size ?: h["content-length"]?.toIntOrNull() ?: 0
         if(length !in 0..(200*1048576)) return reply(413)
         fun json():JSONObject?=runCatching {
-            require(length in 1..24576 && h["content-type"]?.startsWith("application/json")==true)
+            require(length in 1..262144 && h["content-type"]?.startsWith("application/json")==true)
             val bytes=decoded ?: ByteArray(length).also {DataInputStream(input).readFully(it)}
             JSONObject(bytes.decodeToString())
         }.getOrNull()
@@ -725,7 +725,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
         if(method=="POST" && path=="/edit"){
             val data=json() ?: return reply(400)
             val text=data.optString("text").trim()
-            if(text.length !in 1..4000) return reply(400)
+            if(text.length !in 1..25000) return reply(400)
             val status=synchronized(monitor){
                 val original=history.find {it.getString("id")==data.optString("id")}
                 when{
@@ -765,7 +765,7 @@ internal class LanRoom @JvmOverloads constructor(val ip:String,private val folde
             val data=json() ?: return reply(400)
             val text=data.optString("text").trim()
             attachQuote(data.optString("quote"))
-            if(text.length !in 1..4000) return reply(400)
+            if(text.length !in 1..25000) return reply(400)
             synchronized(monitor){
                 if(token !in sessions || !canPost(user.first))return reply(403)
                 record(row.put("text",text))

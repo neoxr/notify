@@ -29,6 +29,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.LruCache
+import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -43,6 +44,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.InputStream
 import java.nio.ByteOrder
 import java.util.Collections
 import kotlin.math.abs
@@ -577,10 +580,21 @@ object MusicPlayer {
         if (cacheKey in noArtUris) return null
 
         return withContext(Dispatchers.IO) {
+            val uri = track.mediaUri()
             val bmp = runCatching {
+                if (!track.isCustom && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    runCatching {
+                        context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
+                    }.getOrNull()?.let { return@runCatching it }
+                }
+                val hasArt = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    hasEmbeddedArtHeader(stream)
+                } ?: false
+                if (!hasArt) return@runCatching null
+
                 val mmr = MediaMetadataRetriever()
                 try {
-                    mmr.setDataSource(context, track.mediaUri())
+                    mmr.setDataSource(context, uri)
                     val bytes = mmr.embeddedPicture ?: return@runCatching null
                     decodeSampledBitmap(bytes, 512)
                 } finally {
@@ -1316,3 +1330,185 @@ object MusicPlayer {
         player = null
     }
 }
+
+internal fun hasEmbeddedArtHeader(raw: InputStream): Boolean {
+    val input = BufferedInputStream(raw, 8192)
+    val head = ByteArray(4)
+    if (!readExactBytes(input, head, 4)) return false
+    val magic4 = String(head, Charsets.US_ASCII)
+
+    if (magic4.startsWith("ID3")) {
+        val rest = ByteArray(6)
+        if (!readExactBytes(input, rest, 6)) return false
+        val version = head[3].toInt() and 0xFF
+        val flags = rest[1].toInt() and 0xFF
+        val tagSize = synchsafeInt(rest, 2)
+        if (version !in 2..4 || tagSize <= 0) return false
+        var rem = tagSize
+        if (version >= 3 && (flags and 0x40) != 0) {
+            val ext = ByteArray(4)
+            if (rem < 4 || !readExactBytes(input, ext, 4)) return false
+            val extBody = if (version == 4) synchsafeInt(ext, 0) - 4 else int32BE(ext, 0)
+            if (extBody < 0 || extBody > rem - 4) return false
+            if (!skipExactBytes(input, extBody.toLong())) return false
+            rem -= 4 + extBody
+        }
+        val frameHdrLen = if (version == 2) 6 else 10
+        val frameHdr = ByteArray(frameHdrLen)
+        var frames = 0
+        while (rem >= frameHdrLen && frames++ < 512) {
+            if (!readExactBytes(input, frameHdr, frameHdrLen)) return false
+            if (frameHdr[0] == 0.toByte()) return false
+            val frameSize = when (version) {
+                2 -> ((frameHdr[3].toInt() and 0xFF) shl 16) or
+                    ((frameHdr[4].toInt() and 0xFF) shl 8) or
+                    (frameHdr[5].toInt() and 0xFF)
+                3 -> int32BE(frameHdr, 4)
+                else -> synchsafeInt(frameHdr, 4)
+            }
+            val frameId = String(frameHdr, 0, if (version == 2) 3 else 4, Charsets.US_ASCII)
+            if ((version == 2 && frameId == "PIC") || (version >= 3 && frameId == "APIC")) {
+                return frameSize > 0
+            }
+            if (frameSize <= 0 || frameSize > rem - frameHdrLen) return false
+            if (!skipExactBytes(input, frameSize.toLong())) return false
+            rem -= frameHdrLen + frameSize
+        }
+        return false
+    }
+
+    if (magic4 == "fLaC") {
+        val blockHdr = ByteArray(4)
+        repeat(128) {
+            if (!readExactBytes(input, blockHdr, 4)) return false
+            val isLast = (blockHdr[0].toInt() and 0x80) != 0
+            val type = blockHdr[0].toInt() and 0x7F
+            val len = ((blockHdr[1].toInt() and 0xFF) shl 16) or
+                ((blockHdr[2].toInt() and 0xFF) shl 8) or
+                (blockHdr[3].toInt() and 0xFF)
+            if (type == 6 && len > 0) return true
+            if (isLast) return false
+            if (!skipExactBytes(input, len.toLong())) return false
+        }
+        return false
+    }
+
+    if (magic4 == "OggS") {
+        val buf = ByteArray(65536)
+        var total = 0
+        while (total < buf.size) {
+            val n = input.read(buf, total, buf.size - total)
+            if (n <= 0) break
+            total += n
+        }
+        if (total <= 0) return false
+        val text = String(buf, 0, total, Charsets.ISO_8859_1)
+        return text.contains("METADATA_BLOCK_PICTURE=", ignoreCase = true) ||
+            text.contains("COVERART=", ignoreCase = true)
+    }
+
+    val typeBytes = ByteArray(4)
+    if (!readExactBytes(input, typeBytes, 4)) return false
+    if (String(typeBytes, Charsets.US_ASCII) == "ftyp") {
+        val firstSize = uint32BE(head, 0)
+        val skipFirst = when {
+            firstSize == 1L -> {
+                val ext = ByteArray(8)
+                if (!readExactBytes(input, ext, 8)) return false
+                int64BE(ext, 0) - 16L
+            }
+            firstSize >= 8L -> firstSize - 8L
+            else -> return false
+        }
+        if (skipFirst < 0L || !skipExactBytes(input, skipFirst)) return false
+        return scanMp4ForCover(input, Long.MAX_VALUE, 0)
+    }
+
+    return false
+}
+
+private fun scanMp4ForCover(input: InputStream, limit: Long, depth: Int): Boolean {
+    if (depth > 5) return false
+    var remaining = limit
+    val hdr = ByteArray(8)
+    var boxes = 0
+    while (remaining >= 8L && boxes++ < 256) {
+        if (!readExactBytes(input, hdr, 8)) return false
+        val size32 = uint32BE(hdr, 0)
+        val boxType = String(hdr, 4, 4, Charsets.US_ASCII)
+        var hdrSize = 8L
+        val boxSize = when {
+            size32 == 0L -> remaining
+            size32 == 1L -> {
+                if (remaining < 16L) return false
+                val ext = ByteArray(8)
+                if (!readExactBytes(input, ext, 8)) return false
+                hdrSize = 16L
+                int64BE(ext, 0)
+            }
+            size32 >= 8L -> size32
+            else -> return false
+        }
+        if (boxSize < hdrSize || boxSize > remaining) return false
+        val payload = boxSize - hdrSize
+        if (boxType == "covr") return payload > 0L
+        if (boxType == "moov" || boxType == "udta" || boxType == "meta" || boxType == "ilst") {
+            val childPayload = if (boxType == "meta") {
+                if (payload < 4L || !skipExactBytes(input, 4L)) return false
+                payload - 4L
+            } else {
+                payload
+            }
+            if (scanMp4ForCover(input, childPayload, depth + 1)) return true
+        } else {
+            if (!skipExactBytes(input, payload)) return false
+        }
+        remaining -= boxSize
+    }
+    return false
+}
+
+private fun readExactBytes(input: InputStream, buf: ByteArray, len: Int): Boolean {
+    var off = 0
+    while (off < len) {
+        val n = input.read(buf, off, len - off)
+        if (n < 0) return false
+        off += n
+    }
+    return true
+}
+
+private fun skipExactBytes(input: InputStream, count: Long): Boolean {
+    var rem = count
+    val scratch = ByteArray(1024)
+    while (rem > 0L) {
+        val skipped = input.skip(rem)
+        if (skipped > 0L) {
+            rem -= skipped
+        } else {
+            val n = input.read(scratch, 0, minOf(rem, scratch.size.toLong()).toInt())
+            if (n < 0) return false
+            rem -= n
+        }
+    }
+    return true
+}
+
+private fun synchsafeInt(b: ByteArray, off: Int): Int =
+    ((b[off].toInt() and 0x7F) shl 21) or
+        ((b[off + 1].toInt() and 0x7F) shl 14) or
+        ((b[off + 2].toInt() and 0x7F) shl 7) or
+        (b[off + 3].toInt() and 0x7F)
+
+private fun int32BE(b: ByteArray, off: Int): Int =
+    ((b[off].toInt() and 0xFF) shl 24) or
+        ((b[off + 1].toInt() and 0xFF) shl 16) or
+        ((b[off + 2].toInt() and 0xFF) shl 8) or
+        (b[off + 3].toInt() and 0xFF)
+
+private fun uint32BE(b: ByteArray, off: Int): Long =
+    int32BE(b, off).toLong() and 0xFFFFFFFFL
+
+private fun int64BE(b: ByteArray, off: Int): Long =
+    ((uint32BE(b, off)) shl 32) or uint32BE(b, off + 4)
+

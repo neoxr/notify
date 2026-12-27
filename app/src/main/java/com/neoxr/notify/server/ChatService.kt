@@ -128,7 +128,7 @@ class ChatReply:android.content.BroadcastReceiver(){
         val slot=intent.getIntExtra("slot",0)
         val current=LanSession.rooms.getOrNull(slot)?.client?.value ?: return
         val body=RemoteInput.getResultsFromIntent(intent)?.getCharSequence("body")?.toString()?.trim().orEmpty()
-        if(!canReply(c) || body.length !in 1..4000 || intent.data?.lastPathSegment!=current.id || intent.data?.host!=current.origin.substringAfterLast(':'))return
+        if(!canReply(c) || body.length !in 1..25000 || intent.data?.lastPathSegment!=current.id || intent.data?.host!=current.origin.substringAfterLast(':'))return
         val pending=goAsync()
         Thread {
             try{

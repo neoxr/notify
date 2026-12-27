@@ -40,9 +40,9 @@ object Template {
     fun renderBody(template: String, payload: String, source: String): String = runCatching {
         val ctx = buildContext(payload, source)
         val effective = template.ifBlank { "{{message}}" }
-        render(effective, ctx).trim().ifBlank { ctx.message }.take(4000)
+        render(effective, ctx).trim().ifBlank { ctx.message }.take(25000)
     }.getOrElse {
-        payload.take(4000).ifBlank { "Empty payload" }
+        payload.take(25000).ifBlank { "Empty payload" }
     }
 
     private fun buildContext(payload: String, source: String): Context {

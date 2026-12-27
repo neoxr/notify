@@ -184,7 +184,7 @@ object NotificationHelper {
         val display = if (image.isNotEmpty()) displayPayload(payload) else payload
         val saved = historyPayload(payload,data)
         val title = Template.renderTitle(settings.titleTemplate, display, source).take(512)
-        val message = Template.renderBody(settings.bodyTemplate, display, source).take(5000)
+        val message = Template.renderBody(settings.bodyTemplate, display, source).take(25000)
         val store = HistoryStore.get(context)
         fun result(delivered: Boolean, error: String = "") =
             HistoryItem(id, timestamp, title, message, saved, source, error = error,

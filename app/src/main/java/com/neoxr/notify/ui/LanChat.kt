@@ -1019,7 +1019,7 @@ private fun ChatComposer(
             Icon(painterResource(R.drawable.chat_clip),t.tr("Choose files","Pilih file"),Modifier.size(22.dp))
         }
         BasicTextField(text,{
-            val next=it.take(4000)
+            val next=it.take(25000)
             text=next
             onTyping(next.isNotBlank())
         },Modifier.weight(1f).onFocusChanged {focused=it.isFocused}.padding(vertical=9.dp),

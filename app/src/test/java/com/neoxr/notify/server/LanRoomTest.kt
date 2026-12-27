@@ -459,4 +459,28 @@ class LanRoomTest {
             }
         }
     }
+
+    @Test fun messageLimitAllows25000Characters(){
+        val dir=Files.createTempDirectory("msg-limit").toFile()
+        LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->
+            room.start("Host")
+            val host=RoomClient(room.url,room.host,"host")
+            val queue=LinkedBlockingQueue<JSONObject>()
+            val reader=thread(isDaemon=true){runCatching {host.events {queue.add(it)}}}
+            fun next()=requireNotNull(queue.poll(5,TimeUnit.SECONDS))
+            next()
+            val maxText="a".repeat(25000)
+            host.send(maxText)
+            val sent=next().getJSONArray("messages").getJSONObject(0)
+            val id=sent.getString("id")
+            assertEquals(25000,sent.getString("text").length)
+            denied(400){host.send("a".repeat(25001))}
+            val editedText="b".repeat(25000)
+            host.edit(id,editedText)
+            assertEquals(25000,next().getJSONArray("messages").getJSONObject(0).getString("text").length)
+            denied(400){host.edit(id,"b".repeat(25001))}
+            host.stopEvents()
+            reader.join(2000)
+        }
+    }
 }

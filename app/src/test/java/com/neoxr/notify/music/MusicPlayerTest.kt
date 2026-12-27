@@ -1,8 +1,11 @@
 package com.neoxr.notify.music
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class MusicPlayerTest {
     private fun track(
@@ -84,5 +87,47 @@ class MusicPlayerTest {
         assertTrue("Female" !in names)
         assertTrue("Car Cabin" !in names)
         assertTrue(soundEffectPresets.all { it.speed in 0.5f..2.0f && it.pitch in 0.5f..2.0f })
+    }
+
+    @Test
+    fun embeddedArtHeaderDetectionMatchesContainers() {
+        fun be32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
+        fun synchsafe(v: Int) = byteArrayOf(
+            ((v ushr 21) and 0x7F).toByte(),
+            ((v ushr 14) and 0x7F).toByte(),
+            ((v ushr 7) and 0x7F).toByte(),
+            (v and 0x7F).toByte()
+        )
+        fun id3v23(vararg frames: Pair<String, ByteArray>): ByteArray {
+            val body = ByteArrayOutputStream()
+            for ((id, payload) in frames) {
+                body.write(id.toByteArray(Charsets.US_ASCII))
+                body.write(be32(payload.size))
+                body.write(byteArrayOf(0, 0))
+                body.write(payload)
+            }
+            val bytes = body.toByteArray()
+            return "ID3".toByteArray(Charsets.US_ASCII) + byteArrayOf(3, 0, 0) + synchsafe(bytes.size) + bytes
+        }
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream(id3v23("TIT2" to "Song".toByteArray()))))
+        assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream(id3v23("TIT2" to "Song".toByteArray(), "APIC" to byteArrayOf(0, 1, 2, 3)))))
+
+        val flacNoArt = "fLaC".toByteArray() + byteArrayOf(0x80.toByte(), 0, 0, 4, 1, 2, 3, 4)
+        val flacWithArt = "fLaC".toByteArray() + byteArrayOf(0x00, 0, 0, 2, 1, 2, 0x86.toByte(), 0, 0, 3, 9, 8, 7)
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream(flacNoArt)))
+        assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream(flacWithArt)))
+
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream("OggS\u0000\u0002TITLE=Track".toByteArray())))
+        assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream("OggS\u0000\u0002METADATA_BLOCK_PICTURE=AAAA".toByteArray())))
+
+        fun mp4Box(type: String, payload: ByteArray): ByteArray =
+            be32(8 + payload.size) + type.toByteArray(Charsets.US_ASCII) + payload
+        val ftyp = mp4Box("ftyp", "M4A ".toByteArray())
+        val moovNoArt = mp4Box("moov", mp4Box("udta", mp4Box("meta", byteArrayOf(0, 0, 0, 0) + mp4Box("ilst", mp4Box("©nam", byteArrayOf(1, 2))))))
+        val moovWithArt = mp4Box("moov", mp4Box("udta", mp4Box("meta", byteArrayOf(0, 0, 0, 0) + mp4Box("ilst", mp4Box("covr", byteArrayOf(1, 2, 3))))))
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream(ftyp + moovNoArt)))
+        assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream(ftyp + moovWithArt)))
+
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream("RIFF\u0024\u0000\u0000\u0000WAVEfmt ".toByteArray())))
     }
 }

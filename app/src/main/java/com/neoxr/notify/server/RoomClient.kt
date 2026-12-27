@@ -203,7 +203,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
             var cursor=""
             while(generation.get()==current){
                 val data=request("/sync",JSONObject().put("cursor",cursor)){input,size->
-                    require(size in 1L..(3L*1024*1024))
+                    require(size in 1L..(16L*1024*1024))
                     val bytes=ByteArray(size.toInt())
                     DataInputStream(input).readFully(bytes)
                     JSONObject(bytes.decodeToString())
@@ -229,7 +229,7 @@ internal class RoomClient(origin:String,val token:String="",val id:String="",val
                         }
                         line.reset()
                     } else {
-                        require(line.size()<3*1024*1024)
+                        require(line.size()<16*1024*1024)
                         line.write(buffer[i].toInt())
                     }
                 }

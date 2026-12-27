@@ -82,7 +82,7 @@ class MusicPlayerTest {
         assertTrue("Nightcore" in names)
         assertTrue("Slowed" in names)
         assertTrue("Cave" in names)
-        assertTrue("Chipmunk" in names)
+        assertTrue("Chipmunk" !in names)
         assertTrue("Male" !in names)
         assertTrue("Female" !in names)
         assertTrue("Car Cabin" !in names)
@@ -129,5 +129,38 @@ class MusicPlayerTest {
         assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream(ftyp + moovWithArt)))
 
         assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream("RIFF\u0024\u0000\u0000\u0000WAVEfmt ".toByteArray())))
+    }
+
+    @Test
+    fun mp3TagBuilderWritesValidId3v23AndPreservesAudioRange() {
+        val withArt = Mp3TagEditor.buildId3v23Tag(
+            Mp3TagData(
+                title = "Lagu Uji",
+                artist = "Artis",
+                album = "Album",
+                genre = "Pop",
+                year = "2026",
+                trackNumber = "3",
+                coverArtBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()),
+                coverArtMime = "image/jpeg"
+            )
+        )
+        assertTrue(hasEmbeddedArtHeader(ByteArrayInputStream(withArt)))
+
+        val withoutArt = Mp3TagEditor.buildId3v23Tag(
+            Mp3TagData(title = "Tanpa Cover", artist = "Artis", coverArtBytes = null)
+        )
+        assertFalse(hasEmbeddedArtHeader(ByteArrayInputStream(withoutArt)))
+
+        val tmp = java.io.File.createTempFile("mp3_range_", ".mp3")
+        try {
+            val fakeAudio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00.toByte(), 1, 2, 3, 4)
+            tmp.writeBytes(withArt + fakeAudio)
+            val (start, end) = Mp3TagEditor.findAudioRange(tmp)
+            assertEquals(withArt.size.toLong(), start)
+            assertEquals((withArt.size + fakeAudio.size).toLong(), end)
+        } finally {
+            tmp.delete()
+        }
     }
 }

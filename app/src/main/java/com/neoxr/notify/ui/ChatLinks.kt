@@ -1,13 +1,19 @@
 package com.neoxr.notify.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -23,6 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -183,13 +197,60 @@ private fun buildLinkedText(text:String,handler:UriHandler)=buildAnnotatedString
                     }
                 }
                 HorizontalDivider()
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),
-                    verticalArrangement=Arrangement.spacedBy(2.dp)
+                val listState=rememberLazyListState()
+                val topFade by animateFloatAsState(if(listState.canScrollBackward)1f else 0f,tween(200),label="top_fade")
+                val bottomFade by animateFloatAsState(if(listState.canScrollForward)1f else 0f,tween(200),label="bottom_fade")
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer(compositingStrategy=CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            val fadePx=44.dp.toPx().coerceAtMost(size.height*0.28f)
+                            if(fadePx>0f && topFade>0.01f){
+                                drawRect(
+                                    brush=Brush.verticalGradient(
+                                        0.0f to Color.Black.copy(alpha=1f-topFade),
+                                        0.35f to Color.Black.copy(alpha=1f-topFade*0.76f),
+                                        0.72f to Color.Black.copy(alpha=1f-topFade*0.28f),
+                                        1.0f to Color.Black,
+                                        startY=0f,
+                                        endY=fadePx
+                                    ),
+                                    topLeft=Offset.Zero,
+                                    size=Size(size.width,fadePx),
+                                    blendMode=BlendMode.DstIn
+                                )
+                            }
+                            if(fadePx>0f && bottomFade>0.01f){
+                                val startY=size.height-fadePx
+                                drawRect(
+                                    brush=Brush.verticalGradient(
+                                        0.0f to Color.Black,
+                                        0.28f to Color.Black.copy(alpha=1f-bottomFade*0.28f),
+                                        0.65f to Color.Black.copy(alpha=1f-bottomFade*0.76f),
+                                        1.0f to Color.Black.copy(alpha=1f-bottomFade),
+                                        startY=startY,
+                                        endY=size.height
+                                    ),
+                                    topLeft=Offset(0f,startY),
+                                    size=Size(size.width,fadePx),
+                                    blendMode=BlendMode.DstIn
+                                )
+                            }
+                        }
                 ){
-                    items(chunks){chunk->
-                        val annotated=remember(chunk,handler){buildLinkedText(chunk,handler)}
-                        Text(annotated,style=MaterialTheme.typography.bodyMedium)
+                    LazyColumn(
+                        state=listState,
+                        modifier=Modifier.fillMaxSize(),
+                        contentPadding=PaddingValues(horizontal=18.dp,vertical=14.dp),
+                        verticalArrangement=Arrangement.spacedBy(2.dp)
+                    ){
+                        items(chunks){chunk->
+                            val annotated=remember(chunk,handler){buildLinkedText(chunk,handler)}
+                            Text(annotated,style=MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
             }

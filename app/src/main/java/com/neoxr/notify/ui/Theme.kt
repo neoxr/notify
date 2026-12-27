@@ -121,6 +121,9 @@ internal fun SystemBarColors(background: Color) {
     DisposableEffect(window, background, navigation) {
         val decor=window.decorView
         fun applyAppearance() {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            @Suppress("DEPRECATION")
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
             // Also set the window color for three-button navigation on Android 15.
             // Gesture navigation can ignore this and draw over the solid inset instead.
             @Suppress("DEPRECATION")

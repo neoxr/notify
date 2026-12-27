@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
@@ -20,6 +21,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -79,25 +81,40 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +123,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.neoxr.notify.R
 import com.neoxr.notify.music.MusicFxState
@@ -119,7 +139,11 @@ import com.neoxr.notify.music.filterAndSortTracks
 import com.neoxr.notify.music.reverbOptions
 import com.neoxr.notify.music.soundEffectPresets
 import com.neoxr.notify.music.trackWaveform
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun MusicScreen() {
@@ -137,6 +161,7 @@ fun MusicScreen() {
     var showSortSheet by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var tagEditTarget by remember { mutableStateOf<MusicTrack?>(null) }
     var deleteTarget by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingDeleteTrack by remember { mutableStateOf<MusicTrack?>(null) }
 
@@ -324,10 +349,21 @@ fun MusicScreen() {
                 menuTrack = null
                 showFxSheet = true
             },
+            onEditTags = {
+                menuTrack = null
+                tagEditTarget = track
+            },
             onDelete = {
                 menuTrack = null
                 deleteTarget = track
             }
+        )
+    }
+
+    tagEditTarget?.let { track ->
+        Mp3TagEditorSheet(
+            track = track,
+            onDismiss = { tagEditTarget = null }
         )
     }
 
@@ -758,9 +794,7 @@ private fun TrackListItem(
 ) {
     val palette = MaterialTheme.colorScheme
     val bg by animateColorAsState(
-        targetValue = if (isCurrent) {
-            if (LocalGlass.current) palette.surface.copy(alpha = 0.85f) else palette.surface
-        } else Color.Transparent,
+        targetValue = if (isCurrent) palette.surface else Color.Transparent,
         tween(240),
         label = "track_bg"
     )
@@ -769,7 +803,7 @@ private fun TrackListItem(
         shape = RoundedCornerShape(14.dp),
         color = bg,
         shadowElevation = if (isCurrent) 2.dp else 0.dp,
-        border = if (isCurrent && LocalGlass.current) glassEdge() else null
+        border = if (isCurrent && LocalGlass.current) androidx.compose.foundation.BorderStroke(1.dp, palette.outlineVariant) else null
     ) {
         Row(
             modifier = Modifier
@@ -1002,122 +1036,107 @@ private fun NowPlayingView(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
         label = "art_scale"
     )
-    val heartScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.15f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "heart_scale"
-    )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Top Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(onClick = onCollapse) {
-                Icon(
-                    painterResource(R.drawable.music_chevron_down),
-                    contentDescription = t.tr("Back", "Kembali"),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Text(
-                text = t.tr("Now Playing", "Sedang Diputar"),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            IconButton(onClick = onOpenFx) {
-                val fxActive = fx.eqEnabled && (
-                    fx.bassStrength > 0 ||
-                        fx.reverbPreset != 0.toShort() ||
-                        fx.eqPreset != "Normal" ||
-                        fx.soundEffect != "Normal" ||
-                        fx.speed != 1.0f ||
-                        fx.pitch != 1.0f
-                    )
-                Icon(
-                    painterResource(R.drawable.music_eq),
-                    contentDescription = "Equalizer & FX",
-                    modifier = Modifier.size(22.dp),
-                    tint = if (fxActive) palette.primary else palette.onSurfaceVariant
-                )
-            }
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
+        NowPlayingLavaBackground(
+            track = track,
+            playing = state.playing
+        )
 
-        Spacer(Modifier.height(16.dp))
-
-        // Large Album Artwork
-        Box(
+        Column(
             modifier = Modifier
-                .scale(artScale)
-                .shadow(elevation = if (state.playing) 18.dp else 6.dp, shape = RoundedCornerShape(26.dp))
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            TrackArtwork(
-                track = track,
-                size = 272.dp,
-                cornerRadius = 26.dp,
-                spinning = state.playing
-            )
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        // Heart + Title/Artist + More
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                onClick = { MusicPlayer.toggleFavorite(track.id) },
-                modifier = Modifier
-                    .size(48.dp)
-                    .scale(heartScale)
+            // Top Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
-                    contentDescription = t.tr("Favorite", "Favorit"),
-                    modifier = Modifier.size(26.dp),
-                    tint = if (isFavorite) palette.primary else palette.onSurfaceVariant
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        initialDelayMillis = 1000,
-                        repeatDelayMillis = 1500,
-                        velocity = 36.dp
+                IconButton(onClick = onCollapse) {
+                    Icon(
+                        painterResource(R.drawable.music_chevron_down),
+                        contentDescription = t.tr("Back", "Kembali"),
+                        modifier = Modifier.size(24.dp)
                     )
-                )
-                Spacer(Modifier.height(2.dp))
+                }
                 Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    text = t.tr("Now Playing", "Sedang Diputar"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                IconButton(onClick = onOpenFx) {
+                    val fxActive = fx.eqEnabled && (
+                        fx.bassStrength > 0 ||
+                            fx.reverbPreset != 0.toShort() ||
+                            fx.eqPreset != "Normal" ||
+                            fx.soundEffect != "Normal" ||
+                            fx.speed != 1.0f ||
+                            fx.pitch != 1.0f
+                        )
+                    Icon(
+                        painterResource(R.drawable.music_eq),
+                        contentDescription = "Equalizer & FX",
+                        modifier = Modifier.size(22.dp),
+                        tint = if (fxActive) palette.primary else palette.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Large Album Artwork
+            Box(
+                modifier = Modifier
+                    .scale(artScale)
+                    .shadow(elevation = if (state.playing) 18.dp else 6.dp, shape = RoundedCornerShape(26.dp))
+            ) {
+                TrackArtwork(
+                    track = track,
+                    size = 272.dp,
+                    cornerRadius = 26.dp,
+                    spinning = state.playing,
+                    solidPlaceholder = true
                 )
             }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Heart + Title/Artist + More
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FavoriteHeartButton(
+                    isFavorite = isFavorite,
+                    activeColor = palette.primary,
+                    inactiveColor = palette.onSurfaceVariant,
+                    contentDescription = t.tr("Favorite", "Favorit"),
+                    onClick = { MusicPlayer.toggleFavorite(track.id) }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    MarqueeFadingTitle(title = track.title)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
 
             IconButton(onClick = onOpenMore, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -1240,7 +1259,416 @@ private fun NowPlayingView(
         }
 
         Spacer(Modifier.height(12.dp))
+        }
     }
+}
+
+@Composable
+private fun MarqueeFadingTitle(title: String) {
+    var containerWidth by remember { mutableIntStateOf(0) }
+    var textWidth by remember { mutableIntStateOf(0) }
+    val isScrolling = containerWidth > 0 && textWidth > containerWidth
+    val fadeAlpha by animateFloatAsState(
+        targetValue = if (isScrolling) 1f else 0f,
+        animationSpec = tween(220),
+        label = "marquee_fade"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { containerWidth = it.width }
+            .then(
+                if (fadeAlpha > 0.01f) {
+                    Modifier
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            val fadePx = 22.dp.toPx().coerceAtMost(size.width * 0.18f)
+                            if (fadePx > 0f) {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.0f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                        0.38f to Color.Black.copy(alpha = 1f - fadeAlpha * 0.72f),
+                                        0.75f to Color.Black.copy(alpha = 1f - fadeAlpha * 0.25f),
+                                        1.0f to Color.Black,
+                                        startX = 0f,
+                                        endX = fadePx
+                                    ),
+                                    topLeft = Offset.Zero,
+                                    size = Size(fadePx, size.height),
+                                    blendMode = BlendMode.DstIn
+                                )
+                                val rightStart = size.width - fadePx
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.0f to Color.Black,
+                                        0.25f to Color.Black.copy(alpha = 1f - fadeAlpha * 0.25f),
+                                        0.62f to Color.Black.copy(alpha = 1f - fadeAlpha * 0.72f),
+                                        1.0f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                        startX = rightStart,
+                                        endX = size.width
+                                    ),
+                                    topLeft = Offset(rightStart, 0f),
+                                    size = Size(fadePx, size.height),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            onTextLayout = { result -> textWidth = result.size.width },
+            modifier = Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                initialDelayMillis = 1000,
+                repeatDelayMillis = 1500,
+                velocity = 36.dp
+            )
+        )
+    }
+}
+
+@Composable
+private fun FavoriteHeartButton(
+    isFavorite: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val burstProgress = remember { Animatable(0f) }
+    val scaleAnim = remember { Animatable(1f) }
+    var showBurst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isFavorite) {
+        if (!isFavorite) {
+            showBurst = false
+            burstProgress.snapTo(0f)
+            scaleAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
+        }
+    }
+
+    Box(
+        modifier = Modifier.size(56.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showBurst) {
+            val p = burstProgress.value
+            val sparkAngles = remember { listOf(-120f, -72f, -35f, 15f, 55f, 115f, 158f, -162f) }
+            val sparkDistFactors = remember { listOf(1.0f, 0.85f, 1.1f, 0.92f, 1.05f, 0.88f, 0.96f, 0.82f) }
+            val sparkSizes = remember { listOf(1.0f, 0.78f, 0.92f, 0.72f, 0.88f, 0.75f, 0.95f, 0.7f) }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxRadius = size.minDimension * 0.56f
+                val alpha = when {
+                    p < 0.2f -> (p / 0.2f).coerceIn(0f, 1f)
+                    else -> (1f - (p - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                }
+                val easedDist = 1f - (1f - p) * (1f - p)
+                sparkAngles.forEachIndexed { idx, deg ->
+                    val rad = (deg * PI / 180.0).toFloat()
+                    val dist = maxRadius * sparkDistFactors[idx] * (0.28f + 0.72f * easedDist)
+                    val cx = center.x + cos(rad) * dist
+                    val cy = center.y + sin(rad) * dist - (p * 5.dp.toPx())
+                    val heartSize = 6.5.dp.toPx() * sparkSizes[idx] * (0.65f + 0.55f * sin(p * PI.toFloat()).coerceAtLeast(0f))
+                    val tint = if (idx % 2 == 0) activeColor else activeColor.copy(
+                        red = (activeColor.red * 0.85f + 0.15f).coerceIn(0f, 1f),
+                        green = (activeColor.green * 0.7f).coerceIn(0f, 1f),
+                        blue = (activeColor.blue * 0.85f + 0.15f).coerceIn(0f, 1f)
+                    )
+                    val path = Path().apply {
+                        moveTo(cx, cy + heartSize * 0.35f)
+                        cubicTo(
+                            cx - heartSize * 0.55f, cy - heartSize * 0.1f,
+                            cx - heartSize * 0.55f, cy - heartSize * 0.65f,
+                            cx, cy - heartSize * 0.28f
+                        )
+                        cubicTo(
+                            cx + heartSize * 0.55f, cy - heartSize * 0.65f,
+                            cx + heartSize * 0.55f, cy - heartSize * 0.1f,
+                            cx, cy + heartSize * 0.35f
+                        )
+                        close()
+                    }
+                    drawPath(path = path, color = tint.copy(alpha = alpha * 0.92f))
+                }
+            }
+        }
+
+        IconButton(
+            onClick = {
+                val activating = !isFavorite
+                onClick()
+                if (activating) {
+                    scope.launch {
+                        showBurst = true
+                        burstProgress.snapTo(0f)
+                        launch {
+                            scaleAnim.snapTo(1f)
+                            scaleAnim.animateTo(
+                                targetValue = 1.08f,
+                                animationSpec = keyframes {
+                                    durationMillis = 560
+                                    1.42f at 120
+                                    0.90f at 270
+                                    1.16f at 410
+                                    1.08f at 560
+                                }
+                            )
+                        }
+                        burstProgress.animateTo(1f, tween(600, easing = LinearEasing))
+                        showBurst = false
+                    }
+                }
+            },
+            modifier = Modifier
+                .size(48.dp)
+                .scale(scaleAnim.value)
+        ) {
+            Icon(
+                painterResource(if (isFavorite) R.drawable.music_heart_filled else R.drawable.music_heart),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(26.dp),
+                tint = if (isFavorite) activeColor else inactiveColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingLavaBackground(
+    track: MusicTrack,
+    playing: Boolean
+) {
+    val context = LocalContext.current
+    val palette = MaterialTheme.colorScheme
+    val isDark = palette.background.luminance() < 0.5f
+    val artVersion = MusicPlayer.state.collectAsStateWithLifecycle().value.artVersion
+
+    var blobColors by remember(track.id, track.uriString, isDark, artVersion) {
+        mutableStateOf(defaultLavaColors(palette.primary, palette.tertiary, isDark))
+    }
+    LaunchedEffect(track.id, track.uriString, isDark, artVersion) {
+        val bmp = MusicPlayer.loadAlbumArtBitmap(context, track)
+        blobColors = if (bmp != null) {
+            extractLavaColors(bmp, isDark, palette.primary, palette.tertiary)
+        } else {
+            defaultLavaColors(palette.primary, palette.tertiary, isDark)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var phase by remember { mutableFloatStateOf(0f) }
+    var speedFactor by remember { mutableFloatStateOf(if (playing) 1f else 0f) }
+
+    LaunchedEffect(playing, isResumed) {
+        if (!isResumed) {
+            speedFactor = 0f
+            return@LaunchedEffect
+        }
+        if (!playing && speedFactor <= 0.001f) {
+            speedFactor = 0f
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            if (lastNanos == 0L) {
+                lastNanos = frameNanos
+                continue
+            }
+            val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNanos = frameNanos
+            if (playing) {
+                speedFactor = (speedFactor + dt * 1.8f).coerceAtMost(1f)
+            } else {
+                speedFactor = (speedFactor - dt * 1.1f).coerceAtLeast(0f)
+            }
+            phase += dt * speedFactor * 0.45f
+            if (!playing && speedFactor <= 0.001f) {
+                speedFactor = 0f
+                break
+            }
+        }
+    }
+
+    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(54.dp)
+    } else {
+        Modifier
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(blurMod)
+    ) {
+        val w = size.width
+        val h = size.height
+        val minDim = size.minDimension
+        val baseAlpha = if (isDark) 0.24f else 0.22f
+
+        val c0 = blobColors.getOrElse(0) { palette.primary }
+        val c1 = blobColors.getOrElse(1) { palette.tertiary }
+        val c2 = blobColors.getOrElse(2) { c0 }
+        val c3 = blobColors.getOrElse(3) { c1 }
+
+        data class BlobSpec(val color: Color, val x: Float, val y: Float, val radius: Float, val alpha: Float)
+        val blobs = listOf(
+            BlobSpec(
+                color = c0,
+                x = w * (0.26f + 0.18f * cos(phase * 0.72f)),
+                y = h * (0.24f + 0.14f * sin(phase * 0.58f)),
+                radius = minDim * (0.58f + 0.09f * sin(phase * 0.91f)),
+                alpha = baseAlpha
+            ),
+            BlobSpec(
+                color = c1,
+                x = w * (0.74f + 0.16f * sin(phase * 0.64f + 1.4f)),
+                y = h * (0.34f + 0.16f * cos(phase * 0.52f + 0.8f)),
+                radius = minDim * (0.54f + 0.08f * cos(phase * 0.83f + 1.1f)),
+                alpha = baseAlpha * 0.92f
+            ),
+            BlobSpec(
+                color = c2,
+                x = w * (0.36f + 0.20f * sin(phase * 0.55f + 2.6f)),
+                y = h * (0.70f + 0.15f * cos(phase * 0.68f + 2.1f)),
+                radius = minDim * (0.60f + 0.10f * sin(phase * 0.77f + 2.4f)),
+                alpha = baseAlpha * 0.88f
+            ),
+            BlobSpec(
+                color = c3,
+                x = w * (0.70f + 0.17f * cos(phase * 0.61f + 3.5f)),
+                y = h * (0.76f + 0.13f * sin(phase * 0.74f + 3.0f)),
+                radius = minDim * (0.52f + 0.08f * cos(phase * 0.95f + 0.5f)),
+                alpha = baseAlpha * 0.84f
+            )
+        )
+
+        blobs.forEach { blob ->
+            val center = Offset(blob.x, blob.y)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to blob.color.copy(alpha = blob.alpha),
+                    0.42f to blob.color.copy(alpha = blob.alpha * 0.56f),
+                    0.75f to blob.color.copy(alpha = blob.alpha * 0.16f),
+                    1.0f to Color.Transparent,
+                    center = center,
+                    radius = blob.radius
+                ),
+                radius = blob.radius,
+                center = center
+            )
+        }
+    }
+}
+
+private fun defaultLavaColors(primary: Color, tertiary: Color, isDark: Boolean): List<Color> {
+    val base = listOf(
+        adaptColorForLava(tertiary, isDark, 0f),
+        adaptColorForLava(primary, isDark, 35f),
+        adaptColorForLava(tertiary, isDark, -40f),
+        adaptColorForLava(primary, isDark, 75f)
+    )
+    return base
+}
+
+private fun extractLavaColors(
+    bitmap: android.graphics.Bitmap,
+    isDark: Boolean,
+    fallbackPrimary: Color,
+    fallbackTertiary: Color
+): List<Color> {
+    val scaled = runCatching {
+        android.graphics.Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+    }.getOrNull() ?: return defaultLavaColors(fallbackPrimary, fallbackTertiary, isDark)
+
+    val buckets = HashMap<Int, IntArray>()
+    for (y in 0 until scaled.height) {
+        for (x in 0 until scaled.width) {
+            val px = scaled.getPixel(x, y)
+            val a = (px ushr 24) and 0xFF
+            if (a < 128) continue
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val key = ((r shr 5) shl 6) or ((g shr 5) shl 3) or (b shr 5)
+            val acc = buckets.getOrPut(key) { IntArray(4) }
+            acc[0] += r
+            acc[1] += g
+            acc[2] += b
+            acc[3] += 1
+        }
+    }
+    if (scaled !== bitmap) scaled.recycle()
+
+    val sorted = buckets.values
+        .sortedByDescending { acc ->
+            val count = acc[3].coerceAtLeast(1)
+            val r = acc[0] / count
+            val g = acc[1] / count
+            val b = acc[2] / count
+            val spread = maxOf(r, g, b) - minOf(r, g, b)
+            count * (1f + spread / 128f)
+        }
+        .take(4)
+        .map { acc ->
+            val count = acc[3].coerceAtLeast(1)
+            val c = Color(acc[0] / count, acc[1] / count, acc[2] / count)
+            adaptColorForLava(c, isDark, 0f)
+        }
+
+    if (sorted.isEmpty()) return defaultLavaColors(fallbackPrimary, fallbackTertiary, isDark)
+    val out = sorted.toMutableList()
+    while (out.size < 4) {
+        out += adaptColorForLava(out[out.size % sorted.size], isDark, (out.size * 28).toFloat())
+    }
+    return out
+}
+
+private fun adaptColorForLava(color: Color, isDark: Boolean, hueShift: Float): Color {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.RGBToHSL(
+        (color.red * 255f).toInt().coerceIn(0, 255),
+        (color.green * 255f).toInt().coerceIn(0, 255),
+        (color.blue * 255f).toInt().coerceIn(0, 255),
+        hsl
+    )
+    hsl[0] = (hsl[0] + hueShift + 360f) % 360f
+    if (isDark) {
+        hsl[1] = hsl[1].coerceIn(0.38f, 0.62f)
+        hsl[2] = hsl[2].coerceIn(0.26f, 0.42f)
+    } else {
+        hsl[1] = hsl[1].coerceIn(0.42f, 0.68f)
+        hsl[2] = hsl[2].coerceIn(0.72f, 0.85f)
+    }
+    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
 }
 
 @Composable
@@ -1377,8 +1805,9 @@ private fun TrackArtwork(
 ) {
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
-    var art by remember(track?.id, track?.uriString) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(track?.id, track?.uriString) {
+    val artVersion = MusicPlayer.state.collectAsStateWithLifecycle().value.artVersion
+    var art by remember(track?.id, track?.uriString, artVersion) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(track?.id, track?.uriString, artVersion) {
         art = null
         art = track?.let { MusicPlayer.loadAlbumArt(context, it) }
     }
@@ -1451,6 +1880,7 @@ private fun AudioFxBottomSheet(
         containerColor = palette.surface,
         contentColor = palette.onSurface
     ) {
+        SystemBarColors(palette.surface)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1677,6 +2107,7 @@ private fun SortAndFilterSheet(
         containerColor = palette.surface,
         contentColor = palette.onSurface
     ) {
+        SystemBarColors(palette.surface)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1775,6 +2206,7 @@ private fun TrackOptionsSheet(
     onPlayToggle: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenFx: () -> Unit,
+    onEditTags: () -> Unit,
     onDelete: () -> Unit
 ) {
     val t = LocalStrings.current
@@ -1784,6 +2216,7 @@ private fun TrackOptionsSheet(
         containerColor = palette.surface,
         contentColor = palette.onSurface
     ) {
+        SystemBarColors(palette.surface)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1814,6 +2247,11 @@ private fun TrackOptionsSheet(
                 icon = R.drawable.music_eq,
                 label = t.tr("Equalizer & Audio FX", "Equalizer & Efek Audio"),
                 onClick = onOpenFx
+            )
+            SheetActionRow(
+                icon = R.drawable.chat_pencil,
+                label = t.tr("Edit MP3 Tags", "Edit Tag MP3"),
+                onClick = onEditTags
             )
             SheetActionRow(
                 icon = R.drawable.chat_trash,
@@ -1851,6 +2289,322 @@ private fun SheetActionRow(
                 tint = tint
             )
             Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Mp3TagEditorSheet(
+    track: MusicTrack,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val t = LocalStrings.current
+    val palette = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var title by remember { mutableStateOf(track.title) }
+    var artist by remember { mutableStateOf(if (track.artist == "Neoxr Music") "" else track.artist) }
+    var album by remember { mutableStateOf(if (track.album == "Local Music" || track.album == "Imported") "" else track.album) }
+    var genre by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
+    var trackNumber by remember { mutableStateOf("") }
+    var coverArtBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var coverArtMime by remember { mutableStateOf("image/jpeg") }
+
+    val previewBitmap = remember(coverArtBytes) {
+        coverArtBytes?.let { bytes ->
+            runCatching {
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    LaunchedEffect(track.id, track.uriString) {
+        loading = true
+        errorMessage = null
+        com.neoxr.notify.music.Mp3TagEditor.readTags(context, track)
+            .onSuccess { data ->
+                title = data.title
+                artist = data.artist
+                album = data.album
+                genre = data.genre
+                year = data.year
+                trackNumber = data.trackNumber
+                coverArtBytes = data.coverArtBytes
+                coverArtMime = data.coverArtMime
+            }
+            .onFailure { err ->
+                errorMessage = err.localizedMessage ?: t.tr("Only MP3 files are supported", "Hanya file MP3 yang didukung")
+            }
+        loading = false
+    }
+
+    fun currentTagData() = com.neoxr.notify.music.Mp3TagData(
+        title = title.trim(),
+        artist = artist.trim(),
+        album = album.trim(),
+        genre = genre.trim(),
+        year = year.trim(),
+        trackNumber = trackNumber.trim(),
+        coverArtBytes = coverArtBytes,
+        coverArtMime = coverArtMime
+    )
+
+    var performSave: (() -> Unit)? = null
+
+    val writeIntentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            performSave?.invoke()
+        } else {
+            saving = false
+            errorMessage = t.tr("Write permission denied", "Izin menulis ditolak")
+        }
+    }
+
+    val legacyWriteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            performSave?.invoke()
+        } else {
+            saving = false
+            errorMessage = t.tr("Storage write permission denied", "Izin tulis penyimpanan ditolak")
+        }
+    }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val compressed = com.neoxr.notify.music.Mp3TagEditor.loadAndCompressCoverFromUri(context, uri)
+                if (compressed != null) {
+                    coverArtBytes = compressed.first
+                    coverArtMime = compressed.second
+                    errorMessage = null
+                } else {
+                    errorMessage = t.tr("Failed to load selected image", "Gagal memuat gambar yang dipilih")
+                }
+            }
+        }
+    }
+
+    performSave = {
+        scope.launch {
+            saving = true
+            errorMessage = null
+            when (val res = com.neoxr.notify.music.Mp3TagEditor.saveTags(context, track, currentTagData())) {
+                is com.neoxr.notify.music.Mp3TagSaveResult.Success -> {
+                    MusicPlayer.onTrackTagsUpdated(context, res.updatedTrack)
+                    saving = false
+                    android.widget.Toast.makeText(
+                        context,
+                        t.tr("MP3 tags saved", "Tag MP3 berhasil disimpan"),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    onDismiss()
+                }
+                is com.neoxr.notify.music.Mp3TagSaveResult.NeedsWritePermission -> {
+                    when {
+                        res.intentSender != null -> {
+                            writeIntentLauncher.launch(IntentSenderRequest.Builder(res.intentSender).build())
+                        }
+                        res.needsLegacyWritePermission -> {
+                            legacyWriteLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                        else -> {
+                            saving = false
+                            errorMessage = t.tr("Write permission required", "Izin tulis diperlukan")
+                        }
+                    }
+                }
+                is com.neoxr.notify.music.Mp3TagSaveResult.Error -> {
+                    saving = false
+                    errorMessage = res.message
+                }
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!saving) onDismiss() },
+        sheetState = sheetState,
+        containerColor = palette.surface,
+        contentColor = palette.onSurface
+    ) {
+        SystemBarColors(palette.surface)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                t.tr("Edit MP3 Tags", "Edit Tag MP3"),
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            if (loading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            errorMessage?.let { msg ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = palette.errorContainer
+                ) {
+                    Text(
+                        text = msg,
+                        color = palette.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    )
+                }
+            }
+
+            // Cover Art Preview & Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.outlineVariant, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (previewBitmap != null) {
+                        Image(
+                            bitmap = previewBitmap,
+                            contentDescription = t.tr("Cover preview", "Pratinjau cover"),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            painterResource(R.drawable.music_disc),
+                            contentDescription = null,
+                            modifier = Modifier.size(38.dp),
+                            tint = palette.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { runCatching { coverPicker.launch("image/*") } },
+                        enabled = !loading && !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(t.tr("Change Cover", "Ganti Cover"))
+                    }
+                    OutlinedButton(
+                        onClick = { coverArtBytes = null },
+                        enabled = !loading && !saving && coverArtBytes != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(t.tr("Remove Cover", "Hapus Cover"))
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text(t.tr("Title", "Judul")) },
+                singleLine = true,
+                enabled = !loading && !saving,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = artist,
+                onValueChange = { artist = it },
+                label = { Text(t.tr("Artist", "Artis")) },
+                singleLine = true,
+                enabled = !loading && !saving,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = album,
+                onValueChange = { album = it },
+                label = { Text(t.tr("Album", "Album")) },
+                singleLine = true,
+                enabled = !loading && !saving,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = genre,
+                onValueChange = { genre = it },
+                label = { Text(t.tr("Genre", "Genre")) },
+                singleLine = true,
+                enabled = !loading && !saving,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = year,
+                    onValueChange = { year = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text(t.tr("Year", "Tahun")) },
+                    singleLine = true,
+                    enabled = !loading && !saving,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = trackNumber,
+                    onValueChange = { trackNumber = it.filter { ch -> ch.isDigit() || ch == '/' }.take(7) },
+                    label = { Text(t.tr("Track No.", "No. Track")) },
+                    singleLine = true,
+                    enabled = !loading && !saving,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !saving
+                ) {
+                    Text(t.tr("Cancel", "Batal"))
+                }
+                Button(
+                    onClick = { performSave?.invoke() },
+                    enabled = !loading && !saving
+                ) {
+                    Text(if (saving) t.tr("Saving...", "Menyimpan...") else t.tr("Save", "Simpan"))
+                }
+            }
         }
     }
 }

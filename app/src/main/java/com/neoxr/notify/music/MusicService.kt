@@ -36,6 +36,7 @@ class MusicService : Service() {
     private var observeJob: Job? = null
     private var artJob: Job? = null
     private var lastArtTrackUri: String? = null
+    private var lastArtVersion: Int = -1
     private var lastArtBitmap: Bitmap? = null
     private var isForeground = false
 
@@ -80,7 +81,16 @@ class MusicService : Service() {
         observeJob = scope.launch {
             MusicPlayer.state
                 .distinctUntilChangedBy { st ->
-                    Quad(st.current?.id, st.current?.uriString, st.playing, st.duration)
+                    listOf(
+                        st.current?.id,
+                        st.current?.uriString,
+                        st.current?.title,
+                        st.current?.artist,
+                        st.current?.album,
+                        st.artVersion,
+                        st.playing,
+                        st.duration
+                    )
                 }
                 .collectLatest { st ->
                     val track = st.current
@@ -94,8 +104,9 @@ class MusicService : Service() {
                         return@collectLatest
                     }
 
-                    if (lastArtTrackUri != track.uriString) {
+                    if (lastArtTrackUri != track.uriString || lastArtVersion != st.artVersion) {
                         lastArtTrackUri = track.uriString
+                        lastArtVersion = st.artVersion
                         lastArtBitmap = null
                         updateSessionAndNotification(track, st.playing, st.position, st.duration, null)
                         artJob?.cancel()

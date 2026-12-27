@@ -117,7 +117,6 @@ val soundEffectPresets = listOf(
     SoundEffectPreset("Nightcore", "Nightcore", "Nightcore", 1.22f, 1.25f, "Electronic", 200, 150, PresetReverb.PRESET_NONE, 0),
     SoundEffectPreset("Slowed", "Slowed", "Slowed", 0.82f, 0.88f, "Normal", 350, 450, PresetReverb.PRESET_LARGEHALL, 0),
     SoundEffectPreset("Cave", "Cave", "Gua", 1.0f, 0.96f, "Bass Boost", 400, 600, PresetReverb.PRESET_LARGEHALL, 0),
-    SoundEffectPreset("Chipmunk", "Chipmunk", "Chipmunk", 1.15f, 1.60f, "Vocal", 0, 0, PresetReverb.PRESET_NONE, 0),
     SoundEffectPreset("Concert Hall", "Concert Hall", "Aula Konser", 1.0f, 1.0f, "Classical", 250, 750, PresetReverb.PRESET_MEDIUMHALL, 0),
     SoundEffectPreset("8D Audio", "8D Audio", "Audio 8D", 1.0f, 1.0f, "Electronic", 200, 1000, PresetReverb.PRESET_MEDIUMROOM, 0)
 )
@@ -171,7 +170,8 @@ data class MusicPlaybackState(
     val favoritesOnly: Boolean = false,
     val searchQuery: String = "",
     val scanning: Boolean = false,
-    val hasPermission: Boolean = false
+    val hasPermission: Boolean = false,
+    val artVersion: Int = 0
 )
 
 internal fun defaultEqBands(): List<EqBand> {
@@ -264,6 +264,7 @@ object MusicPlayer {
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var dynamicsProcessing: DynamicsProcessing? = null
     private var visualizer: Visualizer? = null
     private var progressJob: Job? = null
     private var scanJob: Job? = null
@@ -351,9 +352,11 @@ object MusicPlayer {
         val loudness = prefs.getInt(KEY_LOUDNESS, 0).coerceIn(0, 1500)
         val reverb = prefs.getInt(KEY_REVERB, PresetReverb.PRESET_NONE.toInt()).toShort()
         val eqPreset = prefs.getString(KEY_EQ_PRESET, "Normal") ?: "Normal"
-        val speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
-        val pitch = prefs.getFloat(KEY_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
-        val soundEffect = prefs.getString(KEY_SOUND_EFFECT, "Normal") ?: "Normal"
+        val rawSoundEffect = prefs.getString(KEY_SOUND_EFFECT, "Normal") ?: "Normal"
+        val isLegacyChipmunk = rawSoundEffect == "Chipmunk"
+        val speed = if (isLegacyChipmunk) 1.0f else prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+        val pitch = if (isLegacyChipmunk) 1.0f else prefs.getFloat(KEY_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
+        val soundEffect = if (isLegacyChipmunk) "Normal" else rawSoundEffect
         val savedLevels = prefs.getString(KEY_EQ_BANDS, null)
             ?.split(",")
             ?.mapNotNull { it.toShortOrNull() }
@@ -955,6 +958,20 @@ object MusicPlayer {
         }
     }
 
+    fun onTrackTagsUpdated(context: Context, updatedTrack: MusicTrack) {
+        val app = context.applicationContext
+        artCache.remove(updatedTrack.uriString)
+        noArtUris.remove(updatedTrack.uriString)
+        _state.update { st ->
+            st.copy(
+                tracks = st.tracks.map { if (it.id == updatedTrack.id) updatedTrack else it },
+                current = if (st.current?.id == updatedTrack.id) updatedTrack else st.current,
+                artVersion = st.artVersion + 1
+            )
+        }
+        MusicService.sync(app)
+    }
+
     fun toggleShuffle() {
         _state.update { it.copy(shuffle = !it.shuffle) }
         savePrefs()
@@ -1020,6 +1037,7 @@ object MusicPlayer {
             loudnessEnhancer?.enabled = enabled && _fx.value.loudnessGainMb > 0
             presetReverb?.enabled = enabled && _fx.value.reverbPreset != PresetReverb.PRESET_NONE
         }
+        updateDynamicsHeadroom()
         savePrefs()
     }
 
@@ -1032,6 +1050,7 @@ object MusicPlayer {
                 if (bb.strengthSupported) bb.setStrength(clamped.toShort())
             }
         }
+        updateDynamicsHeadroom()
         savePrefs()
     }
 
@@ -1056,6 +1075,7 @@ object MusicPlayer {
                 le.enabled = _fx.value.eqEnabled && clamped > 0
             }
         }
+        updateDynamicsHeadroom()
         savePrefs()
     }
 
@@ -1081,6 +1101,7 @@ object MusicPlayer {
             }
             st.copy(bands = updated, eqPreset = "Custom", soundEffect = "Custom")
         }
+        updateDynamicsHeadroom()
         savePrefs()
     }
 
@@ -1095,6 +1116,7 @@ object MusicPlayer {
             }
             st.copy(eqPreset = preset, bands = updated)
         }
+        updateDynamicsHeadroom()
         savePrefs()
     }
 
@@ -1140,6 +1162,7 @@ object MusicPlayer {
                 rev.enabled = preset.reverbPreset != PresetReverb.PRESET_NONE
             }
         }
+        updateDynamicsHeadroom()
         player?.let { applyPlaybackParams(it) }
         appContext?.let { MusicService.sync(it) }
         savePrefs()
@@ -1294,6 +1317,57 @@ object MusicPlayer {
             rev.preset = f.reverbPreset
             rev.enabled = f.eqEnabled && f.reverbPreset != PresetReverb.PRESET_NONE
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                val cfg = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    2,
+                    true,
+                    0,
+                    false,
+                    0,
+                    false,
+                    0,
+                    true
+                ).build()
+                dynamicsProcessing = DynamicsProcessing(0, sessionId, cfg)
+                updateDynamicsHeadroom()
+            }
+        }
+    }
+
+    private fun updateDynamicsHeadroom() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val dp = dynamicsProcessing ?: return
+        val f = _fx.value
+        val bassRatio = if (f.eqEnabled) f.bassStrength / 1000f else 0f
+        val maxEqBoostDb = if (f.eqEnabled) {
+            (f.bands.maxOfOrNull { it.level.toInt() } ?: 0).coerceAtLeast(0) / 100f
+        } else 0f
+        val loudnessDb = if (f.eqEnabled) f.loudnessGainMb / 100f else 0f
+        val needsHeadroom = f.eqEnabled && (bassRatio > 0f || maxEqBoostDb > 1.5f || loudnessDb > 0f)
+        runCatching {
+            if (needsHeadroom) {
+                val preGainDb = -(bassRatio * 3.8f + maxEqBoostDb * 0.25f + loudnessDb * 0.20f).coerceIn(0f, 7.5f)
+                dp.setInputGainAllChannelsTo(preGainDb)
+                dp.setLimiterAllChannelsTo(
+                    DynamicsProcessing.Limiter(
+                        true,
+                        true,
+                        0,
+                        1.5f,
+                        60.0f,
+                        10.0f,
+                        -1.2f,
+                        0.0f
+                    )
+                )
+                dp.enabled = true
+            } else {
+                dp.setInputGainAllChannelsTo(0f)
+                dp.enabled = false
+            }
+        }
     }
 
     private fun startProgressTicker() {
@@ -1315,11 +1389,13 @@ object MusicPlayer {
         runCatching { virtualizer?.release() }
         runCatching { loudnessEnhancer?.release() }
         runCatching { presetReverb?.release() }
+        runCatching { dynamicsProcessing?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
         loudnessEnhancer = null
         presetReverb = null
+        dynamicsProcessing = null
     }
 
     private fun releasePlayerOnly() {

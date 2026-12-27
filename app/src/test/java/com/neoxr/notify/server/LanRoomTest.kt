@@ -360,6 +360,20 @@ class LanRoomTest {
         assertEquals(listOf("https://example.org/a?q=7","https://www.example.net"),links.map {it.third})
         assertEquals("www.example.net",text.substring(links[1].first,links[1].second))
     }
+    @Test fun longChatTextSplitsSafelyAndFlagsOversizedMessages(){
+        val long="Halo dunia ".repeat(2500)
+        assertTrue(com.neoxr.notify.ui.shouldOpenFullText(long))
+        val chunks=com.neoxr.notify.ui.splitChatChunks(long)
+        assertTrue(chunks.size>10)
+        assertTrue(chunks.all {it.length<=800})
+        val emoji="A".repeat(799)+"😀"+"B".repeat(20)
+        val emojiChunks=com.neoxr.notify.ui.splitChatChunks(emoji)
+        assertEquals(2,emojiChunks.size)
+        assertFalse(emojiChunks[0].last().isHighSurrogate())
+        assertTrue(emojiChunks[1].startsWith("😀"))
+        assertTrue(com.neoxr.notify.ui.shouldOpenFullText("x\n".repeat(45)))
+        assertFalse(com.neoxr.notify.ui.shouldOpenFullText("Pesan singkat"))
+    }
     @Test fun cancelCleansPartialAndKeepsSession(){
         val dir=Files.createTempDirectory("cancel").toFile()
         LanRoom("127.0.0.1",dir,byteArrayOf()).use {room->

@@ -22,7 +22,7 @@ internal fun sanitizeBackupFileName(raw: String): String {
     val cleaned = raw.trim()
         .map { ch -> if (ch.code < 32 || ch in "/\\:*?\"<>|") '_' else ch }
         .joinToString("")
-        .trimStart('.')
+        .trimStart('.', '_')
         .take(120)
     return cleaned.ifBlank { "file" }
 }

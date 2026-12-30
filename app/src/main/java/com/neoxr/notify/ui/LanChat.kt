@@ -501,6 +501,33 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
             upload=uris
         }
     }
+    val backupLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){uri->
+        if(uri!=null){
+            val snapshotMessages=state.rows
+            val snapshotMembers=state.members
+            val modeName=if(session.slot==1) "tunnel" else "local"
+            execute {
+                val localFilesDir=if(host) File(RoomVault.get(c,session.slot).root,"files") else null
+                requireNotNull(c.contentResolver.openOutputStream(uri,"wt")).use {out->
+                    exportChatBackup(
+                        mode=modeName,
+                        messages=snapshotMessages,
+                        members=snapshotMembers,
+                        output=out,
+                        cacheDir=c.cacheDir,
+                        fetchFile={id,dst->
+                            val localFile=localFilesDir?.let {File(it,id)}?.takeIf {it.isFile}
+                            if(localFile!=null) localFile.inputStream().use {it.copyTo(dst,65536)}
+                            else client.download(id,dst)
+                        }
+                    )
+                }
+                scope.launch(Dispatchers.Main){
+                    android.widget.Toast.makeText(c,t.tr("Chat backup saved","Cadangan chat disimpan"),android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     fun sendBatch(files:List<OutgoingFile>){
         execute {
             var failure:Exception?=null
@@ -750,6 +777,11 @@ private fun ColumnScope.ChatRoom(session:ChatSession,client:RoomClient,busy:Bool
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_hide,19)},text={Text(t.tr("Select","Pilih"))},enabled=selectable.isNotEmpty(),onClick={menu=false;selecting=true})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_phones,19)},text={Text(if(admin)t.tr("Trusted devices","Perangkat tepercaya") else t.tr("Participants","Peserta"))},onClick={menu=false;panel="members"})
                 DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_logs,19)},text={Text(t.tr("Room statistics","Statistik ruang"))},onClick={menu=false;panel="stats"})
+                if(session.slot!=2)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),
+                    leadingIcon={Glyph(R.drawable.line_backup,19)},
+                    text={Text(t.tr("Backup chat","Cadangkan chat"))},
+                    enabled=!busy && messages.isNotEmpty(),
+                    onClick={menu=false;backupLauncher.launch(chatBackupFilename(session.slot==1))})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.line_settings,19)},text={Text(t.tr("File size limit","Batas ukuran file")+" · ${state.limit} MiB")},onClick={menu=false;panel="limit"})
                 if(admin)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),leadingIcon={Glyph(R.drawable.chat_line,19)},text={Text(if(state.locked)t.tr("Unlock chat","Buka chat") else t.tr("Lock chat","Kunci chat"))},onClick={menu=false;execute {client.action("lock",value=!state.locked)}})
                 if(host)DropdownMenuItem(contentPadding=PaddingValues(horizontal=20.dp),

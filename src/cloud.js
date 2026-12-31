@@ -182,7 +182,7 @@ async function manageLink(){
       try{
         await post('permanent',{op:'revoke'})
         dialog.close()
-        toast(tr('Tautan dicabut','Link revoked'))
+        toast(tr('Tautan dicabut','Link revoked'),'success')
       }catch(e){dialog.close();toast(failure(e))}
     })
     const copy=button(controls,tr('Salin','Copy'),async()=>{

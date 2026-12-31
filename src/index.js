@@ -285,7 +285,7 @@ export class ChatRoom {
     if(path==='/api/bot/messages'){
       check(u.device==='Bot'&&writable(room,u),403)
       const text=typeof data.text==='string'?data.text.trim():''
-      check(text.length>0&&text.length<=4000,400)
+      check(text.length>0&&text.length<=25000,400)
       const row=append(room,u,{text},store)
       this.typing.delete(u.id)
       this.save()

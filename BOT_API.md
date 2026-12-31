@@ -33,10 +33,10 @@ Use `Authorization: Bearer <bot-token>` for the endpoints below.
 `POST /api/bot/messages`
 
 ```json
-{"text":"Hello from the bot"}
+{"text":"Hello from the bot","quoted":"<message-id>"}
 ```
 
-Returns `201` with the created message. Text is limited to 4,000 characters.
+Returns `201` with the created message. Text is limited to 4,000 characters. Set `quoted` (or `quote`) to a visible message ID to reply to it.
 
 ## Typing
 
@@ -60,7 +60,21 @@ Bots can edit only their own text messages.
 
 ## Send image, audio, video, or file
 
-Use the existing chunked upload endpoint with the bot token:
+For a direct Buffer-style request, use `POST /api/bot/media` with JSON:
+
+```json
+{
+  "fileName": "photo.jpg",
+  "mimetype": "image/jpeg",
+  "buffer": {"type":"Buffer","data":[255,216,255]},
+  "caption": "Optional caption",
+  "quoted": "<message-id>"
+}
+```
+
+The `buffer` field accepts either Node.js Buffer JSON (`{ "type": "Buffer", "data": [...] }`) or a Base64 string (a data URL is also accepted). The decoded file limit is 24 MiB. Optional `caption`, `album`, and `quoted` fields are supported. `quoted` (or `quote`) must identify a visible message in the room.
+
+Alternatively, use the existing chunked upload endpoint with the bot token:
 
 `POST /file`
 
@@ -69,7 +83,7 @@ Required headers:
 - `X-Upload: <32-character lowercase hex upload id>`
 - `X-Offset: <byte offset>`
 - `X-Size: <total file size>`
-- `X-File-Name: <file name>`
+- `X-File-Name: <file name>`\n- `X-Quote: <visible message id>` (optional; attaches the uploaded media as a reply)
 - `Content-Type: <media MIME type>`
 
 Chunks may be up to 512 KiB. Every non-final chunk must be a multiple of 256 KiB. After the final chunk, call:

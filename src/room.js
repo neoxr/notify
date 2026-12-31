@@ -88,7 +88,7 @@ export function change(room,u,path,data,store){
   if(path==='/message'||path==='/edit'){
     check(writable(room,u),403)
     const text=typeof data.text==='string'?data.text.trim():''
-    check(text && text.length<=4000)
+    check(text && text.length<=25000)
     if(path==='/edit'){
       check(row?.sender===u.id&&row.text,403)
       row.text=text

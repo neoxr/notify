@@ -36,7 +36,7 @@ Use `Authorization: Bearer <bot-token>` for the endpoints below.
 {"text":"Hello from the bot"}
 ```
 
-Returns `201` with the created message. Text is limited to 4,000 characters.
+Returns `201` with the created message. Text is limited to 25,000 characters.
 
 ## Typing
 
